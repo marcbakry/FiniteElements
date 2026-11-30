@@ -1,0 +1,20 @@
+#pragma once
+/// \file
+/// Includes every module of the framework.
+
+// Module 0: reference elements, polynomials and quadrature
+#include "fe/reference/orientation.hpp"
+#include "fe/reference/polynomials.hpp"
+#include "fe/reference/quadrature.hpp"
+#include "fe/reference/reference_element.hpp"
+#include "fe/reference/types.hpp"
+#include "fe/reference/warning.hpp"
+
+// Module 1: finite elements on the reference elements
+#if __has_include("fe/elements/derivative_matrix.hpp")
+#include "fe/elements/derivative_matrix.hpp"
+#include "fe/elements/family.hpp"
+#include "fe/elements/finite_element.hpp"
+#include "fe/elements/scalar_element.hpp"
+#include "fe/elements/vector_elements.hpp"
+#endif

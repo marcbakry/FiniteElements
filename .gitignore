@@ -1,0 +1,6 @@
+.DS_Store
+bibliography/
+build/
+docs/
+Instructions/
+__pycache__

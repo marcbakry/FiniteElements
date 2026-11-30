@@ -1,0 +1,81 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(FE
+  VERSION 0.1.0
+  DESCRIPTION "Finite element framework: reference elements, quadrature and finite elements"
+  LANGUAGES CXX)
+
+option(FE_PRECOMPILED "Precompile the float and double instantiations in the module libraries" ON)
+option(FE_BUILD_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
+option(FE_BUILD_EXAMPLES "Build the examples of the user guide (target fe_user_guide_examples)" ${PROJECT_IS_TOP_LEVEL})
+option(FE_BUILD_DOCS "Build the Doxygen documentation (target fe_docs)" OFF)
+option(FE_ENABLE_REFERENCE "Build module 0: reference elements, polynomials and quadrature" ON)
+option(FE_ENABLE_ELEMENTS "Build module 1: finite elements on the reference elements" ON)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+include(FEDependencies)
+include(FEModule)
+
+if(FE_BUILD_TESTS)
+  enable_testing()
+  include(GoogleTest)
+  add_subdirectory(tests/common)
+endif()
+
+# Umbrella target: links every enabled module and provides <fe/fe.hpp>.
+add_library(fe INTERFACE)
+add_library(fe::fe ALIAS fe)
+target_include_directories(fe INTERFACE
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+
+if(FE_ENABLE_REFERENCE)
+  add_subdirectory(modules/reference)
+  target_link_libraries(fe INTERFACE fe::reference)
+endif()
+
+if(FE_ENABLE_ELEMENTS)
+  if(NOT FE_ENABLE_REFERENCE)
+    message(FATAL_ERROR "FE_ENABLE_ELEMENTS needs FE_ENABLE_REFERENCE")
+  endif()
+  add_subdirectory(modules/elements)
+  target_link_libraries(fe INTERFACE fe::elements)
+endif()
+
+# Examples (they use every module)
+if(FE_BUILD_EXAMPLES AND FE_ENABLE_ELEMENTS)
+  add_subdirectory(examples)
+endif()
+
+# Documentation
+if(FE_BUILD_DOCS)
+  find_package(Doxygen)
+  if(DOXYGEN_FOUND)
+    set(DOXYGEN_PROJECT_NAME "FE")
+    set(DOXYGEN_EXTRACT_ALL YES)
+    set(DOXYGEN_EXCLUDE_PATTERNS "*/detail/*" "*/src/*" "*/tests/*")
+    set(DOXYGEN_EXCLUDE_SYMBOLS "fe::detail" "fe::detail::*")
+    set(DOXYGEN_MACRO_EXPANSION YES)
+    set(DOXYGEN_PREDEFINED "FE_PRECOMPILED=0")
+    doxygen_add_docs(fe_docs
+      "${CMAKE_CURRENT_SOURCE_DIR}/include"
+      "${CMAKE_CURRENT_SOURCE_DIR}/modules"
+      COMMENT "Building the documentation")
+  else()
+    message(WARNING "FE_BUILD_DOCS is ON but Doxygen was not found: the target fe_docs is not created")
+  endif()
+endif()
+
+# Installation, for find_package(FE COMPONENTS ...)
+install(TARGETS fe EXPORT FETargets)
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(EXPORT FETargets NAMESPACE fe:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/FE)
+configure_package_config_file(cmake/FEConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/FEConfig.cmake"
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/FE)
+write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/FEConfigVersion.cmake"
+  COMPATIBILITY SameMinorVersion)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/FEConfig.cmake" "${CMAKE_CURRENT_BINARY_DIR}/FEConfigVersion.cmake"
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/FE)
+install(FILES THIRD_PARTY_NOTICES.md DESTINATION ${CMAKE_INSTALL_DATADIR}/fe)

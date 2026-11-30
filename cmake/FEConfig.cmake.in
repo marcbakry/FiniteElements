@@ -1,0 +1,17 @@
+@PACKAGE_INIT@
+
+# find_package(FE [COMPONENTS reference ...]): each component is a module target fe::<component>;
+# fe::fe links all the installed modules.
+include(CMakeFindDependencyMacro)
+find_dependency(Eigen3 5.0 NO_MODULE)
+
+include("${CMAKE_CURRENT_LIST_DIR}/FETargets.cmake")
+
+foreach(_fe_component IN LISTS FE_FIND_COMPONENTS)
+  if(TARGET fe::${_fe_component})
+    set(FE_${_fe_component}_FOUND TRUE)
+  else()
+    set(FE_${_fe_component}_FOUND FALSE)
+  endif()
+endforeach()
+check_required_components(FE)
