@@ -1,0 +1,5 @@
+# Mesh files hold binary data (some after a text header): no end-of-line conversion.
+*.msh -text
+*.mesh -text
+*.vtk -text
+*.vtu -text

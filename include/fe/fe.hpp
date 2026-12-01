@@ -18,3 +18,11 @@
 #include "fe/elements/scalar_element.hpp"
 #include "fe/elements/vector_elements.hpp"
 #endif
+
+// Module 2: meshes
+#if __has_include("fe/mesh/mesh.hpp")
+#include "fe/mesh/geometry.hpp"
+#include "fe/mesh/io.hpp"
+#include "fe/mesh/mesh.hpp"
+#include "fe/mesh/types.hpp"
+#endif
