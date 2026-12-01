@@ -114,6 +114,43 @@ Mesh<T, 3> kuhn_cube() {
   return mesh;
 }
 
+/// Moves every node by x -> x + 0.1 (y^2, z^2, x^2) (as many components as SpaceDim), so that the high-order nodes are
+/// not where straight cells would put them.
+template <class T, int Dim, int SpaceDim>
+void bend(Mesh<T, Dim, SpaceDim>& mesh) {
+  for (Index k = 0; k < mesh.num_nodes(); ++k) {
+    const Eigen::Matrix<T, SpaceDim, 1> y = mesh.nodes().col(k);
+    for (int a = 0; a < SpaceDim; ++a) mesh.nodes()(a, k) = y(a) + T(0.1) * y((a + 1) % SpaceDim) * y((a + 1) % SpaceDim);
+  }
+}
+
+/// One cell of a kind, its nodes at the DOF points of its element, bent (see bend).
+template <class T, int Dim>
+Mesh<T, Dim> one_cell(const ElementKey& key) {
+  const ScalarElement<T, Dim> element(key);
+  Mesh<T, Dim> mesh(element.dof_points());
+  IndexMatrix cells(element.size(), 1);
+  for (int k = 0; k < element.size(); ++k) cells(k, 0) = k;
+  mesh.add_cells(key, cells);
+  bend(mesh);
+  return mesh;
+}
+
+/// The same mesh in a space of higher dimension (the new coordinates are 0), with the colours of its cells.
+template <int NewSpaceDim, class T, int Dim, int SpaceDim>
+Mesh<T, Dim, NewSpaceDim> lift(const Mesh<T, Dim, SpaceDim>& mesh) {
+  PointMatrix<T, NewSpaceDim> nodes = PointMatrix<T, NewSpaceDim>::Zero(NewSpaceDim, mesh.num_nodes());
+  nodes.template topRows<SpaceDim>() = mesh.nodes();
+  Mesh<T, Dim, NewSpaceDim> out(std::move(nodes));
+  for (Index c = 0; c < mesh.num_cells(); ++c) {
+    const Span<Index> cell_nodes = mesh.cell_nodes(c);
+    IndexMatrix cell(cell_nodes.size(), 1);
+    for (Index k = 0; k < cell_nodes.size(); ++k) cell(k, 0) = cell_nodes[k];
+    out.add_cells(mesh.cell_key(c), cell, {mesh.colors(Dim)[static_cast<std::size_t>(c)]});
+  }
+  return out;
+}
+
 /// Surface of the octahedron |x| + |y| + |z| = 1: nodes +x, -x, +y, -y, +z, -z and 8 triangles of order 1, all
 /// oriented outwards.
 template <class T>

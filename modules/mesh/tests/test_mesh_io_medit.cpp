@@ -197,22 +197,6 @@ TYPED_TEST(MeshMedit, SameCubeOfOrderTwoAsGmsh) {
   EXPECT_EQ(count(gmsh.colors(1), 3), 2);
 }
 
-/// One cell of a kind, its nodes at its DOF points slightly bent.
-template <class T, int Dim>
-fe::Mesh<T, Dim> one_cell(const fe::ElementKey& key) {
-  const fe::ScalarElement<T, Dim> element(key);
-  fe::PointMatrix<T, Dim> x = element.dof_points();
-  for (Index k = 0; k < x.cols(); ++k) {
-    const auto y = x.col(k).eval();
-    for (int a = 0; a < Dim; ++a) x(a, k) += T(0.1) * y((a + 1) % Dim) * y((a + 1) % Dim);
-  }
-  fe::Mesh<T, Dim> mesh(std::move(x));
-  fe::IndexMatrix cells(element.size(), 1);
-  for (int k = 0; k < element.size(); ++k) cells(k, 0) = k;
-  mesh.add_cells(key, cells);
-  return mesh;
-}
-
 /// Writes a mesh as a Medit file and reads it back; the file has ordering keywords if the order is 2 or more.
 template <class T, int Dim>
 void expect_round_trip(const fe::Mesh<T, Dim>& mesh, const std::string& name, int order) {
@@ -242,7 +226,7 @@ TYPED_TEST(MeshMedit, OrdersOneToFour) {
     hexahedra.colors(2)[1] = 4;
     hexahedra.colors(1)[5] = 2;
     expect_round_trip(hexahedra, "hexahedra_" + order + ".mesh", p);
-    auto tetrahedron = one_cell<T, 3>(lagrange(Shape::tetrahedron, p));
+    auto tetrahedron = fe::test::one_cell<T, 3>(lagrange(Shape::tetrahedron, p));
     tetrahedron.colors(3)[0] = 9;
     tetrahedron.colors(2)[2] = 8;
     tetrahedron.colors(1)[4] = 7;
