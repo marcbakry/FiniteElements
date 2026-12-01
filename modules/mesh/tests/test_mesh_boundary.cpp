@@ -10,10 +10,12 @@
 
 #include "fe/mesh/mesh.hpp"
 #include "fe/mesh/operations.hpp"
+#include "fe/mesh/refinement.hpp"
 #include "fe/reference/quadrature.hpp"
 #include "fe/reference/reference_element.hpp"
 #include "fe_test_helpers.hpp"
 #include "test_files.hpp"
+#include "test_hanging.hpp"
 #include "test_meshes.hpp"
 
 namespace {
@@ -218,6 +220,19 @@ TYPED_TEST(MeshBoundary, ColoursAndNames) {
   EXPECT_EQ(fe::test::count(b.mesh.colors(0), 3), 1);
   EXPECT_EQ(fe::test::count(b.mesh.colors(0), 4), 0);
   for (int d = 0; d <= 2; ++d) EXPECT_EQ(b.mesh.color_names(d), mesh.color_names(d));
+}
+
+TYPED_TEST(MeshBoundary, HangingFacetsAreNotBoundaryFacets) {
+  using T = TypeParam;
+  // Square 0 of a 2 x 2 grid refined: 10 boundary edges, the 2 coarse edges and the 4 edges on them are inside
+  const auto squares = fe::refine(fe::test::quad_grid<T>(2, 2), {0}, fe::Conformity::non_conforming).mesh;
+  const auto lines = fe::boundary(squares);
+  EXPECT_EQ(lines.mesh.num_cells(), 10);
+  for (fe::Index l = 0; l < lines.mesh.num_cells(); ++l)
+    EXPECT_EQ(squares.neighbours(lines.link.cell[static_cast<std::size_t>(l)], lines.link.entity[static_cast<std::size_t>(l)]).size(), 0);
+  // Cube 0 of a 2 x 2 x 2 grid refined: its 3 boundary faces split into 4
+  const auto cubes = fe::refine(fe::test::hex_grid<T>(2), {0}, fe::Conformity::non_conforming).mesh;
+  EXPECT_EQ(fe::boundary(cubes).mesh.num_cells(), 24 - 3 + 12);
 }
 
 }  // namespace

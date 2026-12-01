@@ -35,6 +35,29 @@ struct EntityKeyHash {
 /// Colours of edges or faces given by their vertices, waiting for the topology.
 using KeyedColors = std::unordered_map<EntityKey, int, EntityKeyHash>;
 
+/// A fine facet that covers part of a coarse facet, in a non-conforming mesh (only refinement makes them). The
+/// vertices of each facet are node numbers listed in an order of the reference element of its shape (unused slots
+/// -1); the affine map takes the reference coordinates of a point of the fine facet, in its listed order, to its
+/// reference coordinates in the coarse facet, in its listed order. The relation therefore does not depend on the order
+/// of the nodes in the cells, and renumbering the nodes only renames the vertices.
+struct HangingFacet {
+  std::array<Index, 4> coarse{{-1, -1, -1, -1}};
+  std::array<Index, 4> fine{{-1, -1, -1, -1}};
+  int depth = 1;                                 ///< number of refinement levels between the two facets
+  std::array<double, 2> origin{{0, 0}};          ///< first Dim - 1 values used
+  std::array<double, 4> jacobian{{0, 0, 0, 0}};  ///< (Dim - 1) x (Dim - 1), column after column
+};
+
+/// Marks of a tetrahedron for conforming refinement (Arnold, Mukherjee and Pouly): its refinement edge, the marked edge
+/// of the face opposite each of its vertices, and its flag. They are given by node numbers, so that they do not depend
+/// on the order of the nodes in the cell, and renumbering the nodes only renames them.
+struct TetrahedronMarks {
+  std::array<Index, 4> vertices{{-1, -1, -1, -1}};
+  std::array<Index, 2> refinement{{-1, -1}};
+  std::array<std::array<Index, 2>, 4> faces{};  ///< faces[k]: marked edge of the face opposite vertices[k]
+  bool flag = false;
+};
+
 /// Cells of one kind: the element of module 1 that defines their geometry.
 struct CellKind {
   ElementKey key;                 ///< normalised key
@@ -74,10 +97,12 @@ struct Topology {
 
 /// Builds the topology of cells given by their kinds and their nodes (cell c: cell_nodes[cell_offsets[c]] to
 /// cell_nodes[cell_offsets[c + 1] - 1]). The colours of `pending` are given to the entities they name and removed;
-/// `unmatched` receives the number of those that name no entity (they are dropped too).
+/// `unmatched` receives the number of those that name no entity (they are dropped too). Across a hanging facet whose
+/// two facets exist, the neighbours are the cells of the other facet.
 Topology build_topology(int dim, const std::vector<CellKind>& kinds, const std::vector<int>& cell_kinds,
                         const std::vector<Index>& cell_offsets, const std::vector<Index>& cell_nodes,
-                        std::array<KeyedColors, 4>& pending, Index& unmatched);
+                        std::array<KeyedColors, 4>& pending, Index& unmatched,
+                        const std::vector<HangingFacet>& hanging);
 
 /// Connectivity of a mesh: its cells, their colours and those of the nodes, edges and faces, and the topology,
 /// built on first use (thread-safe).
@@ -132,6 +157,17 @@ class Connectivity {
   /// Renumbers the nodes: node i becomes new_number[i], or disappears if new_number[i] < 0 (no cell may use it).
   void renumber_nodes(const std::vector<Index>& new_number, Index new_count);
 
+  // --- hanging facets (non-conforming meshes) ---
+
+  const std::vector<HangingFacet>& hanging() const noexcept { return hanging_; }
+  /// Replaces the hanging facets; the topology is rebuilt on next use, since the neighbours depend on them.
+  void set_hanging(std::vector<HangingFacet> hanging);
+
+  // --- marks of the tetrahedra for conforming refinement ---
+
+  const std::vector<TetrahedronMarks>& marks() const noexcept { return marks_; }
+  void set_marks(std::vector<TetrahedronMarks> marks) noexcept { marks_ = std::move(marks); }
+
  private:
   Topology& mutable_topology();
   /// Discards the topology after saving the colours of its edges and faces.
@@ -146,6 +182,8 @@ class Connectivity {
   std::vector<int> cell_colors_;
   std::vector<int> node_colors_;
   std::array<std::map<int, std::string>, 4> color_names_;
+  std::vector<HangingFacet> hanging_;
+  std::vector<TetrahedronMarks> marks_;
   // Built on first use under the lock, then published through built_.
   mutable std::mutex mutex_;
   mutable std::unique_ptr<Topology> topology_;

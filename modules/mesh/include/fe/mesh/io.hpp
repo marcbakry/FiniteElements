@@ -77,7 +77,8 @@ Mesh<T, Dim, SpaceDim> read_mesh(const std::string& path, const ReadOptions& opt
 /// with a warning. A cell the format cannot store is written as the equispaced Lagrange element of its largest order
 /// (new nodes for each cell), with a warning; throws std::invalid_argument if even that is impossible. Medit: the
 /// elements of order 2 or more are written in ViZiR 4's default order, each kind preceded by its *Ordering keyword;
-/// the elements of order 1 are written without ordering keyword.
+/// the elements of order 1 are written without ordering keyword. The hanging facets of a non-conforming mesh are not
+/// written: a mesh read back is conforming, its hanging facets being boundary facets.
 template <class T, int Dim, int SpaceDim>
 void write_mesh(const Mesh<T, Dim, SpaceDim>& mesh, const std::string& path,
                 const std::vector<DataArray<T>>& data = {}, const WriteOptions& options = {});

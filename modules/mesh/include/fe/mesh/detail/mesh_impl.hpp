@@ -657,6 +657,14 @@ Index Mesh<T, Dim, SpaceDim>::orient_manifold() {
       if (cell_entity_orientations(c, facet_dim)[f] != 0) sign = -sign;
       return sign;
     };
+    // Surfaces: direction of edge f of cell c as the cell runs along its boundary (compared across a hanging edge,
+    // where the cells have different edges)
+    const auto run = [&](Index c, int f) {
+      const ReferenceElement<T, Dim>& reference = reference_element<T, Dim>(cell_shape(c));
+      const Indices ends = reference.entity_vertices(facet_dim, f);
+      const Point d = vertex(c, ends[1]) - vertex(c, ends[0]);
+      return Point(reference.facet_normal(f).dot(reference.outward_normal(f)) > T(0) ? d : Point(-d));
+    };
     Index non_manifold = 0;
     for (Index e = 0; e < num_entities(facet_dim); ++e)
       if (entity_cells(facet_dim, e).size() > 2) ++non_manifold;
@@ -671,27 +679,35 @@ Index Mesh<T, Dim, SpaceDim>::orient_manifold() {
       flip[static_cast<std::size_t>(start)] = 0;
       std::queue<Index> queue;
       queue.push(start);
+      // The other cell must be reversed relative to c if `same` (they induce the same orientation on their facet)
+      const auto link = [&](Index c, Index other, bool same) {
+        const int required = flip[static_cast<std::size_t>(c)] ^ (same ? 1 : 0);
+        int& state = flip[static_cast<std::size_t>(other)];
+        if (state < 0) {
+          state = required;
+          part.push_back(other);
+          queue.push(other);
+        } else if (state != required) {
+          orientable = false;
+        }
+      };
       while (!queue.empty()) {
         const Index c = queue.front();
         queue.pop();
         const Span<Index> facets = cell_entities(c, facet_dim);
         for (int f = 0; f < static_cast<int>(facets.size()); ++f) {
           const Span<CellEntity> cells = entity_cells(facet_dim, facets[f]);
-          if (cells.size() != 2) {
-            closed = false;  // a boundary facet, or a junction where no inside can be defined
+          if (cells.size() == 2) {
+            const CellEntity other = (cells[0].cell == c && cells[0].entity == f) ? cells[1] : cells[0];
+            link(c, other.cell, global_sign(c, f) == global_sign(other.cell, other.entity));
             continue;
           }
-          const CellEntity other = (cells[0].cell == c && cells[0].entity == f) ? cells[1] : cells[0];
-          const int required =
-              flip[static_cast<std::size_t>(c)] ^ (global_sign(c, f) == global_sign(other.cell, other.entity) ? 1 : 0);
-          int& state = flip[static_cast<std::size_t>(other.cell)];
-          if (state < 0) {
-            state = required;
-            part.push_back(other.cell);
-            queue.push(other.cell);
-          } else if (state != required) {
-            orientable = false;
+          const Span<CellEntity> across = neighbours(c, f);
+          if (cells.size() == 1 && across.size() > 0) {  // a hanging edge: the cells on its other side
+            for (const CellEntity& other : across) link(c, other.cell, run(c, f).dot(run(other.cell, other.entity)) > T(0));
+            continue;
           }
+          closed = false;  // a boundary facet, or a junction where no inside can be defined
         }
       }
       if (!orientable) {

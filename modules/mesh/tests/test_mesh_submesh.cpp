@@ -8,8 +8,10 @@
 
 #include "fe/mesh/mesh.hpp"
 #include "fe/mesh/operations.hpp"
+#include "fe/mesh/refinement.hpp"
 #include "fe_test_helpers.hpp"
 #include "test_files.hpp"
+#include "test_hanging.hpp"
 #include "test_meshes.hpp"
 
 namespace {
@@ -104,6 +106,23 @@ TYPED_TEST(MeshSubmesh, Errors) {
             std::string::npos);
   EXPECT_NE(error_of([&] { fe::submesh(mesh, {-1}); }).find("out of range"), std::string::npos);
   EXPECT_NE(error_of([&] { fe::submesh(mesh, {1, 0, 1}); }).find("cell 1 listed twice"), std::string::npos);
+}
+
+TYPED_TEST(MeshSubmesh, KeepsTheHangingFacetsThatStillApply) {
+  using T = TypeParam;
+  // Square 0 of a 2 x 2 grid refined: cells 0 to 3 are its children, cells 4, 5 and 6 the other squares
+  const auto mesh = fe::refine(fe::test::quad_grid<T>(2, 2), {0}, fe::Conformity::non_conforming).mesh;
+  const auto all = fe::submesh(mesh, {6, 5, 4, 3, 2, 1, 0});
+  EXPECT_FALSE(all.mesh.conforming());
+  EXPECT_EQ(fe::test::hanging_facets(all.mesh).size(), 4u);
+  fe::test::check_hanging_facets(all.mesh);
+  // Cell 4 and the children along its left edge
+  const auto right = fe::submesh(mesh, {1, 3, 4});
+  EXPECT_EQ(fe::test::hanging_facets(right.mesh).size(), 2u);
+  fe::test::check_hanging_facets(right.mesh);
+  EXPECT_EQ(right.mesh.neighbours(2, 2).size(), 2);
+  // Without the coarse cells, nothing hangs
+  EXPECT_TRUE(fe::submesh(mesh, {0, 1, 2, 3}).mesh.conforming());
 }
 
 }  // namespace

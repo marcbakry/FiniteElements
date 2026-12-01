@@ -25,5 +25,6 @@
 #include "fe/mesh/io.hpp"
 #include "fe/mesh/mesh.hpp"
 #include "fe/mesh/operations.hpp"
+#include "fe/mesh/refinement.hpp"
 #include "fe/mesh/types.hpp"
 #endif

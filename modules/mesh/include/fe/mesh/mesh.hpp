@@ -21,6 +21,10 @@
 
 namespace fe {
 
+namespace detail {
+struct MeshAccess;
+}  // namespace detail
+
 /// Mesh made of cells of dimension Dim, with mixed shapes allowed (triangles and quadrangles, tetrahedra and
 /// hexahedra), whose nodes have SpaceDim coordinates (0 <= Dim <= SpaceDim <= 3, SpaceDim >= 1): a BEM surface is a
 /// Mesh<T, 2, 3>, a wire in the plane a Mesh<T, 1, 2>.
@@ -136,11 +140,12 @@ class Mesh {
   Index vertex_node(Index v) const;
   /// Cells on the other side of facet `facet` of `cell`, with the local number of the facet there (Dim >= 1).
   /// Empty on the boundary; one cell in a conforming mesh (several where more than two cells meet, as at a junction
-  /// of BEM panels).
+  /// of BEM panels). Across a hanging facet of a non-conforming mesh: from the coarse side, every fine cell whose
+  /// facet covers part of it; from a fine side, the coarse cell.
   Span<CellEntity> neighbours(Index cell, int facet) const;
-  /// True if no facet is hanging. Only refinement creates hanging facets, so a mesh built from cells or read from a
-  /// file is conforming.
-  bool conforming() const noexcept { return true; }
+  /// True if no facet is hanging. Only non-conforming refinement creates hanging facets, so a mesh built from cells or
+  /// read from a file is conforming.
+  bool conforming() const noexcept { return connectivity_.hanging().empty(); }
 
   // --- geometry of one cell ---
   // The points are reference points of the cell, one per column (Dim x n). At arbitrary points, the basis of the
@@ -225,6 +230,7 @@ class Mesh {
   std::vector<Index> remove_unused_nodes();
 
  private:
+  friend struct detail::MeshAccess;
   using Point = Eigen::Matrix<T, SpaceDim, 1>;
   using CellJacobian = Jacobian<T, SpaceDim, Dim>;
   struct CloneTag {};
@@ -280,6 +286,46 @@ class Mesh {
   detail::TabulationCache<T, Dim> tables_;
 };
 
+namespace detail {
+
+/// Internal access to the hanging facets of a mesh: non-conforming refinement makes them, and the functions of
+/// operations.hpp keep them where they still apply.
+struct MeshAccess {
+  template <class T, int Dim, int SpaceDim>
+  static const std::vector<HangingFacet>& hanging(const Mesh<T, Dim, SpaceDim>& mesh) noexcept {
+    return mesh.connectivity_.hanging();
+  }
+  template <class T, int Dim, int SpaceDim>
+  static void set_hanging(Mesh<T, Dim, SpaceDim>& mesh, std::vector<HangingFacet> hanging) {
+    mesh.connectivity_.set_hanging(std::move(hanging));
+  }
+  /// Marks of the tetrahedra for conforming refinement.
+  template <class T, int Dim, int SpaceDim>
+  static const std::vector<TetrahedronMarks>& marks(const Mesh<T, Dim, SpaceDim>& mesh) noexcept {
+    return mesh.connectivity_.marks();
+  }
+  template <class T, int Dim, int SpaceDim>
+  static void set_marks(Mesh<T, Dim, SpaceDim>& mesh, std::vector<TetrahedronMarks> marks) noexcept {
+    mesh.connectivity_.set_marks(std::move(marks));
+  }
+  /// Number of the kind of a cell, and the number of kinds.
+  template <class T, int Dim, int SpaceDim>
+  static int kind(const Mesh<T, Dim, SpaceDim>& mesh, Index cell) noexcept {
+    return mesh.connectivity_.cell_kind(cell);
+  }
+  template <class T, int Dim, int SpaceDim>
+  static int num_kinds(const Mesh<T, Dim, SpaceDim>& mesh) noexcept {
+    return static_cast<int>(mesh.elements_.size());
+  }
+  /// Reorders the nodes of the listed cells: new node k of a cell of kind q is its old node permutations[q][k].
+  template <class T, int Dim, int SpaceDim>
+  static void permute_cell_nodes(Mesh<T, Dim, SpaceDim>& mesh, const std::vector<Index>& cells,
+                                 const std::vector<std::vector<int>>& permutations) {
+    mesh.connectivity_.permute_cell_nodes(cells, permutations);
+  }
+};
+
+}  // namespace detail
 }  // namespace fe
 
 #include "fe/mesh/detail/mesh_impl.hpp"

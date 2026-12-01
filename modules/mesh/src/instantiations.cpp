@@ -4,6 +4,7 @@
 #include "fe/mesh/io.hpp"
 #include "fe/mesh/mesh.hpp"
 #include "fe/mesh/operations.hpp"
+#include "fe/mesh/refinement.hpp"
 
 namespace fe {
 
@@ -48,5 +49,13 @@ FE_FOR_EACH_ENTITIES_OF(FE_INSTANTIATE_ENTITIES, double)
 FE_FOR_EACH_EXTRUDE_OF(FE_INSTANTIATE_EXTRUDE, float)
 FE_FOR_EACH_EXTRUDE_OF(FE_INSTANTIATE_EXTRUDE, double)
 #undef FE_INSTANTIATE_EXTRUDE
+
+#define FE_INSTANTIATE_REFINE(T, Dim, SpaceDim)                                                \
+  template Refinement<T, Dim, SpaceDim> refine<T, Dim, SpaceDim>(const Mesh<T, Dim, SpaceDim>&); \
+  template Refinement<T, Dim, SpaceDim> refine<T, Dim, SpaceDim>(const Mesh<T, Dim, SpaceDim>&,  \
+                                                                const std::vector<Index>&, Conformity, int); \
+  template Index label_longest_edges<T, Dim, SpaceDim>(Mesh<T, Dim, SpaceDim>&);
+FE_FOR_EACH_MESH(FE_INSTANTIATE_REFINE)
+#undef FE_INSTANTIATE_REFINE
 
 }  // namespace fe

@@ -8,9 +8,11 @@
 
 #include "fe/mesh/mesh.hpp"
 #include "fe/mesh/operations.hpp"
+#include "fe/mesh/refinement.hpp"
 #include "fe/reference/reference_element.hpp"
 #include "fe_test_helpers.hpp"
 #include "test_files.hpp"
+#include "test_hanging.hpp"
 #include "test_meshes.hpp"
 
 namespace {
@@ -182,6 +184,20 @@ TYPED_TEST(MeshExtrude, Errors) {
   expect(error_of([&] { fe::extrude<3>(plate, up, 0); }), "0 layers");
   expect(error_of([&] { fe::extrude<3>(plate, up, 1, 0); }), "order 0 along the direction");
   expect(error_of([&] { fe::extrude<3>(plate, Eigen::Matrix<T, 3, 1>::Zero().eval(), 1); }), "the direction is zero");
+}
+
+TYPED_TEST(MeshExtrude, HangingEdgesBecomeHangingFaces) {
+  using T = TypeParam;
+  // Square 0 of a row of two refined, then 2 layers along z: cell 4 of each layer (cells 4 and 9) has its face x = 1
+  // (facet 0) covered by two cells of the layer
+  const auto squares = fe::refine(fe::test::quad_grid<T>(2, 1), {0}, fe::Conformity::non_conforming).mesh;
+  const auto cubes = fe::extrude<3>(squares, Eigen::Matrix<T, 3, 1>(T(0), T(0), T(1)), 2);
+  EXPECT_FALSE(cubes.conforming());
+  EXPECT_EQ(fe::test::hanging_facets(cubes).size(), 4u);
+  fe::test::check_hanging_facets(cubes);
+  EXPECT_EQ(cubes.neighbours(4, 0).size(), 2);
+  EXPECT_EQ(cubes.neighbours(9, 0).size(), 2);
+  EXPECT_EQ(fe::boundary(cubes).mesh.num_cells(), 2 * 9 + 2 * 5);
 }
 
 }  // namespace

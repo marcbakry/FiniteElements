@@ -10,9 +10,11 @@
 
 #include "fe/mesh/mesh.hpp"
 #include "fe/mesh/operations.hpp"
+#include "fe/mesh/refinement.hpp"
 #include "fe/reference/reference_element.hpp"
 #include "fe_test_helpers.hpp"
 #include "test_files.hpp"
+#include "test_hanging.hpp"
 #include "test_meshes.hpp"
 
 namespace {
@@ -110,6 +112,19 @@ TYPED_TEST(MeshIntersect, HighOrderNodesAreNotCompared) {
   const auto both = fe::intersect(points, others);
   EXPECT_EQ(both.a.cell, (std::vector<Index>{0, 2}));
   EXPECT_EQ(both.b.cell, (std::vector<Index>{1, 0}));
+}
+
+TYPED_TEST(MeshIntersect, KeepsTheHangingFacetsOfTheFirstMesh) {
+  using T = TypeParam;
+  const auto a = fe::refine(fe::test::quad_grid<T>(2, 2), {0}, fe::Conformity::non_conforming).mesh;
+  const auto same = fe::intersect(a, a);
+  EXPECT_EQ(same.mesh.num_cells(), 7);
+  EXPECT_EQ(fe::test::hanging_facets(same.mesh).size(), 4u);
+  fe::test::check_hanging_facets(same.mesh);
+  // With the uniform refinement of the grid: the 4 children only, without their coarse neighbours
+  const auto children = fe::intersect(a, fe::refine(fe::test::quad_grid<T>(2, 2)).mesh);
+  EXPECT_EQ(children.mesh.num_cells(), 4);
+  EXPECT_TRUE(children.mesh.conforming());
 }
 
 }  // namespace

@@ -28,7 +28,9 @@ Connectivity::Connectivity(const Connectivity& other)
       cell_nodes_(other.cell_nodes_),
       cell_colors_(other.cell_colors_),
       node_colors_(other.node_colors_),
-      color_names_(other.color_names_) {
+      color_names_(other.color_names_),
+      hanging_(other.hanging_),
+      marks_(other.marks_) {
   // The topology of `other` may be under construction by another thread: copy it under its lock.
   std::lock_guard<std::mutex> lock(other.mutex_);
   pending_colors_ = other.pending_colors_;
@@ -48,6 +50,8 @@ Connectivity::Connectivity(Connectivity&& other) noexcept
       cell_colors_(std::move(other.cell_colors_)),
       node_colors_(std::move(other.node_colors_)),
       color_names_(std::move(other.color_names_)),
+      hanging_(std::move(other.hanging_)),
+      marks_(std::move(other.marks_)),
       topology_(std::move(other.topology_)),
       pending_colors_(std::move(other.pending_colors_)) {
   built_.store(topology_.get(), std::memory_order_release);
@@ -66,6 +70,8 @@ Connectivity& Connectivity::operator=(Connectivity&& other) noexcept {
   cell_colors_ = std::move(other.cell_colors_);
   node_colors_ = std::move(other.node_colors_);
   color_names_ = std::move(other.color_names_);
+  hanging_ = std::move(other.hanging_);
+  marks_ = std::move(other.marks_);
   topology_ = std::move(other.topology_);
   pending_colors_ = std::move(other.pending_colors_);
   built_.store(topology_.get(), std::memory_order_release);
@@ -115,7 +121,9 @@ void Connectivity::add_cells(const CellKind& kind, const Index* data, Index cols
   }
   const auto rows = static_cast<Index>(kind.num_nodes);
   if (cell_offsets_.empty()) cell_offsets_.push_back(0);
-  cell_nodes_.reserve(cell_nodes_.size() + at(rows * cols));
+  // Geometric growth: meshes built from many small runs of cells (alternating kinds) stay linear
+  const std::size_t needed = cell_nodes_.size() + at(rows * cols);
+  if (needed > cell_nodes_.capacity()) cell_nodes_.reserve(std::max(needed, 2 * cell_nodes_.capacity()));
   for (Index j = 0; j < cols; ++j) {
     const Index* cell = data + j * stride;
     cell_nodes_.insert(cell_nodes_.end(), cell, cell + rows);
@@ -187,7 +195,7 @@ const Topology& Connectivity::topology() const {
     result = built_.load(std::memory_order_relaxed);
     if (!result) {
       topology_ = std::make_unique<Topology>(
-          build_topology(dim_, kinds_, cell_kinds_, cell_offsets_, cell_nodes_, pending_colors_, unmatched));
+          build_topology(dim_, kinds_, cell_kinds_, cell_offsets_, cell_nodes_, pending_colors_, unmatched, hanging_));
       result = topology_.get();
       built_.store(result, std::memory_order_release);
     }
@@ -242,11 +250,45 @@ void Connectivity::renumber_nodes(const std::vector<Index>& new_number, Index ne
     }
     colors = std::move(renumbered);
   }
+  // Hanging facets: their vertices renamed, dropped if a vertex disappears
+  std::vector<HangingFacet> hanging;
+  const auto rename = [&new_number](std::array<Index, 4>& vertices) {
+    for (Index& v : vertices) {
+      if (v < 0) break;
+      v = new_number[at(v)];
+      if (v < 0) return false;
+    }
+    return true;
+  };
+  for (HangingFacet facet : hanging_)
+    if (rename(facet.coarse) && rename(facet.fine)) hanging.push_back(facet);
+  hanging_ = std::move(hanging);
+  // Marks of the tetrahedra: renamed, dropped if a vertex disappears
+  std::vector<TetrahedronMarks> marks;
+  const auto rename_all = [&new_number](Index* first, Index* last) {
+    for (Index* v = first; v != last; ++v) {
+      *v = new_number[at(*v)];
+      if (*v < 0) return false;
+    }
+    return true;
+  };
+  for (TetrahedronMarks tetrahedron : marks_) {
+    bool kept = rename_all(tetrahedron.vertices.data(), tetrahedron.vertices.data() + 4) &&
+                rename_all(tetrahedron.refinement.data(), tetrahedron.refinement.data() + 2);
+    for (auto& edge : tetrahedron.faces) kept = kept && rename_all(edge.data(), edge.data() + 2);
+    if (kept) marks.push_back(tetrahedron);
+  }
+  marks_ = std::move(marks);
   std::vector<int> node_colors(at(new_count), no_color);
   for (std::size_t i = 0; i < new_number.size() && i < node_colors_.size(); ++i)
     if (new_number[i] >= 0) node_colors[at(new_number[i])] = node_colors_[i];
   node_colors_ = std::move(node_colors);
   num_nodes_ = new_count;
+}
+
+void Connectivity::set_hanging(std::vector<HangingFacet> hanging) {
+  discard_topology();
+  hanging_ = std::move(hanging);
 }
 
 }  // namespace fe::detail

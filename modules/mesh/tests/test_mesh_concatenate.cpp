@@ -9,8 +9,10 @@
 
 #include "fe/mesh/mesh.hpp"
 #include "fe/mesh/operations.hpp"
+#include "fe/mesh/refinement.hpp"
 #include "fe_test_helpers.hpp"
 #include "test_files.hpp"
+#include "test_hanging.hpp"
 #include "test_meshes.hpp"
 
 namespace {
@@ -150,6 +152,24 @@ TYPED_TEST(MeshConcatenate, Errors) {
   const fe::Mesh<T, 2>* missing = nullptr;
   const std::string null = error_of([&] { fe::concatenate({&mesh, missing}); });
   EXPECT_NE(null.find("concatenate: mesh 1 is a null pointer"), std::string::npos) << null;
+}
+
+TYPED_TEST(MeshConcatenate, KeepsTheHangingFacets) {
+  using T = TypeParam;
+  // Square 0 of a 2 x 2 grid refined, and its mirror image about x = 2: they share the edges of their coarse cells
+  const auto a = fe::refine(fe::test::quad_grid<T>(2, 2), {0}, fe::Conformity::non_conforming).mesh;
+  auto b = a.clone();
+  b.transform(Eigen::DiagonalMatrix<T, 2>(T(-1), T(1)).toDenseMatrix(), Eigen::Matrix<T, 2, 1>(T(4), T(0)));
+  const auto both = fe::concatenate({&a, &b});
+  EXPECT_EQ(both.mesh.num_nodes(), 2 * 14 - 3);
+  EXPECT_EQ(both.mesh.num_cells(), 14);
+  EXPECT_EQ(fe::test::hanging_facets(both.mesh).size(), 8u);
+  fe::test::check_hanging_facets(both.mesh);
+  int coarse = 0;
+  for (fe::Index c = 0; c < both.mesh.num_cells(); ++c)
+    for (int k = 0; k < 4; ++k) coarse += both.mesh.neighbours(c, k).size() == 2;
+  EXPECT_EQ(coarse, 4);
+  EXPECT_EQ(fe::boundary(both.mesh).mesh.num_cells(), 2 * 10 - 4);
 }
 
 }  // namespace

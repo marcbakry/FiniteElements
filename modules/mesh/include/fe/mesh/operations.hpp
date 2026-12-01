@@ -17,11 +17,12 @@
 
 namespace fe {
 
-/// Boundary (Dim >= 1): the facets that belong to one cell only, as cells of dimension Dim - 1 with the geometry of
-/// the trace of their cell (high-order nodes included), oriented outwards: with Dim = SpaceDim, their normals (see
-/// Mesh::normals) point out of their cell, whatever the orientation of the cell; with Dim < SpaceDim, they have the
-/// orientation induced by their cell. link.cell and link.entity give the cell and its local facet; new cell i is the
-/// i-th boundary facet in the order of the topology. Empty for a closed surface or an empty mesh.
+/// Boundary (Dim >= 1): the facets without neighbours (in one cell only, and not hanging), as cells of dimension
+/// Dim - 1 with the geometry of the trace of their cell (high-order nodes included), oriented outwards: with
+/// Dim = SpaceDim, their normals (see Mesh::normals) point out of their cell, whatever the orientation of the cell;
+/// with Dim < SpaceDim, they have the orientation induced by their cell. link.cell and link.entity give the cell and
+/// its local facet; new cell i is the i-th boundary facet in the order of the topology. Empty for a closed surface or
+/// an empty mesh.
 template <class T, int Dim, int SpaceDim>
 DerivedMesh<T, Dim - 1, SpaceDim> boundary(const Mesh<T, Dim, SpaceDim>& mesh);
 

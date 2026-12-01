@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "fe/mesh/mesh.hpp"
+#include "fe/mesh/refinement.hpp"
 #include "fe/reference/reference_element.hpp"
 #include "fe/reference/warning.hpp"
 #include "fe_test_helpers.hpp"
@@ -188,6 +189,28 @@ TYPED_TEST(MeshOrientation, OrientClosedSurface) {
   EXPECT_EQ(mesh.orient(), 1);
   mesh.translate(Eigen::Matrix<T, 3, 1>(-5, 3, -2));
   EXPECT_TRUE(outwards(mesh));
+}
+
+TYPED_TEST(MeshOrientation, OrientNonConformingSurface) {
+  using T = TypeParam;
+  // The octahedron with triangle 0 refined: the orientation crosses the hanging edges, and the surface stays closed
+  auto mesh = fe::refine(fe::test::octahedron<T>(), {0}, fe::Conformity::non_conforming).mesh;
+  ASSERT_FALSE(mesh.conforming());
+  ASSERT_TRUE(outwards(mesh));
+  Warnings warnings;
+  EXPECT_EQ(mesh.orient(), 0);
+  mesh.reverse_orientation(1);
+  mesh.reverse_orientation(6);
+  EXPECT_EQ(mesh.orient(), 2);
+  EXPECT_TRUE(outwards(mesh));
+  mesh.reverse_orientation();
+  EXPECT_EQ(mesh.orient(), 11);
+  EXPECT_TRUE(outwards(mesh));
+  // The children only, which meet the other triangles at hanging edges only
+  for (fe::Index c = 0; c < 4; ++c) mesh.reverse_orientation(c);
+  EXPECT_EQ(mesh.orient(), 4);
+  EXPECT_TRUE(outwards(mesh));
+  EXPECT_TRUE(warnings.messages.empty());
 }
 
 TYPED_TEST(MeshOrientation, OrientClosedLineInThePlane) {

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <limits>
 #include <numeric>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -114,6 +115,96 @@ std::unordered_map<EntityKey, Index, EntityKeyHash> entities_by_vertices(const M
     map.emplace(entity_key(vertices.begin(), static_cast<std::size_t>(vertices.size())), e);
   }
   return map;
+}
+
+/// Number in the new mesh of each source node (-1 if absent), from the source number of each new node.
+inline std::vector<Index> new_numbers(const std::vector<Index>& link_node, Index num_source_nodes) {
+  std::vector<Index> number(static_cast<std::size_t>(num_source_nodes), -1);
+  for (std::size_t i = 0; i < link_node.size(); ++i) number[static_cast<std::size_t>(link_node[i])] = static_cast<Index>(i);
+  return number;
+}
+
+/// Vertices of a facet sorted, the unused slots (-1) last.
+inline std::array<Index, 4> sorted_vertices(std::array<Index, 4> vertices) {
+  const auto n = std::find(vertices.begin(), vertices.end(), Index(-1)) - vertices.begin();
+  std::sort(vertices.begin(), vertices.begin() + n);
+  return vertices;
+}
+
+/// Adds to `mesh` the hanging facets of a source mesh that still apply: their vertices renamed by `rename` (source
+/// node -> node of `mesh`, or -1 if absent), when both facets are facets of `mesh`; duplicates are skipped.
+template <class T, int Dim, int SpaceDim, class Rename>
+void keep_hanging(Mesh<T, Dim, SpaceDim>& mesh, const std::vector<HangingFacet>& source, Rename rename) {
+  if constexpr (Dim >= 2) {
+    if (source.empty()) return;
+    const auto facets = entities_by_vertices(mesh, Dim - 1);
+    std::vector<HangingFacet> kept = MeshAccess::hanging(mesh);
+    std::set<std::pair<std::array<Index, 4>, std::array<Index, 4>>> seen;
+    for (const HangingFacet& facet : kept) seen.emplace(sorted_vertices(facet.coarse), sorted_vertices(facet.fine));
+    const auto present = [&](std::array<Index, 4>& vertices) {
+      for (Index& v : vertices) {
+        if (v < 0) break;
+        v = rename(v);
+        if (v < 0) return false;
+      }
+      EntityKey key;
+      key.vertices = sorted_vertices(vertices);
+      return facets.count(key) > 0;
+    };
+    for (HangingFacet facet : source)
+      if (present(facet.coarse) && present(facet.fine) &&
+          seen.emplace(sorted_vertices(facet.coarse), sorted_vertices(facet.fine)).second)
+        kept.push_back(facet);
+    MeshAccess::set_hanging(mesh, std::move(kept));
+  } else {
+    (void)mesh;
+    (void)source;
+    (void)rename;
+  }
+}
+
+/// Adds to `mesh` the marks of the tetrahedra of a source mesh (for conforming refinement) that are still cells: their
+/// nodes renamed by `rename` (source node -> node of `mesh`, or -1 if absent); duplicates are skipped.
+template <class T, int Dim, int SpaceDim, class Rename>
+void keep_marks(Mesh<T, Dim, SpaceDim>& mesh, const std::vector<TetrahedronMarks>& source, Rename rename) {
+  if constexpr (Dim == 3) {
+    if (source.empty()) return;
+    const auto sorted = [](std::array<Index, 4> vertices) {
+      std::sort(vertices.begin(), vertices.end());
+      return vertices;
+    };
+    std::set<std::array<Index, 4>> tetrahedra;
+    for (Index c = 0; c < mesh.num_cells(); ++c) {
+      if (mesh.cell_shape(c) != Shape::tetrahedron) continue;
+      const Span<Index> nodes = mesh.cell_nodes(c);
+      const ScalarElement<T, Dim>& element = mesh.cell_element(c);
+      std::array<Index, 4> vertices{};
+      for (int v = 0; v < 4; ++v) vertices[static_cast<std::size_t>(v)] = nodes[element.entity_dofs(0, v)[0]];
+      tetrahedra.insert(sorted(vertices));
+    }
+    std::vector<TetrahedronMarks> kept = MeshAccess::marks(mesh);
+    std::set<std::array<Index, 4>> seen;
+    for (const TetrahedronMarks& marks : kept) seen.insert(sorted(marks.vertices));
+    const auto renamed = [&rename](Index* first, Index* last) {
+      for (Index* v = first; v != last; ++v) {
+        *v = rename(*v);
+        if (*v < 0) return false;
+      }
+      return true;
+    };
+    for (TetrahedronMarks marks : source) {
+      bool present = renamed(marks.vertices.data(), marks.vertices.data() + 4) &&
+                     renamed(marks.refinement.data(), marks.refinement.data() + 2);
+      for (auto& edge : marks.faces) present = present && renamed(edge.data(), edge.data() + 2);
+      if (present && tetrahedra.count(sorted(marks.vertices)) > 0 && seen.insert(sorted(marks.vertices)).second)
+        kept.push_back(marks);
+    }
+    MeshAccess::set_marks(mesh, std::move(kept));
+  } else {
+    (void)mesh;
+    (void)source;
+    (void)rename;
+  }
 }
 
 /// True if some entity of dimension d has a colour.
@@ -262,7 +353,7 @@ DerivedMesh<T, Dim - 1, SpaceDim> boundary(const Mesh<T, Dim, SpaceDim>& mesh) {
     int sign = 0;  // orientation of the cell (Dim = SpaceDim), computed when needed
     for (Index k = 0; k < facets.size(); ++k) {
       const Index f = facets[k];
-      if (mesh.entity_cells(F, f).size() != 1) continue;
+      if (mesh.neighbours(c, static_cast<int>(k)).size() != 0) continue;  // shared or hanging
       const Span<Index> cell_nodes = mesh.cell_nodes(c);
       const ScalarElement<T, Dim>& element = mesh.cell_element(c);
       nodes.clear();
@@ -392,6 +483,9 @@ DerivedMesh<T, Dim, SpaceDim> submesh(const Mesh<T, Dim, SpaceDim>& mesh, const 
   link.cell = cells;
   Mesh<T, Dim, SpaceDim> result = detail::mesh_of_cells<T, Dim, SpaceDim>(mesh.nodes(), list, link.node);
   detail::inherit_colors(result, mesh, link.node);
+  const std::vector<Index> number = detail::new_numbers(link.node, mesh.num_nodes());
+  detail::keep_hanging(result, detail::MeshAccess::hanging(mesh), [&number](Index i) { return number[static_cast<std::size_t>(i)]; });
+  detail::keep_marks(result, detail::MeshAccess::marks(mesh), [&number](Index i) { return number[static_cast<std::size_t>(i)]; });
   return DerivedMesh<T, Dim, SpaceDim>{std::move(result), std::move(link)};
 }
 
@@ -525,6 +619,11 @@ DerivedMesh<T, Dim, SpaceDim> concatenate(std::initializer_list<const Mesh<T, Di
   if (conflicts > 0)
     warn("concatenate: " + std::to_string(conflicts) +
          " merged entities or names differ between the meshes: those of the first mesh are kept");
+  for (std::size_t m = 0; m < list.size(); ++m) {
+    const auto rename = [&](Index i) { return number[static_cast<std::size_t>(offset[m] + i)]; };
+    detail::keep_hanging(result, detail::MeshAccess::hanging(*list[m]), rename);
+    detail::keep_marks(result, detail::MeshAccess::marks(*list[m]), rename);
+  }
   return DerivedMesh<T, Dim, SpaceDim>{std::move(result), std::move(link)};
 }
 
@@ -584,6 +683,9 @@ MeshIntersection<T, Dim, SpaceDim> intersect(const Mesh<T, Dim, SpaceDim>& a, co
   Mesh<T, Dim, SpaceDim> result = detail::mesh_of_cells<T, Dim, SpaceDim>(a.nodes(), cells, link_a.node);
   for (Index node : link_a.node) link_b.node.push_back(match[static_cast<std::size_t>(node)]);
   detail::inherit_colors(result, a, link_a.node);
+  const std::vector<Index> number = detail::new_numbers(link_a.node, a.num_nodes());
+  detail::keep_hanging(result, detail::MeshAccess::hanging(a), [&number](Index i) { return number[static_cast<std::size_t>(i)]; });
+  detail::keep_marks(result, detail::MeshAccess::marks(a), [&number](Index i) { return number[static_cast<std::size_t>(i)]; });
   return MeshIntersection<T, Dim, SpaceDim>{std::move(result), std::move(link_a), std::move(link_b)};
 }
 
@@ -746,6 +848,32 @@ Mesh<T, Dim + 1, NewSpaceDim> extrude(const Mesh<T, Dim, SpaceDim>& mesh,
   }
   result.color_names(0) = mesh.color_names(0);
   for (int d = 0; d <= Dim; ++d) result.color_names(d + 1) = mesh.color_names(d);
+
+  // Hanging edges of a surface become hanging faces, layer after layer: the face swept by edge (a, b) is the
+  // quadrangle (a, b, b', a') of the layer, its first coordinate along the edge and its second along the direction
+  if constexpr (Dim == 2) {
+    const std::vector<detail::HangingFacet>& source = detail::MeshAccess::hanging(mesh);
+    if (!source.empty()) {
+      std::vector<detail::HangingFacet> swept;
+      const auto sweep = [](const std::array<Index, 4>& edge, Index bottom, Index top) {
+        return std::array<Index, 4>{{edge[0] + bottom, edge[1] + bottom, edge[1] + top, edge[0] + top}};
+      };
+      for (int layer = 0; layer < layers; ++layer) {
+        const Index bottom = Index(layer) * order * ns;
+        const Index top = (Index(layer) + 1) * order * ns;
+        for (const detail::HangingFacet& edge : source) {
+          detail::HangingFacet face;
+          face.coarse = sweep(edge.coarse, bottom, top);
+          face.fine = sweep(edge.fine, bottom, top);
+          face.depth = edge.depth;
+          face.origin = {{edge.origin[0], 0}};
+          face.jacobian = {{edge.jacobian[0], 0, 0, 1}};
+          swept.push_back(face);
+        }
+      }
+      detail::MeshAccess::set_hanging(result, std::move(swept));
+    }
+  }
   return result;
 }
 

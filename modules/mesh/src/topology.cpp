@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <numeric>
 #include <unordered_map>
+#include <utility>
 
 #include "fe/mesh/detail/connectivity.hpp"
 #include "fe/reference/detail/topology.hpp"
@@ -51,7 +52,8 @@ std::size_t EntityKeyHash::operator()(const EntityKey& key) const noexcept {
 
 Topology build_topology(int dim, const std::vector<CellKind>& kinds, const std::vector<int>& cell_kinds,
                         const std::vector<Index>& cell_offsets, const std::vector<Index>& cell_nodes,
-                        std::array<KeyedColors, 4>& pending, Index& unmatched) {
+                        std::array<KeyedColors, 4>& pending, Index& unmatched,
+                        const std::vector<HangingFacet>& hanging) {
   Topology t;
   t.dim = dim;
   unmatched = 0;
@@ -77,6 +79,7 @@ Topology build_topology(int dim, const std::vector<CellKind>& kinds, const std::
     }
   }
 
+  std::unordered_map<EntityKey, Index, EntityKeyHash> facet_ids;  // facets by their vertices, if some facet hangs
   for (int d = 0; d <= dim; ++d) {
     const auto ud = static_cast<std::size_t>(d);
     std::vector<Index>& offsets = t.cell_offsets[ud];
@@ -146,14 +149,37 @@ Topology build_topology(int dim, const std::vector<CellKind>& kinds, const std::
         else
           colors[at(found->second)] = color;
       }
+      if (d == dim - 1 && !hanging.empty()) facet_ids = std::move(ids);
     }
     pending[ud].clear();
     list_cells(t, d, num_cells);
   }
 
-  // Cells on the other side of each facet.
+  // Cells on the other side of each facet: those that share it, then, across a hanging facet, the cells of the
+  // facets on its other side.
   if (dim >= 1) {
     const auto uf = static_cast<std::size_t>(dim - 1);
+    std::vector<std::pair<Index, Index>> pairs;  // (facet, facet on the other side of a hanging facet)
+    const auto find = [&facet_ids](const std::array<Index, 4>& vertices) {
+      EntityKey key;
+      std::size_t n = 0;
+      while (n < vertices.size() && vertices[n] >= 0) {
+        key.vertices[n] = vertices[n];
+        ++n;
+      }
+      std::sort(key.vertices.begin(), key.vertices.begin() + static_cast<std::ptrdiff_t>(n));
+      const auto found = facet_ids.find(key);
+      return found == facet_ids.end() ? Index(-1) : found->second;
+    };
+    for (const HangingFacet& facet : hanging) {
+      const Index coarse = find(facet.coarse);
+      const Index fine = find(facet.fine);
+      if (coarse < 0 || fine < 0) continue;
+      pairs.emplace_back(coarse, fine);
+      pairs.emplace_back(fine, coarse);
+    }
+    std::sort(pairs.begin(), pairs.end());
+    pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());
     t.neighbour_offsets.reserve(t.cell_entities[uf].size() + 1);
     t.neighbour_offsets.push_back(0);
     for (Index c = 0; c < num_cells; ++c) {
@@ -165,6 +191,10 @@ Topology build_topology(int dim, const std::vector<CellKind>& kinds, const std::
           const CellEntity& other = t.entity_cells[uf][at(k)];
           if (other.cell != c || other.entity != local) t.neighbours.push_back(other);
         }
+        auto pair = std::lower_bound(pairs.begin(), pairs.end(), std::make_pair(e, Index(-1)));
+        for (; pair != pairs.end() && pair->first == e; ++pair)
+          for (Index k = t.cell_list_offsets[uf][at(pair->second)]; k < t.cell_list_offsets[uf][at(pair->second) + 1]; ++k)
+            t.neighbours.push_back(t.entity_cells[uf][at(k)]);
         t.neighbour_offsets.push_back(static_cast<Index>(t.neighbours.size()));
       }
     }
