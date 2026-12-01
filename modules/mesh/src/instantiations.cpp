@@ -43,6 +43,19 @@ FE_FOR_EACH_ENTITIES_OF(FE_INSTANTIATE_ENTITIES, float)
 FE_FOR_EACH_ENTITIES_OF(FE_INSTANTIATE_ENTITIES, double)
 #undef FE_INSTANTIATE_ENTITIES
 
+#define FE_INSTANTIATE_SOURCE_MAP(EDim, T, Dim, SpaceDim)                                                             \
+  template AffineMap<T, Dim, EDim> source_map<T, Dim, EDim, SpaceDim>(const Mesh<T, Dim, SpaceDim>&,                  \
+                                                                      const DerivedMesh<T, EDim, SpaceDim>&, Index,   \
+                                                                      Index);                                         \
+  template void source_points<T, Dim, EDim, SpaceDim>(const Mesh<T, Dim, SpaceDim>&,                                 \
+                                                      const DerivedMesh<T, EDim, SpaceDim>&, Index, PointsIn<T, EDim>, \
+                                                      MatrixOut<T>, Index);                                           \
+  template PointMatrix<T, Dim> source_points<T, Dim, EDim, SpaceDim>(                                                 \
+      const Mesh<T, Dim, SpaceDim>&, const DerivedMesh<T, EDim, SpaceDim>&, Index, PointsIn<T, EDim>, Index);
+FE_FOR_EACH_ENTITIES_OF(FE_INSTANTIATE_SOURCE_MAP, float)
+FE_FOR_EACH_ENTITIES_OF(FE_INSTANTIATE_SOURCE_MAP, double)
+#undef FE_INSTANTIATE_SOURCE_MAP
+
 #define FE_INSTANTIATE_EXTRUDE(NewSpaceDim, T, Dim, SpaceDim)                        \
   template Mesh<T, Dim + 1, NewSpaceDim> extrude<NewSpaceDim, T, Dim, SpaceDim>(     \
       const Mesh<T, Dim, SpaceDim>&, const Eigen::Matrix<T, NewSpaceDim, 1>&, int, int);

@@ -877,4 +877,158 @@ Mesh<T, Dim + 1, NewSpaceDim> extrude(const Mesh<T, Dim, SpaceDim>& mesh,
   return result;
 }
 
+// --- points of a cell of boundary() or entities() in its source cell ---
+
+namespace detail {
+
+/// Affine map of the reference element of a shape of dimension EDim (vertices (0), (1); (0, 0), (1, 0), (0, 1);
+/// (0, 0), (1, 0), (1, 1), (0, 1)) that takes its vertex k to images[k].
+template <class T, int Dim, int EDim>
+AffineMap<T, Dim, EDim> map_through_vertices(const std::array<Eigen::Matrix<T, Dim, 1>, 4>& images, Shape shape) {
+  AffineMap<T, Dim, EDim> map;
+  map.origin = images[0];
+  if constexpr (EDim >= 1) map.jacobian.col(0) = images[1] - images[0];
+  if constexpr (EDim == 2) map.jacobian.col(1) = images[shape == Shape::triangle ? 2 : 3] - images[0];
+  (void)shape;
+  return map;
+}
+
+}  // namespace detail
+
+template <class T, int Dim, int EDim, int SpaceDim>
+AffineMap<T, Dim, EDim> source_map(const Mesh<T, Dim, SpaceDim>& source, const DerivedMesh<T, EDim, SpaceDim>& derived,
+                                   Index cell, Index source_cell) {
+  static_assert(EDim < Dim, "source_map: the new cells must have a lower dimension than the source cells");
+  using Point = Eigen::Matrix<T, Dim, 1>;
+  const Mesh<T, EDim, SpaceDim>& mesh = derived.mesh;
+  const std::string where = "source_map: ";
+  if (cell < 0 || cell >= mesh.num_cells())
+    detail::invalid_argument(where + "cell " + std::to_string(cell) + " does not exist (" +
+                             std::to_string(mesh.num_cells()) + " cells)");
+  if (source_cell < 0) {
+    if (static_cast<std::size_t>(cell) >= derived.link.cell.size())
+      detail::invalid_argument(where + "the link of the mesh gives no source cell for cell " + std::to_string(cell));
+    source_cell = derived.link.cell[static_cast<std::size_t>(cell)];
+  }
+  if (source_cell < 0 || source_cell >= source.num_cells())
+    detail::invalid_argument(where + "cell " + std::to_string(source_cell) + " of the source does not exist (" +
+                             std::to_string(source.num_cells()) + " cells)");
+
+  // The vertices of the new cell (its node for a point cell), as nodes of the source
+  const ScalarElement<T, EDim>& element = mesh.cell_element(cell);
+  const Shape shape = element.shape();
+  const int count = num_vertices(shape);
+  const Span<Index> nodes = mesh.cell_nodes(cell);
+  std::array<Index, 4> vertex{{-1, -1, -1, -1}};
+  for (int v = 0; v < count; ++v) {
+    const Index node = nodes[element.entity_dofs(0, v)[0]];
+    const Index linked =
+        static_cast<std::size_t>(node) < derived.link.node.size() ? derived.link.node[static_cast<std::size_t>(node)] : -1;
+    if (linked < 0 || linked >= source.num_nodes())
+      detail::invalid_argument(where + "the link of the mesh does not give the source node of its node " +
+                               std::to_string(node));
+    vertex[static_cast<std::size_t>(v)] = linked;
+  }
+
+  // The source cell: the local number of a node, the vertices of the cell at given nodes, its sub-entities
+  const ScalarElement<T, Dim>& source_element = source.cell_element(source_cell);
+  const Span<Index> source_nodes = source.cell_nodes(source_cell);
+  const ReferenceElement<T, Dim>& reference = reference_element<T, Dim>(source_element.shape());
+  const int source_vertices = num_vertices(source_element.shape());
+  const auto local_node = [&source_nodes](Index node) {
+    for (Index k = 0; k < source_nodes.size(); ++k)
+      if (source_nodes[k] == node) return static_cast<int>(k);
+    return -1;
+  };
+  const auto vertex_mask = [&](const std::array<Index, 4>& list, int n) {  // 0 if one is not a vertex
+    unsigned mask = 0;
+    for (int j = 0; j < n; ++j) {
+      const int local = local_node(list[static_cast<std::size_t>(j)]);
+      bool found = false;
+      for (int w = 0; w < source_vertices && local >= 0; ++w)
+        if (source_element.entity_dofs(0, w)[0] == local) {
+          mask |= 1u << w;
+          found = true;
+        }
+      if (!found) return 0u;
+    }
+    return mask;
+  };
+  const auto is_entity = [&reference](int d, unsigned mask) {
+    for (int i = 0; i < reference.num_entities(d); ++i) {
+      unsigned entity = 0;
+      for (int w : reference.entity_vertices(d, i)) entity |= 1u << w;
+      if (entity == mask) return true;
+    }
+    return false;
+  };
+
+  // A sub-entity of the source cell: the reference points of its vertices give the map (of its node, for a point)
+  std::array<Point, 4> images{};
+  bool inside = true;
+  for (int v = 0; v < count && inside; ++v) {
+    const int local = local_node(vertex[static_cast<std::size_t>(v)]);
+    inside = local >= 0;
+    if (inside) images[static_cast<std::size_t>(v)] = source_element.dof_points().col(local);
+  }
+  if (inside && (EDim == 0 || is_entity(EDim, vertex_mask(vertex, count))))
+    return detail::map_through_vertices<T, Dim, EDim>(images, shape);
+
+  // A fine facet on the coarse facet of a hanging facet: new cell -> fine facet in its listed order -> coarse facet in
+  // its listed order (the recorded map) -> source cell
+  if constexpr (EDim == Dim - 1 && Dim >= 2) {
+    const std::array<Index, 4> key = detail::sorted_vertices(vertex);
+    for (const detail::HangingFacet& facet : detail::MeshAccess::hanging(source)) {
+      if (detail::sorted_vertices(facet.fine) != key) continue;
+      const auto n = static_cast<int>(std::find(facet.coarse.begin(), facet.coarse.end(), Index(-1)) - facet.coarse.begin());
+      if (!is_entity(EDim, vertex_mask(facet.coarse, n))) continue;
+      std::array<Point, 4> coarse{};
+      for (int j = 0; j < n; ++j)
+        coarse[static_cast<std::size_t>(j)] = source_element.dof_points().col(local_node(facet.coarse[static_cast<std::size_t>(j)]));
+      const Shape coarse_shape = n == 2 ? Shape::line : n == 3 ? Shape::triangle : Shape::quadrangle;
+      const AffineMap<T, Dim, EDim> in_cell = detail::map_through_vertices<T, Dim, EDim>(coarse, coarse_shape);
+      Eigen::Matrix<T, EDim, 1> origin;
+      Eigen::Matrix<T, EDim, EDim> jacobian;
+      for (int a = 0; a < EDim; ++a) {
+        origin(a) = static_cast<T>(facet.origin[static_cast<std::size_t>(a)]);
+        for (int b = 0; b < EDim; ++b) jacobian(a, b) = static_cast<T>(facet.jacobian[static_cast<std::size_t>(a + EDim * b)]);
+      }
+      const PointMatrix<T, EDim>& corners = reference_element<T, EDim>(shape).vertices();
+      std::array<Eigen::Matrix<T, EDim, 1>, 4> listed{};
+      for (int v = 0; v < count; ++v) {
+        const auto j = std::find(facet.fine.begin(), facet.fine.end(), vertex[static_cast<std::size_t>(v)]) - facet.fine.begin();
+        listed[static_cast<std::size_t>(v)] = corners.col(j);
+      }
+      const AffineMap<T, EDim, EDim> in_fine = detail::map_through_vertices<T, EDim, EDim>(listed, shape);
+      AffineMap<T, Dim, EDim> map;
+      map.jacobian = in_cell.jacobian * jacobian * in_fine.jacobian;
+      map.origin = in_cell.origin + in_cell.jacobian * (origin + jacobian * in_fine.origin);
+      return map;
+    }
+  }
+  detail::invalid_argument(where + "cell " + std::to_string(source_cell) + " of the source does not contain cell " +
+                           std::to_string(cell));
+}
+
+template <class T, int Dim, int EDim, int SpaceDim>
+void source_points(const Mesh<T, Dim, SpaceDim>& source, const DerivedMesh<T, EDim, SpaceDim>& derived, Index cell,
+                   detail::NonDeduced<PointsIn<T, EDim>> eta, detail::NonDeduced<MatrixOut<T>> xi, Index source_cell) {
+  const AffineMap<T, Dim, EDim> map = source_map(source, derived, cell, source_cell);
+  FE_ASSERT(xi.rows() == Dim && xi.cols() == eta.cols());
+  if constexpr (EDim == 0)
+    xi = map.origin.replicate(1, eta.cols());
+  else
+    xi = (map.jacobian * eta).colwise() + map.origin;
+}
+
+template <class T, int Dim, int EDim, int SpaceDim>
+PointMatrix<T, Dim> source_points(const Mesh<T, Dim, SpaceDim>& source, const DerivedMesh<T, EDim, SpaceDim>& derived,
+                                  Index cell, detail::NonDeduced<PointsIn<T, EDim>> eta, Index source_cell) {
+  const AffineMap<T, Dim, EDim> map = source_map(source, derived, cell, source_cell);
+  if constexpr (EDim == 0)
+    return map.origin.replicate(1, eta.cols());
+  else
+    return (map.jacobian * eta).colwise() + map.origin;
+}
+
 }  // namespace fe

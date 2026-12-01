@@ -208,6 +208,16 @@ void operations_section() {
        << "\n";
   cout << "edges as lines: " << fe::entities<1>(mesh).mesh.num_cells() << ", vertices as points: "
        << fe::entities<0>(mesh).mesh.num_cells() << "\n";
+  // Points of a new cell in its source cell
+  const fe::PointMatrix<double, 1> middle = fe::PointMatrix<double, 1>::Constant(1, 1, 0.5);
+  cout << "middle of boundary line 0 in cell 0: " << fe::source_points(mesh, skin, 0, middle).transpose() << "\n";
+  const fe::AffineMap<double, 2, 1> to_cell = fe::source_map(mesh, skin, 0);
+  cout << "its map: origin " << to_cell.origin.transpose() << ", jacobian " << to_cell.jacobian.transpose() << "\n";
+  const fe::DerivedMesh<double, 1, 2> edges = fe::entities<1>(mesh);
+  const fe::PointMatrix<double, 1> quarter = fe::PointMatrix<double, 1>::Constant(1, 1, 0.25);
+  for (const fe::CellEntity& side : mesh.entity_cells(1, 3))  // edge 3, between the cells
+    cout << "edge 3 at 0.25, in cell " << side.cell << ": "
+         << fe::source_points(mesh, edges, 3, quarter, side.cell).transpose() << "\n";
   const fe::DerivedMesh<double, 2, 2> square = fe::submesh_of_colors(mesh, {1});
   const fe::DerivedMesh<double, 2, 2> triangle = fe::submesh(mesh, {1});
   cout << "triangle alone: nodes from " << list(triangle.link.node) << ", cell from " << list(triangle.link.cell) << "\n";

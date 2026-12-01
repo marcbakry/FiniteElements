@@ -86,6 +86,41 @@ template <int NewSpaceDim, class T, int Dim, int SpaceDim>
 Mesh<T, Dim + 1, NewSpaceDim> extrude(const Mesh<T, Dim, SpaceDim>& mesh,
                                       const Eigen::Matrix<T, NewSpaceDim, 1>& direction, int layers, int order = 1);
 
+namespace detail {
+/// X, in a context where template arguments are not deduced (std::type_identity_t of C++20): the points of
+/// source_points take their scalar type and dimension from the meshes.
+template <class X>
+struct TypeIdentity {
+  using type = X;
+};
+template <class X>
+using NonDeduced = typename TypeIdentity<X>::type;
+}  // namespace detail
+
+/// Affine map from the reference element of cell `cell` of a mesh made by boundary() or entities() of `source` into
+/// the reference element of a cell of `source` that contains it: xi = origin + jacobian * eta. Since the two cells
+/// share their nodes there, the source cell maps xi to the point the new cell maps eta to, also for curved cells.
+/// source_cell: by default derived.link.cell[cell]; otherwise any cell of `source` that contains the new cell (the
+/// other side of an interior face: source.entity_cells(EDim, cell)), or, for a facet (EDim = Dim - 1), the coarse cell
+/// across a hanging facet (source.neighbours of the fine cell). Computed from the current nodes of both cells and from
+/// derived.link.node, so a new cell reversed afterwards is followed. Throws std::invalid_argument for a cell out of
+/// range, a link that does not give source nodes, or a source cell that does not contain the new cell.
+template <class T, int Dim, int EDim, int SpaceDim>
+AffineMap<T, Dim, EDim> source_map(const Mesh<T, Dim, SpaceDim>& source, const DerivedMesh<T, EDim, SpaceDim>& derived,
+                                   Index cell, Index source_cell = -1);
+
+/// The points eta of cell `cell` of `derived` (its reference coordinates, EDim x n) in the reference coordinates of the
+/// source cell (Dim x n), with the map of source_map. The first version writes into xi, whose size is checked by
+/// assertions as in Mesh::map. eta is a PointsIn<T, EDim> and xi a MatrixOut<T>; NonDeduced only makes the meshes
+/// give T and EDim.
+template <class T, int Dim, int EDim, int SpaceDim>
+void source_points(const Mesh<T, Dim, SpaceDim>& source, const DerivedMesh<T, EDim, SpaceDim>& derived, Index cell,
+                   detail::NonDeduced<PointsIn<T, EDim>> eta, detail::NonDeduced<MatrixOut<T>> xi,
+                   Index source_cell = -1);
+template <class T, int Dim, int EDim, int SpaceDim>
+PointMatrix<T, Dim> source_points(const Mesh<T, Dim, SpaceDim>& source, const DerivedMesh<T, EDim, SpaceDim>& derived,
+                                  Index cell, detail::NonDeduced<PointsIn<T, EDim>> eta, Index source_cell = -1);
+
 }  // namespace fe
 
 #include "fe/mesh/detail/operations_impl.hpp"
@@ -125,6 +160,17 @@ FE_FOR_EACH_BOUNDARY_OF(FE_DECLARE_BOUNDARY, double)
 FE_FOR_EACH_ENTITIES_OF(FE_DECLARE_ENTITIES, float)
 FE_FOR_EACH_ENTITIES_OF(FE_DECLARE_ENTITIES, double)
 #undef FE_DECLARE_ENTITIES
+#define FE_DECLARE_SOURCE_MAP(EDim, T, Dim, SpaceDim)                                                          \
+  extern template AffineMap<T, Dim, EDim> source_map<T, Dim, EDim, SpaceDim>(                                  \
+      const Mesh<T, Dim, SpaceDim>&, const DerivedMesh<T, EDim, SpaceDim>&, Index, Index);                     \
+  extern template void source_points<T, Dim, EDim, SpaceDim>(                                                  \
+      const Mesh<T, Dim, SpaceDim>&, const DerivedMesh<T, EDim, SpaceDim>&, Index, PointsIn<T, EDim>,          \
+      MatrixOut<T>, Index);                                                                                    \
+  extern template PointMatrix<T, Dim> source_points<T, Dim, EDim, SpaceDim>(                                   \
+      const Mesh<T, Dim, SpaceDim>&, const DerivedMesh<T, EDim, SpaceDim>&, Index, PointsIn<T, EDim>, Index);
+FE_FOR_EACH_ENTITIES_OF(FE_DECLARE_SOURCE_MAP, float)
+FE_FOR_EACH_ENTITIES_OF(FE_DECLARE_SOURCE_MAP, double)
+#undef FE_DECLARE_SOURCE_MAP
 #define FE_DECLARE_EXTRUDE(NewSpaceDim, T, Dim, SpaceDim)                                                   \
   extern template Mesh<T, Dim + 1, NewSpaceDim> extrude<NewSpaceDim, T, Dim, SpaceDim>(                     \
       const Mesh<T, Dim, SpaceDim>&, const Eigen::Matrix<T, NewSpaceDim, 1>&, int, int);
