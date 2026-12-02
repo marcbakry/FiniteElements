@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(FE
   VERSION 0.1.0
-  DESCRIPTION "Finite element framework: reference elements, quadrature, finite elements and meshes"
+  DESCRIPTION "Finite element framework: reference elements, quadrature, finite elements, meshes and function spaces"
   LANGUAGES CXX)
 
 option(FE_PRECOMPILED "Precompile the float and double instantiations in the module libraries" ON)
@@ -12,6 +12,7 @@ option(FE_BUILD_DOCS "Build the Doxygen documentation (target fe_docs)" OFF)
 option(FE_ENABLE_REFERENCE "Build module 0: reference elements, polynomials and quadrature" ON)
 option(FE_ENABLE_ELEMENTS "Build module 1: finite elements on the reference elements" ON)
 option(FE_ENABLE_MESH "Build module 2: meshes" ON)
+option(FE_ENABLE_SPACE "Build module 3: function spaces on meshes" ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(GNUInstallDirs)
@@ -51,6 +52,14 @@ if(FE_ENABLE_MESH)
   endif()
   add_subdirectory(modules/mesh)
   target_link_libraries(fe INTERFACE fe::mesh)
+endif()
+
+if(FE_ENABLE_SPACE)
+  if(NOT FE_ENABLE_MESH)
+    message(FATAL_ERROR "FE_ENABLE_SPACE needs FE_ENABLE_MESH")
+  endif()
+  add_subdirectory(modules/space)
+  target_link_libraries(fe INTERFACE fe::space)
 endif()
 
 # Examples (they use every module)

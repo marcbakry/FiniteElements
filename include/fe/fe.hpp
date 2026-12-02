@@ -28,3 +28,9 @@
 #include "fe/mesh/refinement.hpp"
 #include "fe/mesh/types.hpp"
 #endif
+
+// Module 3: function spaces on meshes
+#if __has_include("fe/space/function_space.hpp")
+#include "fe/space/cell_values.hpp"
+#include "fe/space/function_space.hpp"
+#endif
