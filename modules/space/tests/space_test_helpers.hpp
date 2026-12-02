@@ -27,7 +27,8 @@ namespace fe::test {
 // --- meshes ---
 
 /// The same mesh with its nodes renumbered by a random permutation, so that the shared edges and faces are seen with
-/// all their orientations.
+/// all their orientations. Both cells of a face see it in the same orientation where their local frames agree (as on
+/// the grids): see rotated.
 template <class T, int Dim, int SpaceDim>
 Mesh<T, Dim, SpaceDim> shuffled(const Mesh<T, Dim, SpaceDim>& mesh, unsigned seed = 1) {
   std::vector<Index> number(static_cast<std::size_t>(mesh.num_nodes()));
@@ -41,6 +42,54 @@ Mesh<T, Dim, SpaceDim> shuffled(const Mesh<T, Dim, SpaceDim>& mesh, unsigned see
     const Span<Index> cell_nodes = mesh.cell_nodes(c);
     IndexMatrix cell(cell_nodes.size(), 1);
     for (Index k = 0; k < cell_nodes.size(); ++k) cell(k, 0) = number[static_cast<std::size_t>(cell_nodes[k])];
+    out.add_cells(mesh.cell_key(c), cell);
+  }
+  return out;
+}
+
+/// The same mesh of order-1 cells, the local frame of each cell turned by a random symmetry of its reference element:
+/// any permutation of the vertices of a simplex, any signed permutation of the axes of a quadrangle or a hexahedron
+/// (reflections included). The two cells of a shared face then see it in different orientations, which shuffled
+/// never gives on a grid.
+template <class T, int Dim, int SpaceDim>
+Mesh<T, Dim, SpaceDim> rotated(const Mesh<T, Dim, SpaceDim>& mesh, unsigned seed = 1) {
+  Mesh<T, Dim, SpaceDim> out(mesh.nodes());
+  std::mt19937 generator(seed);
+  for (Index c = 0; c < mesh.num_cells(); ++c) {
+    const Shape shape = mesh.cell_shape(c);
+    const PointMatrix<T, Dim> V = reference_element<T, Dim>(shape).vertices();
+    const int n = static_cast<int>(V.cols());
+    const Span<Index> nodes = mesh.cell_nodes(c);
+    if (nodes.size() != n) throw std::invalid_argument("rotated: cells of order 1 only");
+    // symmetries[s][k]: the vertex that takes the place of vertex k.
+    std::vector<std::vector<int>> symmetries;
+    if (shape == Shape::line || shape == Shape::triangle || shape == Shape::tetrahedron) {
+      std::vector<int> p(static_cast<std::size_t>(n));
+      std::iota(p.begin(), p.end(), 0);
+      do symmetries.push_back(p);
+      while (std::next_permutation(p.begin(), p.end()));
+    } else {
+      std::vector<int> axes(Dim);
+      std::iota(axes.begin(), axes.end(), 0);
+      do {
+        for (int flips = 0; flips < (1 << Dim); ++flips) {
+          std::vector<int> p(static_cast<std::size_t>(n), -1);
+          for (int k = 0; k < n; ++k) {
+            Eigen::Matrix<T, Dim, 1> y;
+            for (int a = 0; a < Dim; ++a) {
+              const T v = V(axes[static_cast<std::size_t>(a)], k);
+              y(a) = (flips >> a) & 1 ? T(1) - v : v;
+            }
+            for (int j = 0; j < n; ++j)
+              if ((V.col(j) - y).norm() < T(1e-3)) p[static_cast<std::size_t>(k)] = j;
+          }
+          symmetries.push_back(std::move(p));
+        }
+      } while (std::next_permutation(axes.begin(), axes.end()));
+    }
+    const std::vector<int>& p = symmetries[generator() % symmetries.size()];
+    IndexMatrix cell(n, 1);
+    for (int k = 0; k < n; ++k) cell(k, 0) = nodes[p[static_cast<std::size_t>(k)]];
     out.add_cells(mesh.cell_key(c), cell);
   }
   return out;

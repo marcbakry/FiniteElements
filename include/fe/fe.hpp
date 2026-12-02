@@ -33,4 +33,5 @@
 #if __has_include("fe/space/function_space.hpp")
 #include "fe/space/cell_values.hpp"
 #include "fe/space/function_space.hpp"
+#include "fe/space/operations.hpp"
 #endif

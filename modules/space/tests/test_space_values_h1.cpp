@@ -31,6 +31,7 @@ using test::octahedron;
 using test::one_cell;
 using test::quad_grid;
 using test::scale_of;
+using test::rotated;
 using test::shuffled;
 using test::stencil;
 using test::step;
@@ -306,6 +307,15 @@ TYPED_TEST(SpaceValuesH1, Continuity) {
   expect_continuous(FunctionSpace(hexahedra, Family::Lagrange, 3), "Q3 on hexahedra");
   // Faces of serendipity hexahedra from order 5 are recombined by dense blocks.
   expect_continuous(FunctionSpace(hexahedra, Family::Serendipity, 5), "serendipity 5 on hexahedra");
+  // Cells that see their shared faces in different orientations: the closure corrections of the dense blocks.
+  for (unsigned seed = 1; seed <= 2; ++seed) {
+    const Mesh<T, 3> turned = bent(rotated(hex_grid<T>(2), seed));
+    expect_continuous(FunctionSpace(turned, Family::Serendipity, 5), "serendipity 5 on rotated hexahedra");
+    expect_continuous(FunctionSpace(turned, Family::Serendipity, 6), "serendipity 6 on rotated hexahedra");
+    expect_continuous(FunctionSpace(turned, Family::Lagrange, 3), "Q3 on rotated hexahedra");
+    const Mesh<T, 3> turned_tetrahedra = rotated(kuhn_cube<T>(), seed);
+    expect_continuous(FunctionSpace(turned_tetrahedra, Family::Lagrange, 4), "P4 on rotated tetrahedra");
+  }
   const Mesh<T, 2, 3> sphere = shuffled(octahedron<T>(), 2);
   expect_continuous(FunctionSpace(sphere, Family::Lagrange, 3), "P3 on the octahedron");
   const Mesh<T, 1, 3> helix = shuffled(wire<T, 3>(4));

@@ -60,6 +60,14 @@ struct EntityTransform {
   std::vector<int> permutation;     ///< (signed) permutations
   std::vector<signed char> signs;   ///< signed permutations
   const Matrix<T>* matrix = nullptr;  ///< T, kept alive by the element
+  /// Closure correction, dense transforms only. T recombines the functions owned by the sub-entity; where the DOFs of
+  /// the sub-entity in the orientation of the mesh are not combinations of its reference DOFs (points or directions
+  /// that the symmetries of the sub-entity do not preserve: serendipity p >= 5 and Padua points on quadrangle faces,
+  /// N2_points k >= 2 on triangle faces), they do not vanish on the other functions of its closure either. Before T,
+  /// row closed[r] of the cell becomes row closed[r] - sum_b closure(r, b) row owned[b], which makes them vanish.
+  /// Empty where no correction is needed.
+  std::vector<int> closed;
+  Matrix<T> closure;  ///< closed.size() x (functions owned by the sub-entity)
 };
 
 /// Transforms of the sub-entities of one element: [entity_dim][index][orientation], for 0 < entity_dim < Dim and the
@@ -71,6 +79,11 @@ using ElementTransforms = std::array<std::vector<std::vector<std::optional<Entit
 
 template <class T, int Dim, int SpaceDim>
 class CellValues;
+
+namespace detail {
+template <class T, int Dim, int SpaceDim>
+class Interpolation;
+}  // namespace detail
 
 /// One family of finite elements on a mesh (one element per shape of the mesh), with the global numbering of the
 /// DOFs. Global DOFs are numbered by entity dimension: the DOFs of the vertices, then of the edges, of the faces, and
@@ -131,15 +144,30 @@ class FunctionSpace {
   /// H(curl) the tangential DOFs; empty for DG and DG_points (no trace). Broken spaces: the DOFs of every cell on the
   /// facets.
   std::vector<Index> boundary_dofs(const std::vector<int>& colors = {}) const;
+  /// Physical localisation of every DOF, SpaceDim x num_dofs(): the image by its cell of the point of the DOF (point
+  /// DOFs: Lagrange, Serendipity and the `_points` families) or of the centroid of its sub-entity (integral DOFs).
+  /// The DOFs of a shared entity are where its trace element puts them in the entity's reference orientation, so every
+  /// cell gives the same point. Computed at each call.
+  PointMatrix<T, SpaceDim> dof_points() const;
 
  private:
-  // CellValues reads the elements, the transforms of the cells and the tables.
+  // CellValues reads the elements, the transforms of the cells and the tables; the interpolation reads the transforms
+  // and the selected facets.
   template <class, int, int>
   friend class CellValues;
+  template <class, int, int>
+  friend class detail::Interpolation;
 
   const FiniteElement<T, Dim>& element_of(Index cell) const {
     return *elements_[static_cast<std::size_t>(mesh_->cell_shape(cell))];
   }
+  /// Visits the sub-entities of the cell whose functions are not the global ones up to a permutation (cell_dofs):
+  /// negate(row) for each row whose sign changes, dense(dim, index, orientation, owned, transform) for each sub-entity
+  /// recombined by a dense block. Visits nothing in a space without signs and blocks.
+  template <class Negate, class Dense>
+  void for_each_transform(Index cell, Negate&& negate, Dense&& dense) const;
+  /// Facets selected by `colors` as in boundary_dofs.
+  std::vector<Index> selected_facets(const std::vector<int>& colors) const;
   void check_cell(Index cell, const char* where) const;
   void make_elements();
   void check_hdiv_facets() const;

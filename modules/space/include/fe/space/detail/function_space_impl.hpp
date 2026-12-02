@@ -14,6 +14,7 @@
 #include "fe/elements/vector_elements.hpp"
 #include "fe/reference/orientation.hpp"
 #include "fe/reference/reference_element.hpp"
+#include "fe/space/detail/reorientation.hpp"
 
 namespace fe {
 namespace detail {
@@ -75,6 +76,61 @@ EntityTransform<T> classify(const Matrix<T>& t) {
   result.permutation = std::move(permutation);
   if (negative) result.signs = std::move(signs);
   return result;
+}
+
+/// Closure correction of the dense transform t of sub-entity (dim, index) in orientation `orientation` (see
+/// EntityTransform::closure). L(a, k) = l_a(phi_k), with l_a the DOFs owned by the sub-entity taken in the orientation
+/// of the mesh entity (as interpolate takes them: the interpolation points moved by the Reorientation, densities times
+/// det A^-1, 1-forms through A^-T) and phi_k the reference functions; the corrected function phi_k - sum_b D(b, k)
+/// phi_owned[b], D = L_oo^-1 L, is the one on which every l_a vanishes. Only the other functions of the closure can
+/// need it (the others vanish on the sub-entity), and only those whose column of D is not zero up to sqrt(epsilon) are
+/// kept.
+template <class T, int Dim>
+void add_closure(const FiniteElement<T, Dim>& element, int dim, int index, int orientation, EntityTransform<T>& t) {
+  const Indices owned = element.entity_dofs(dim, index);
+  std::vector<int> candidates;
+  for (const int k : element.trace(dim, index).dofs)
+    if (std::find(owned.begin(), owned.end(), k) == owned.end()) candidates.push_back(k);
+  if (candidates.empty()) return;
+  const Matrix<T>& I = element.interpolation_matrix();
+  const int value_size = element.value_size();
+  const std::vector<int> points = read_points(I, value_size, owned);
+  const Reorientation<T, Dim> r = reorientation<T, Dim>(element.shape(), dim, index, orientation);
+  const auto m = static_cast<Eigen::Index>(points.size());
+  PointMatrix<T, Dim> moved(Dim, m);
+  for (Eigen::Index j = 0; j < m; ++j)
+    moved.col(j) = r.point_map * element.interpolation_points().col(points[static_cast<std::size_t>(j)]) + r.shift;
+  Matrix<T> values(element.size(), value_size * m);
+  evaluate_basis<T, Dim>(element, BasisQuantity::value, moved, values);
+  const int form = trace_form(element.family(), dim);
+  if (form == 1) values *= r.determinant;
+  if (form == 2)
+    for (Eigen::Index j = 0; j < m; ++j)
+      values.middleCols(Dim * j, Dim) = (values.middleCols(Dim * j, Dim) * r.one_form.transpose()).eval();
+  // The rows `owned` of I, on the columns of the points they read.
+  const int n = owned.size();
+  Matrix<T> rows(n, value_size * m);
+  for (int a = 0; a < n; ++a)
+    for (Eigen::Index j = 0; j < m; ++j)
+      rows.block(a, value_size * j, 1, value_size) =
+          I.block(owned[a], Eigen::Index(points[static_cast<std::size_t>(j)]) * value_size, 1, value_size);
+  const Matrix<T> L = rows * values.transpose();
+  Matrix<T> owned_columns(n, n), candidate_columns(n, static_cast<Eigen::Index>(candidates.size()));
+  for (int b = 0; b < n; ++b) owned_columns.col(b) = L.col(owned[b]);
+  for (std::size_t c = 0; c < candidates.size(); ++c)
+    candidate_columns.col(static_cast<Eigen::Index>(c)) = L.col(candidates[c]);
+  const Matrix<T> D = owned_columns.fullPivLu().solve(candidate_columns);
+  const T tolerance = std::sqrt(std::numeric_limits<T>::epsilon());
+  std::vector<Eigen::Index> kept;
+  for (Eigen::Index c = 0; c < D.cols(); ++c)
+    if (D.col(c).cwiseAbs().maxCoeff() > tolerance) kept.push_back(c);
+  if (kept.empty()) return;
+  t.closed.clear();
+  t.closure.resize(static_cast<Eigen::Index>(kept.size()), n);
+  for (std::size_t i = 0; i < kept.size(); ++i) {
+    t.closed.push_back(candidates[static_cast<std::size_t>(kept[i])]);
+    t.closure.row(static_cast<Eigen::Index>(i)) = D.col(kept[i]).transpose();
+  }
 }
 
 }  // namespace detail
@@ -174,6 +230,7 @@ const detail::EntityTransform<T>& FunctionSpace<T, Dim, SpaceDim>::transform(Ind
                           "must agree on shared faces): ",
                       error);
     }
+    if (slot->kind == detail::EntityTransform<T>::Kind::dense) detail::add_closure(element, dim, index, orientation, *slot);
   }
   return *slot;
 }
@@ -311,6 +368,32 @@ const FiniteElement<T, Dim>& FunctionSpace<T, Dim, SpaceDim>::element(Index cell
   return element_of(cell);
 }
 
+template <class T, int Dim, int SpaceDim>
+template <class Negate, class Dense>
+void FunctionSpace<T, Dim, SpaceDim>::for_each_transform(Index cell, Negate&& negate, Dense&& dense) const {
+  if (!transformed_) return;
+  using Kind = typename detail::EntityTransform<T>::Kind;
+  const FiniteElement<T, Dim>& element = element_of(cell);
+  const detail::ElementTransforms<T, Dim>& transforms = transforms_[static_cast<std::size_t>(element.shape())];
+  for (int d = 1; d < Dim; ++d) {
+    const auto& entities = transforms[static_cast<std::size_t>(d)];
+    if (entities.empty()) continue;
+    const Span<std::uint8_t> orientations = mesh_->cell_entity_orientations(cell, d);
+    for (Index i = 0; i < orientations.size(); ++i) {
+      // Empty for a sub-entity without DOFs.
+      const auto& slot = entities[static_cast<std::size_t>(i)][orientations[i]];
+      if (!slot || slot->kind == Kind::identity || slot->kind == Kind::permutation) continue;
+      const Indices owned = element.entity_dofs(d, static_cast<int>(i));
+      if (slot->kind == Kind::dense) {
+        dense(d, static_cast<int>(i), static_cast<int>(orientations[i]), owned, *slot);
+        continue;
+      }
+      for (int a = 0; a < owned.size(); ++a)
+        if (slot->signs[static_cast<std::size_t>(a)] < 0) negate(owned[slot->permutation[static_cast<std::size_t>(a)]]);
+    }
+  }
+}
+
 // --- numbering ---
 
 template <class T, int Dim, int SpaceDim>
@@ -339,31 +422,68 @@ DofRange FunctionSpace<T, Dim, SpaceDim>::entity_dofs(int dim, Index e) const {
 // --- selections ---
 
 template <class T, int Dim, int SpaceDim>
-std::vector<Index> FunctionSpace<T, Dim, SpaceDim>::boundary_dofs(const std::vector<int>& colors) const {
-  std::vector<Index> result;
-  if (family_ == Family::DG || family_ == Family::DG_points) return result;
+std::vector<Index> FunctionSpace<T, Dim, SpaceDim>::selected_facets(const std::vector<int>& colors) const {
   const Mesh<T, Dim, SpaceDim>& mesh = *mesh_;
   const int facet_dim = Dim - 1;
   const std::vector<int>& facet_colors = mesh.colors(facet_dim);
   const Index num_facets = mesh.num_entities(facet_dim);
+  std::vector<Index> result;
   for (Index f = 0; f < num_facets; ++f) {
-    const Span<CellEntity> cells = mesh.entity_cells(facet_dim, f);
     bool selected = false;
     if (colors.empty()) {
+      const Span<CellEntity> cells = mesh.entity_cells(facet_dim, f);
       selected = cells.size() == 1 && mesh.neighbours(cells[0].cell, cells[0].entity).size() == 0;
     } else {
       // The colours of dimension 0 are those of the nodes.
       const Index slot = Dim == 1 ? mesh.vertex_node(f) : f;
       selected = std::find(colors.begin(), colors.end(), facet_colors[static_cast<std::size_t>(slot)]) != colors.end();
     }
-    if (!selected) continue;
-    for (const CellEntity& side : cells) {
+    if (selected) result.push_back(f);
+  }
+  return result;
+}
+
+template <class T, int Dim, int SpaceDim>
+std::vector<Index> FunctionSpace<T, Dim, SpaceDim>::boundary_dofs(const std::vector<int>& colors) const {
+  std::vector<Index> result;
+  if (family_ == Family::DG || family_ == Family::DG_points) return result;
+  const int facet_dim = Dim - 1;
+  for (const Index f : selected_facets(colors)) {
+    for (const CellEntity& side : mesh_->entity_cells(facet_dim, f)) {
       const Span<Index> dofs = cell_dofs(side.cell);
       for (int local : element_of(side.cell).trace(facet_dim, side.entity).dofs) result.push_back(dofs[local]);
     }
   }
   std::sort(result.begin(), result.end());
   result.erase(std::unique(result.begin(), result.end()), result.end());
+  return result;
+}
+
+template <class T, int Dim, int SpaceDim>
+PointMatrix<T, SpaceDim> FunctionSpace<T, Dim, SpaceDim>::dof_points() const {
+  const Mesh<T, Dim, SpaceDim>& mesh = *mesh_;
+  PointMatrix<T, SpaceDim> result(SpaceDim, num_dofs_);
+  PointMatrix<T, Dim> xi;
+  Matrix<T> x;  // a PointMatrix<T, 1> is a row vector, which a MatrixOut<T> cannot view
+  for (Index c = 0; c < mesh.num_cells(); ++c) {
+    const FiniteElement<T, Dim>& element = element_of(c);
+    xi = element.dof_points();
+    // A sub-entity recombined by a dense block has the DOFs of the mesh entity: its points move to the orientation of
+    // the mesh entity. The permutations are in cell_dofs.
+    for_each_transform(
+        c, [](int) {},
+        [&](int d, int i, int orientation, Indices owned, const detail::EntityTransform<T>&) {
+          const detail::Reorientation<T, Dim> r = detail::reorientation<T, Dim>(element.shape(), d, i, orientation);
+          for (const int a : owned) {
+            const Eigen::Matrix<T, Dim, 1> moved = r.point_map * xi.col(a) + r.shift;
+            xi.col(a) = moved;
+          }
+        });
+    x.resize(SpaceDim, xi.cols());
+    mesh.map(c, xi, x);
+    const Index* dofs = cell_dofs_.data() + cell_offsets_[static_cast<std::size_t>(c)];
+    for (Eigen::Index i = 0; i < x.cols(); ++i) result.col(dofs[i]) = x.col(i);
+  }
   return result;
 }
 

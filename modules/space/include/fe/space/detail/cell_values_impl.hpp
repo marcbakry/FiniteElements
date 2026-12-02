@@ -106,30 +106,17 @@ void CellValues<T, Dim, SpaceDim>::start(Index cell) {
   dofs_ = space.cell_dofs(cell);
   size_ = static_cast<int>(dofs_.size());
   done_ = 0;
-  // The signs and the dense blocks of the shared sub-entities (the permutations are in cell_dofs).
+  // The closure corrections, the signs and the dense blocks of the shared sub-entities (the permutations are in
+  // cell_dofs).
+  closures_.clear();
   negated_.clear();
   blocks_.clear();
-  if (!space.transformed_) return;
-  using Kind = typename detail::EntityTransform<T>::Kind;
-  const detail::ElementTransforms<T, Dim>& transforms = space.transforms_[static_cast<std::size_t>(shape_)];
-  for (int d = 1; d < Dim; ++d) {
-    const auto& entities = transforms[static_cast<std::size_t>(d)];
-    if (entities.empty()) continue;
-    const Span<std::uint8_t> orientations = space.mesh().cell_entity_orientations(cell, d);
-    for (Index i = 0; i < orientations.size(); ++i) {
-      // Empty for a sub-entity without DOFs.
-      const auto& slot = entities[static_cast<std::size_t>(i)][orientations[i]];
-      if (!slot || slot->kind == Kind::identity || slot->kind == Kind::permutation) continue;
-      const Indices owned = element_->entity_dofs(d, static_cast<int>(i));
-      if (slot->kind == Kind::dense) {
-        blocks_.push_back(Block{owned, slot->matrix});
-        continue;
-      }
-      for (int a = 0; a < owned.size(); ++a)
-        if (slot->signs[static_cast<std::size_t>(a)] < 0)
-          negated_.push_back(owned[slot->permutation[static_cast<std::size_t>(a)]]);
-    }
-  }
+  space.for_each_transform(
+      cell, [this](int row) { negated_.push_back(row); },
+      [this](int, int, int, Indices owned, const detail::EntityTransform<T>& t) {
+        blocks_.push_back(Block{owned, t.matrix});
+        if (!t.closed.empty()) closures_.push_back(Closure{owned, &t.closed, &t.closure});
+      });
 }
 
 // --- checks ---
@@ -290,8 +277,19 @@ const T* CellValues<T, Dim, SpaceDim>::map_hessians() const {
 
 template <class T, int Dim, int SpaceDim>
 void CellValues<T, Dim, SpaceDim>::transform(T* data, Eigen::Index width) const {
-  if (negated_.empty() && blocks_.empty()) return;
+  if (untransformed()) return;
   Eigen::Map<Matrix<T>> m(data, size_, width);
+  // Closure corrections first, on the reference rows: those of higher dimension first, so that a sub-entity's own
+  // rows are already corrected for the larger sub-entities that contain it when it corrects its closure (only faces
+  // need corrections today). The rows owned by a sub-entity are in no other closure of the same dimension.
+  for (auto c = closures_.rbegin(); c != closures_.rend(); ++c) {
+    const int k = c->owned.size();
+    Eigen::Map<Matrix<T>> rows(take(rows_, k * width), k, width);
+    for (int a = 0; a < k; ++a) rows.row(a) = m.row(c->owned[a]);
+    const std::vector<int>& closed = *c->closed;
+    for (std::size_t r = 0; r < closed.size(); ++r)
+      m.row(closed[r]).noalias() -= c->matrix->row(static_cast<Eigen::Index>(r)) * rows;
+  }
   for (int row : negated_) m.row(row) *= T(-1);
   for (const Block& block : blocks_) {
     const int k = block.owned.size();
@@ -389,7 +387,7 @@ PointValues<T, Eigen::Dynamic> CellValues<T, Dim, SpaceDim>::bf() const {
     const T* in = reference(Quantity::value);
     const Eigen::Index width = Eigen::Index(cols) * n_;
     const MapType map = space_->map_type();
-    if (map == MapType::identity && negated_.empty() && blocks_.empty()) {
+    if (map == MapType::identity && untransformed()) {
       values_ = in;  // the reference values themselves: no copy
       return;
     }

@@ -196,6 +196,13 @@ class CellValues {
     Indices owned;
     const Matrix<T>* matrix;
   };
+  /// The closure correction of a dense block (detail::EntityTransform::closure): row closed[r] becomes
+  /// row closed[r] - sum_b matrix(r, b) row owned[b], before the signs and the blocks.
+  struct Closure {
+    Indices owned;
+    const std::vector<int>* closed;
+    const Matrix<T>* matrix;
+  };
   /// Tables of the element of one shape at the points of the last rule used on that shape.
   struct Memo {
     const QuadratureRule<T, Dim>* rule = nullptr;
@@ -249,8 +256,10 @@ class CellValues {
   /// Second derivatives of the map, SpaceDim x (Dim^2 n), d^2 F / dxi_a dxi_b of point q in column Dim^2 q + Dim a + b;
   /// null for a straight simplex.
   const T* map_hessians() const;
-  /// Applies the signs and the dense blocks of the cell to the rows of a buffer (size x width).
+  /// Applies the closure corrections, the signs and the dense blocks of the cell to the rows of a buffer (size x width).
   void transform(T* data, Eigen::Index width) const;
+  /// True if transform changes nothing.
+  bool untransformed() const noexcept { return closures_.empty() && negated_.empty() && blocks_.empty(); }
 
   const FunctionSpace<T, Dim, SpaceDim>* space_;
   const FiniteElement<T, Dim>* element_ = nullptr;
@@ -265,6 +274,7 @@ class CellValues {
   const QuadratureRule<T, Dim - 1>* facet_rule_ = nullptr;  ///< rule of a facet reinit, null otherwise
   Eigen::Matrix<T, Dim, Dim - 1> facet_jacobian_;  ///< d xi / d eta on the facet (eta in the orientation of the mesh)
   std::vector<T> xi_;         ///< reference points of the cell, without a cell rule (arbitrary points, facets)
+  std::vector<Closure> closures_;
   std::vector<int> negated_;  ///< rows whose sign changes
   std::vector<Block> blocks_;
 

@@ -31,6 +31,7 @@ using test::octahedron;
 using test::one_cell;
 using test::quad_grid;
 using test::scale_of;
+using test::rotated;
 using test::shuffled;
 using test::some_matrix;
 using test::stencil;
@@ -152,6 +153,15 @@ TYPED_TEST(SpaceValuesHdiv, NormalContinuity) {
   const Mesh<T, 3> hexahedra = shuffled(half_reversed(bent(hex_grid<T>(2))), 8);
   expect_continuous(FunctionSpace(hexahedra, Family::RT, 1), "RT 1 on hexahedra");
   expect_continuous(FunctionSpace(hexahedra, Family::BDM_points, 2), "BDM_points 2 on hexahedra");
+  // Cells that see their shared faces in different orientations.
+  for (unsigned seed = 1; seed <= 2; ++seed) {
+    const Mesh<T, 3> turned_tetrahedra = rotated(kuhn_cube<T>(), seed);
+    expect_continuous(FunctionSpace(turned_tetrahedra, Family::RT, 2), "RT 2 on rotated tetrahedra");
+    expect_continuous(FunctionSpace(turned_tetrahedra, Family::BDM_points, 3), "BDM_points 3 on rotated tetrahedra");
+    const Mesh<T, 3> turned = bent(rotated(hex_grid<T>(2), seed));
+    expect_continuous(FunctionSpace(turned, Family::RT, 2), "RT 2 on rotated hexahedra");
+    expect_continuous(FunctionSpace(turned, Family::BDM_points, 3), "BDM_points 3 on rotated hexahedra");
+  }
 }
 
 TYPED_TEST(SpaceValuesHdiv, SurfaceFluxes) {

@@ -30,6 +30,7 @@ using test::mixed_mesh;
 using test::octahedron;
 using test::one_cell;
 using test::scale_of;
+using test::rotated;
 using test::shuffled;
 using test::some_matrix;
 using test::stencil;
@@ -173,6 +174,18 @@ TYPED_TEST(SpaceValuesHcurl, TangentialContinuity) {
   expect_continuous(FunctionSpace(hexahedra, Family::N1_points, 2), "N1_points 2 on hexahedra");
   // Padua points on the faces of hexahedra: dense blocks for N2_points k = 3.
   expect_continuous(FunctionSpace(hexahedra, Family::N2_points, 3), "N2_points 3 on hexahedra");
+  // Cells that see their shared faces in different orientations: the closure corrections of N2_points.
+  for (unsigned seed = 1; seed <= 2; ++seed) {
+    const Mesh<T, 3> turned_tetrahedra = rotated(kuhn_cube<T>(), seed);
+    expect_continuous(FunctionSpace(turned_tetrahedra, Family::N1, 2), "N1 2 on rotated tetrahedra");
+    expect_continuous(FunctionSpace(turned_tetrahedra, Family::N1_points, 1), "N1_points 1 on rotated tetrahedra");
+    expect_continuous(FunctionSpace(turned_tetrahedra, Family::N2, 2), "N2 2 on rotated tetrahedra");
+    expect_continuous(FunctionSpace(turned_tetrahedra, Family::N2_points, 2), "N2_points 2 on rotated tetrahedra");
+    expect_continuous(FunctionSpace(turned_tetrahedra, Family::N2_points, 3), "N2_points 3 on rotated tetrahedra");
+    const Mesh<T, 3> turned = bent(rotated(hex_grid<T>(2), seed));
+    expect_continuous(FunctionSpace(turned, Family::N1_points, 2), "N1_points 2 on rotated hexahedra");
+    expect_continuous(FunctionSpace(turned, Family::N2_points, 3), "N2_points 3 on rotated hexahedra");
+  }
 }
 
 TYPED_TEST(SpaceValuesHcurl, Surfaces) {

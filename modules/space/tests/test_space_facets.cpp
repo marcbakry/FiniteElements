@@ -29,6 +29,7 @@ using test::mixed_mesh;
 using test::octahedron;
 using test::one_cell;
 using test::scale_of;
+using test::rotated;
 using test::shuffled;
 using test::triangle_grid;
 using test::value_tolerance;
@@ -349,6 +350,12 @@ TYPED_TEST(SpaceFacets, Continuity) {
   const Mesh<T, 3> hexahedra = shuffled(half_reversed(bent(hex_grid<T>(2))), 10);
   expect_continuous(FunctionSpace(hexahedra, Family::Serendipity, 5), "serendipity 5 on hexahedra (dense blocks)");
   expect_continuous(FunctionSpace(hexahedra, Family::BDM_points, 3), "BDM_points 3 on hexahedra (dense blocks)");
+  // Cells that see their shared faces in different orientations: the closure corrections, by the facet reinit.
+  const Mesh<T, 3> turned = bent(rotated(hex_grid<T>(2), 3));
+  expect_continuous(FunctionSpace(turned, Family::Serendipity, 5), "serendipity 5 on rotated hexahedra");
+  expect_continuous(FunctionSpace(turned, Family::N2_points, 3), "N2_points 3 on rotated hexahedra");
+  const Mesh<T, 3> turned_tetrahedra = rotated(kuhn_cube<T>(), 3);
+  expect_continuous(FunctionSpace(turned_tetrahedra, Family::N2_points, 2), "N2_points 2 on rotated tetrahedra");
   const Mesh<T, 2, 3> sphere = shuffled(octahedron<T>(), 3);
   expect_continuous(FunctionSpace(sphere, Family::RT, 1), "RT 1 on the octahedron");
   const Mesh<T, 2, 3> surface = shuffled(half_reversed(bent(lift<3>(mixed_mesh<T>(2)))), 5);
