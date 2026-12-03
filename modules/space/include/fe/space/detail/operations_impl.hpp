@@ -51,6 +51,9 @@ class Interpolation {
   void all(const PointFunction<T, SpaceDim>& f, Eigen::Ref<Vector<T>> u);
   /// interpolate_boundary.
   void boundary(const PointFunction<T, SpaceDim>& f, Eigen::Ref<Vector<T>> u, const std::vector<int>& colors);
+  /// interpolate_boundary_flux: g gives the scalar flux of an H(div) function, and the DOFs are those of sigma = g n.
+  void boundary_flux(const char* function, const PointFunction<T, SpaceDim>& g, Eigen::Ref<Vector<T>> u,
+                     const std::vector<int>& colors);
   /// node_values.
   static Matrix<T> node_values(const FunctionSpace<T, Dim, SpaceDim>& space, Eigen::Ref<const Vector<T>> u);
 
@@ -90,13 +93,19 @@ class Interpolation {
   ShapeData& shape_data(Index cell);
   const Reorientation<T, Dim>& reorientation(ShapeData& data, int dim, int index, int orientation);
   const FacetRows& facet_rows(ShapeData& data, int facet);
+  /// The DOFs of the traces on the given facets (interpolate_boundary), from the values of f or, if `flux`, from the
+  /// scalar flux that f gives.
+  void facets(const PointFunction<T, SpaceDim>& f, Eigen::Ref<Vector<T>> u, const std::vector<Index>& facets,
+              bool flux);
   /// The rows `rows` of the interpolation matrix of an element, on the points they read.
   static FacetRows make_rows(const FiniteElement<T, Dim>& element, const std::vector<int>& rows);
   /// Sets the DOFs of entity (dim, index) of a cell, which owns them, from f; marks them in `set`.
   void evaluate_entity(Index cell, int dim, int index, const PointFunction<T, SpaceDim>& f, Eigen::Ref<Vector<T>> u,
                        std::vector<char>& set);
   /// Values of f pulled back to the reference cell (value_size of the element x n): at every interpolation point, or at
-  /// the points of `rows` only; and signs_, the sign of each row of the element.
+  /// the points of `rows` only; and signs_, the sign of each row of the element. If flux_facet_ >= 0, f gives the
+  /// scalar flux g (1 x n) and the values are those of g n, n the unit normal pointing out of the cell through its
+  /// facet flux_facet_ (the conormal on a surface).
   const Matrix<T>& evaluate(Index cell, ShapeData& data, const FacetRows* rows, const PointFunction<T, SpaceDim>& f);
   const Matrix<T>& pull_back(Index cell);
 
@@ -105,8 +114,9 @@ class Interpolation {
   // Work buffers, reused from cell to cell. x_ is a Matrix<T>: a PointMatrix<T, 1> is a row vector, which a
   // MatrixOut<T> cannot view.
   PointMatrix<T, Dim> xi_;
-  Matrix<T> x_, physical_, reference_;
-  std::vector<Jacobian<T, SpaceDim, Dim>> jacobians_;
+  Matrix<T> x_, physical_, reference_, flux_;
+  std::vector<Jacobian<T, SpaceDim, Dim>> jacobians_, inverses_;
+  int flux_facet_ = -1;
   std::vector<signed char> signs_;
   std::vector<Moved> moved_;
   Vector<T> dofs_;
@@ -230,7 +240,18 @@ const Matrix<T>& Interpolation<T, Dim, SpaceDim>::evaluate(Index cell, ShapeData
   x_.resize(SpaceDim, n);
   space.mesh().map(cell, xi_, x_);
   physical_.resize(space.value_size(), n);
-  f(x_, physical_);
+  if (flux_facet_ < 0) {
+    f(x_, physical_);
+  } else {
+    // sigma = g n: the moved points stay on the facet, whose outward normal is J^+T times that of the reference cell.
+    flux_.resize(1, n);
+    f(x_, flux_);
+    space.mesh().jacobians(cell, xi_, jacobians_);
+    inverse_transposes(jacobians_, inverses_);
+    const Eigen::Matrix<T, Dim, 1>& normal = reference_element<T, Dim>(element.shape()).outward_normal(flux_facet_);
+    for (Eigen::Index q = 0; q < n; ++q)
+      physical_.col(q) = flux_(0, q) * (inverses_[static_cast<std::size_t>(q)] * normal).normalized();
+  }
   const Matrix<T>& values = pull_back(cell);
   // From the orientation of the sub-entity in the cell to that of the mesh entity (forms 1 and 2: vector families,
   // whose values are in reference_).
@@ -291,6 +312,33 @@ void Interpolation<T, Dim, SpaceDim>::boundary(const PointFunction<T, SpaceDim>&
   const FunctionSpace<T, Dim, SpaceDim>& space = *space_;
   check_size("interpolate_boundary", space, u.size());
   if (space.family() == Family::DG || space.family() == Family::DG_points) return;
+  facets(f, u, space.selected_facets(colors), false);
+}
+
+template <class T, int Dim, int SpaceDim>
+void Interpolation<T, Dim, SpaceDim>::boundary_flux(const char* function, const PointFunction<T, SpaceDim>& g,
+                                                    Eigen::Ref<Vector<T>> u, const std::vector<int>& colors) {
+  const FunctionSpace<T, Dim, SpaceDim>& space = *space_;
+  FE_ASSERT(is_hdiv(space.family()));
+  check_size(function, space, u.size());
+  const Mesh<T, Dim, SpaceDim>& mesh = space.mesh();
+  const std::vector<Index> selected = space.selected_facets(colors);
+  // Every facet is checked before any DOF is written. On a boundary facet, the normal pointing out of its cell points
+  // out of the domain; inside the mesh, the side of a facet is not defined.
+  for (const Index facet : selected) {
+    const Span<CellEntity> cells = mesh.entity_cells(Dim - 1, facet);
+    if (cells.size() != 1 || mesh.neighbours(cells[0].cell, cells[0].entity).size() != 0)
+      invalid_argument(std::string(function) + ": the facet " + std::to_string(facet) + " (colour " +
+                       std::to_string(mesh.colors(Dim - 1)[static_cast<std::size_t>(facet)]) +
+                       ") is inside the mesh, where the direction of the normal of a flux is not defined");
+  }
+  facets(g, u, selected, true);
+}
+
+template <class T, int Dim, int SpaceDim>
+void Interpolation<T, Dim, SpaceDim>::facets(const PointFunction<T, SpaceDim>& f, Eigen::Ref<Vector<T>> u,
+                                             const std::vector<Index>& selected, bool flux) {
+  const FunctionSpace<T, Dim, SpaceDim>& space = *space_;
   const Mesh<T, Dim, SpaceDim>& mesh = space.mesh();
   const bool average = averaged();
   // Hanging facets: a DOF whose function reaches a selected facet only through a hanging function of the facet is set
@@ -298,7 +346,7 @@ void Interpolation<T, Dim, SpaceDim>::boundary(const PointFunction<T, SpaceDim>&
   const bool hanging = !space.constraint_of_.empty();
   std::vector<char> set(hanging ? static_cast<std::size_t>(u.size()) : 0, 0);
   std::vector<Index> pending;
-  for (const Index facet : space.selected_facets(colors)) {
+  for (const Index facet : selected) {
     const Span<CellEntity> cells = mesh.entity_cells(Dim - 1, facet);
     // The cells of a facet share the DOFs of its trace, except in a broken space; averaged, every cell contributes
     // (the trace of an H(div) facet holds its own DOFs only).
@@ -308,6 +356,7 @@ void Interpolation<T, Dim, SpaceDim>::boundary(const PointFunction<T, SpaceDim>&
       const CellEntity& side = cells[s];
       ShapeData& data = shape_data(side.cell);
       const FacetRows& rows = facet_rows(data, side.entity);
+      flux_facet_ = flux ? side.entity : -1;
       const Matrix<T>& values = evaluate(side.cell, data, &rows, f);
       dofs_.noalias() = rows.matrix * Eigen::Map<const Vector<T>>(values.data(), values.size());
       SpaceAccess::own_rows(space, side.cell, own_);
@@ -330,6 +379,10 @@ void Interpolation<T, Dim, SpaceDim>::boundary(const PointFunction<T, SpaceDim>&
       }
     }
   }
+  flux_facet_ = -1;
+  // A flux is given on boundary facets only, which hang on no facet: their H(div) DOFs (facets and cells only) are
+  // never hanging, so nothing is pending.
+  FE_ASSERT(!flux || pending.empty());
   for (const Index dof : pending) {
     if (set[static_cast<std::size_t>(dof)]) continue;
     const auto [d, e] = space.dof_entity(dof);
@@ -409,6 +462,13 @@ void interpolate_boundary(const FunctionSpace<T, Dim, SpaceDim>& space, F&& f,
                           detail::NonDeduced<Eigen::Ref<Vector<T>>> u, const std::vector<int>& colors) {
   auto call = [&f](PointsIn<T, SpaceDim> x, MatrixOut<T> values) { f(x, values); };
   detail::Interpolation<T, Dim, SpaceDim>(space).boundary(detail::PointFunction<T, SpaceDim>(call), u, colors);
+}
+
+template <class T, int Dim, int SpaceDim, class F>
+void detail::interpolate_boundary_flux(const char* function, const FunctionSpace<T, Dim, SpaceDim>& space, F&& g,
+                                       NonDeduced<Eigen::Ref<Vector<T>>> u, const std::vector<int>& colors) {
+  auto call = [&g](PointsIn<T, SpaceDim> x, MatrixOut<T> values) { g(x, values); };
+  Interpolation<T, Dim, SpaceDim>(space).boundary_flux(function, PointFunction<T, SpaceDim>(call), u, colors);
 }
 
 template <class T, int Dim, int SpaceDim>

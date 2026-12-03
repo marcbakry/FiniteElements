@@ -67,6 +67,18 @@ template <class T, int Dim, int SpaceDim, class F>
 void interpolate_boundary(const FunctionSpace<T, Dim, SpaceDim>& space, F&& f,
                           detail::NonDeduced<Eigen::Ref<Vector<T>>> u, const std::vector<int>& colors = {});
 
+namespace detail {
+/// interpolate_boundary for an H(div) space whose function g(x, values) gives the scalar flux g = sigma . n, 1 x m
+/// values, n being the unit normal pointing out of the domain (on a surface, the conormal pointing out of the surface).
+/// The DOFs are those of sigma = g n, n computed on the cells of the mesh at the points that the DOFs read, so they
+/// hold g. Internal: used by constrain_trace of module 4. Throws std::invalid_argument, naming `function`, if u does not
+/// have num_dofs() entries or if a selected facet is inside the mesh (the direction of n is not defined there), before
+/// writing anything.
+template <class T, int Dim, int SpaceDim, class F>
+void interpolate_boundary_flux(const char* function, const FunctionSpace<T, Dim, SpaceDim>& space, F&& g,
+                               NonDeduced<Eigen::Ref<Vector<T>>> u, const std::vector<int>& colors);
+}  // namespace detail
+
 /// Values of the discrete function sum_j u_j psi_j at the nodes of the mesh (vertices and high-order nodes, numbered
 /// as in the mesh): value_size() x num_nodes(), for visualisation with write_mesh. At a node shared by several cells,
 /// the mean of the values of the cells: exact where the function is continuous, an average of the jumps of the normal

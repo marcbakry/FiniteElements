@@ -35,3 +35,10 @@
 #include "fe/space/function_space.hpp"
 #include "fe/space/operations.hpp"
 #endif
+
+// Module 4: affine constraints on linear systems
+#if __has_include("fe/constraints/affine_constraints.hpp")
+#include "fe/constraints/affine_constraints.hpp"
+#include "fe/constraints/linear_system.hpp"
+#include "fe/constraints/space_constraints.hpp"
+#endif
