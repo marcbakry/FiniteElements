@@ -612,6 +612,182 @@ void space_constraints() {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Section 35.9: periodic conditions
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// The translations of the unit square onto itself: (x, y) -> (x - 1, y) and (x, y) -> (x, y - 1).
+void shift_x(fe::PointsIn<double, 2> x, fe::MatrixOut<double> y) {
+  y = x;
+  y.row(0).array() -= 1;
+}
+void shift_y(fe::PointsIn<double, 2> x, fe::MatrixOut<double> y) {
+  y = x;
+  y.row(1).array() -= 1;
+}
+
+/// The L2 error of -laplacian(u) + u = f on the unit square cut into k x k quadrangles, with Q2 elements and u periodic
+/// in x and in y, for u = cos(2 pi (x + y)); also the numbers of DOFs and of constrained DOFs.
+struct PeriodicResult {
+  double error;
+  fe::Index dofs, constrained;
+};
+PeriodicResult doubly_periodic(int k) {
+  fe::Mesh<double, 2> mesh = square(k);
+  colour_sides(mesh);  // 1: y = 0, 2: x = 1, 3: y = 1, 4: x = 0
+  const fe::FunctionSpace<double, 2> space(mesh, fe::Family::Lagrange, 2);
+  const fe::Index n = space.num_dofs();
+  const double pi = 3.14159265358979323846;
+  const auto exact = [pi](double x, double y) { return std::cos(2 * pi * (x + y)); };
+
+  // The stiffness and mass matrices as triplets, and the load of f = (8 pi^2 + 1) u (section 26).
+  std::vector<Eigen::Triplet<double>> entries;
+  fe::Vector<double> b = fe::Vector<double>::Zero(n);
+  fe::CellValues<double, 2> values(space);
+  for (fe::Index c = 0; c < mesh.num_cells(); ++c) {
+    values.reinit(c, fe::quadrature<double, 2>(fe::Shape::quadrangle, 6));
+    const auto w = values.weights();
+    const auto x = values.points();
+    const auto phi = values.bf();
+    const auto grad = values.grad_bf();
+    const fe::Span<fe::Index> dofs = values.dofs();
+    for (int q = 0; q < values.num_points(); ++q)
+      for (int i = 0; i < values.size(); ++i) {
+        b(dofs[i]) += w(q) * (8 * pi * pi + 1) * exact(x(0, q), x(1, q)) * phi[q](i, 0);
+        for (int j = 0; j < values.size(); ++j)
+          entries.emplace_back(static_cast<int>(dofs[i]), static_cast<int>(dofs[j]),
+                               w(q) * (grad[q].row(i).dot(grad[q].row(j)) + phi[q](i, 0) * phi[q](j, 0)));
+      }
+  }
+  Eigen::SparseMatrix<double> A(n, n);
+  A.setFromTriplets(entries.begin(), entries.end());
+
+  fe::AffineConstraints<double> periodic(n);
+  fe::constrain_periodic(periodic, space, {2}, {4}, shift_x);  // x = 1 onto x = 0
+  fe::constrain_periodic(periodic, space, {3}, {1}, shift_y);  // y = 1 onto y = 0
+  periodic.close();
+  const Eigen::SparseMatrix<double> Ar = fe::reduce(periodic, A);
+  const Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> ldlt(Ar);
+  const fe::Vector<double> u = fe::expand(periodic, ldlt.solve(fe::reduce_rhs(periodic, A, b)));
+
+  double e = 0;
+  for (fe::Index c = 0; c < mesh.num_cells(); ++c) {
+    values.reinit(c, fe::quadrature<double, 2>(fe::Shape::quadrangle, 8));
+    const auto w = values.weights();
+    const auto x = values.points();
+    const auto phi = values.bf();
+    for (int q = 0; q < values.num_points(); ++q) {
+      double u_h = 0;
+      for (int i = 0; i < values.size(); ++i) u_h += u(values.dofs()[i]) * phi[q](i, 0);
+      e += w(q) * std::pow(u_h - exact(x(0, q), x(1, q)), 2);
+    }
+  }
+  return {std::sqrt(e), n, periodic.num_constrained()};
+}
+
+void periodic_conditions() {
+  cout << "--- 35.9 periodic conditions\n";
+  // 1. The constraints of section 35.7 in two calls: periodic in x, then u = 0 on y = 0 and y = 1, added last.
+  {
+    fe::Mesh<double, 2> mesh = square(4);
+    colour_sides(mesh);
+    const fe::FunctionSpace<double, 2> space(mesh, fe::Family::Lagrange, 2);
+    const fe::Index n = space.num_dofs();
+    fe::AffineConstraints<double> constraints(n);
+    fe::constrain_periodic(constraints, space, {2}, {4}, shift_x);  // each DOF of x = 1 tied to its partner on x = 0
+    fe::constrain_trace(constraints, space, {1, 3});                // u = 0 on y = 0 and y = 1
+    constraints.close();
+
+    // The loop of section 35.7, for the comparison.
+    const fe::PointMatrix<double, 2> points = space.dof_points();
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-12; };
+    fe::AffineConstraints<double> loop(n);
+    for (fe::Index j = 0; j < n; ++j) {
+      if (!near(points(0, j), 1)) continue;
+      for (fe::Index k = 0; k < n; ++k)
+        if (near(points(0, k), 0) && near(points(1, k), points(1, j))) loop.constrain(j, {{k, 1.0}});
+    }
+    for (fe::Index j = 0; j < n; ++j)
+      if (near(points(1, j), 0) || near(points(1, j), 1)) loop.constrain(j, 0.0);
+    loop.close();
+    const fe::Matrix<double> free =
+        fe::Matrix<double>::Random(static_cast<fe::Index>(constraints.free_dofs().size()), 1);
+    const bool equal = constraints.free_dofs() == loop.free_dofs() &&
+                       same(fe::expand(constraints, free), fe::expand(loop, free));
+    cout << "section 35.7: " << constraints.num_constrained() << " constrained, the same constraints as the loop: "
+         << equal << "\n";
+    check(constraints.num_constrained() == 25 && equal, "the constraints of section 35.7");
+  }
+
+  // 2. Doubly periodic: the four corners tied together; the errors decrease at order 3.
+  const PeriodicResult coarse = doubly_periodic(8);
+  const PeriodicResult fine = doubly_periodic(16);
+  const double rate = std::log2(coarse.error / fine.error);
+  std::printf("doubly periodic: %lld DOFs, %lld constrained; errors %.3g and %.3g; rate %.2f\n",
+              static_cast<long long>(coarse.dofs), static_cast<long long>(coarse.constrained), coarse.error,
+              fine.error, rate);
+  check(coarse.dofs == 289 && coarse.constrained == 33 && fine.constrained == 65 && std::abs(rate - 3) < 0.2,
+        "the doubly periodic problem");
+
+  // 3. A quarter turn about the corner (0, 0): the sector of a domain with a fourfold symmetry.
+  {
+    fe::Mesh<double, 2> mesh = square(2);
+    colour_sides(mesh);
+    const fe::FunctionSpace<double, 2> space(mesh, fe::Family::Lagrange, 2);  // 5 DOFs on each side
+    const auto quarter_turn = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> y) {  // (x, y) -> (-y, x)
+      y.row(0) = -x.row(1);
+      y.row(1) = x.row(0);
+    };
+    fe::AffineConstraints<double> sector(space.num_dofs()), anti(space.num_dofs());
+    fe::constrain_periodic(sector, space, {1}, {4}, quarter_turn);        // y = 0 onto x = 0
+    fe::constrain_periodic(anti, space, {1}, {4}, quarter_turn, -1.0);  // antiperiodic
+    sector.close();
+    anti.close();
+    const fe::PointMatrix<double, 2> points = space.dof_points();
+    fe::Index centre = 0;  // the DOF at (0, 0), its own image
+    while (points.col(centre).norm() > 1e-12) ++centre;
+    cout << "quarter turn: " << sector.num_constrained() << " constrained, centre free: "
+         << !sector.is_constrained(centre) << "; antiperiodic: " << anti.num_constrained()
+         << " constrained, centre zero: " << (anti.is_constrained(centre)) << "\n";
+    check(sector.num_constrained() == 4 && !sector.is_constrained(centre) && anti.num_constrained() == 5 &&
+              anti.is_constrained(centre),
+          "the quarter turn");
+  }
+
+  // 4. Errors.
+  {
+    fe::Mesh<double, 2> mesh = square(2);
+    colour_sides(mesh);
+    const fe::FunctionSpace<double, 2> space(mesh, fe::Family::Lagrange, 2);
+    fe::AffineConstraints<double> constraints(space.num_dofs());
+    const auto wrong_way = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> y) {  // (x, y) -> (x + 1, y)
+      y = x;
+      y.row(0).array() += 1;
+    };
+    std::string message;
+    try {
+      fe::constrain_periodic(constraints, space, {2}, {4}, wrong_way);  // x = 1 is sent to x = 2
+    } catch (const std::invalid_argument& e) {
+      message = e.what();
+    }
+    cout << message << "\n";
+    check(message.find("has no partner: no DOF of the target colours lies at its image (2, ") != std::string::npos &&
+              message.find("; the nearest is at distance 2") != std::string::npos &&
+              constraints.num_constrained() == 0,
+          "the transform the wrong way");
+    const fe::FunctionSpace<double, 2> rt(mesh, fe::Family::RT, 0);
+    try {
+      fe::constrain_periodic(constraints, rt, {2}, {4}, shift_x);
+      message.clear();
+    } catch (const std::invalid_argument& e) {
+      message = e.what();
+    }
+    cout << message << "\n";
+    check(message == "fe: constrain_periodic: RT is not a scalar point family (Lagrange or Serendipity)",
+          "the family of the space");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -623,6 +799,7 @@ int main() {
     poisson();
     sparse_matrices();
     space_constraints();
+    periodic_conditions();
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;
