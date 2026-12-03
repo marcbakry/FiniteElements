@@ -22,7 +22,8 @@ namespace fe {
 /// Dim = SpaceDim, their normals (see Mesh::normals) point out of their cell, whatever the orientation of the cell;
 /// with Dim < SpaceDim, they have the orientation induced by their cell. link.cell and link.entity give the cell and
 /// its local facet; new cell i is the i-th boundary facet in the order of the topology. Empty for a closed surface or
-/// an empty mesh.
+/// an empty mesh. In 3D, where a hanging face meets the boundary, the edges of the fine faces on a coarse edge are
+/// recorded as hanging edges of the result (a non-conforming surface mesh), so that the boundary has no slit there.
 template <class T, int Dim, int SpaceDim>
 DerivedMesh<T, Dim - 1, SpaceDim> boundary(const Mesh<T, Dim, SpaceDim>& mesh);
 
@@ -72,15 +73,16 @@ MeshIntersection<T, Dim, SpaceDim> intersect(const Mesh<T, Dim, SpaceDim>& a, co
                                              T tolerance = T(1e-10));
 
 /// Extrusion of every cell along `direction`, the whole translation, in `layers` layers of equal thickness: point ->
-/// line, line -> quadrangle, quadrangle -> hexahedron. The new reference direction is the last one, so a cell is
+/// line, line -> quadrangle, triangle -> prism, quadrangle -> hexahedron. The new reference direction is the last one, so a cell is
 /// positively oriented when `direction` is on the side of the normal of its source (a line in the plane extruded out of
 /// it, a counterclockwise quadrangle extruded along +z). Orders: those of the cell, and `order` along the direction,
 /// with the nodes of the element of the cell (equispaced or Gauss-Lobatto). The nodes are those of the source at each
 /// level along the direction, level after level (layers * order + 1 levels); new cell number: layer *
 /// mesh.num_cells() + source cell. Colours: a cell takes the colour of its source cell, a face or an edge swept by a
 /// source edge or vertex its colour, the nodes of the first level those of the source; the other entities get
-/// fe::no_color. Throws std::invalid_argument for triangles (prisms do not exist yet in modules 0 and 1), serendipity
-/// cells of order 2 or more, cells whose nodes are placed differently along the direction (mixed node families),
+/// fe::no_color. A prism has a single order, so for triangles `order` must be their order. Throws
+/// std::invalid_argument for triangles of another order than `order` or with hanging edges, serendipity cells of order
+/// 2 or more, cells whose nodes are placed differently along the direction (mixed node families),
 /// layers < 1, order < 1 or a zero direction.
 template <int NewSpaceDim, class T, int Dim, int SpaceDim>
 Mesh<T, Dim + 1, NewSpaceDim> extrude(const Mesh<T, Dim, SpaceDim>& mesh,

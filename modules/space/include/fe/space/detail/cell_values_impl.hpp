@@ -60,6 +60,80 @@ void CellValues<T, Dim, SpaceDim>::reinit(Index cell, int facet, PointsIn<T, Dim
 }
 
 template <class T, int Dim, int SpaceDim>
+void CellValues<T, Dim, SpaceDim>::reinit_across(Index cell, int facet, const QuadratureRule<T, Dim - 1>& rule) {
+  const Shape shape = check_facet(cell, facet);
+  if (rule.shape() != shape)
+    detail::invalid_argument(std::string("CellValues::reinit_across: the rule is on a ") + detail::name(rule.shape()) +
+                             " and facet " + std::to_string(facet) + " of cell " + std::to_string(cell) + " is a " +
+                             detail::name(shape));
+  bool conforming = false;
+  const CellEntity other = across(cell, facet, conforming);
+  if (conforming) {
+    reinit(other.cell, other.entity, rule);
+    return;
+  }
+  start(other.cell);
+  place_across(cell, facet, other, rule.points());
+  across_rule_ = &rule;
+}
+
+template <class T, int Dim, int SpaceDim>
+void CellValues<T, Dim, SpaceDim>::reinit_across(Index cell, int facet, PointsIn<T, Dim - 1> eta) {
+  check_facet(cell, facet);
+  bool conforming = false;
+  const CellEntity other = across(cell, facet, conforming);
+  if (conforming) {
+    reinit(other.cell, other.entity, eta);
+    return;
+  }
+  start(other.cell);
+  place_across(cell, facet, other, eta);
+}
+
+template <class T, int Dim, int SpaceDim>
+CellEntity CellValues<T, Dim, SpaceDim>::across(Index cell, int facet, bool& conforming) const {
+  const Mesh<T, Dim, SpaceDim>& mesh = space_->mesh();
+  const Span<CellEntity> cells = mesh.neighbours(cell, facet);
+  const std::string where =
+      "CellValues::reinit_across: facet " + std::to_string(facet) + " of cell " + std::to_string(cell);
+  if (cells.size() == 0) detail::invalid_argument(where + " is on the boundary (no cell across)");
+  if (cells.size() > 1)
+    detail::invalid_argument(where + " has " + std::to_string(cells.size()) +
+                             " cells across: the coarse side of a hanging facet (use its fine sides) or a junction");
+  const Index own = mesh.cell_entities(cell, Dim - 1)[facet];
+  conforming = mesh.cell_entities(cells[0].cell, Dim - 1)[cells[0].entity] == own;
+  if (!conforming && mesh.entity_cells(Dim - 1, own).size() > 1)
+    detail::invalid_argument(where + " is a hanging facet at a junction");
+  return cells[0];
+}
+
+template <class T, int Dim, int SpaceDim>
+void CellValues<T, Dim, SpaceDim>::place_across(Index cell, int facet, const CellEntity& coarse,
+                                                PointsIn<T, Dim - 1> eta) {
+  // eta is in the orientation of the fine facet: zeta = A^-1 (eta - b) in the orientation of the facet in the fine
+  // cell, which the map of module 2 takes to the reference cell of the coarse cell.
+  const Mesh<T, Dim, SpaceDim>& mesh = space_->mesh();
+  facet_ = coarse.entity;
+  n_ = static_cast<int>(eta.cols());
+  if constexpr (Dim > 1) {
+    const AffineMap<T, Dim, Dim - 1> map = mesh.hanging_map(cell, facet);
+    const Shape shape = reference_element<T, Dim>(mesh.cell_shape(cell)).entity_shape(Dim - 1, facet);
+    const AffineMap<T, Dim - 1, Dim - 1>& o =
+        orientation_map<T, Dim - 1>(shape, mesh.cell_entity_orientations(cell, Dim - 1)[facet]);
+    orientation_ = mesh.cell_entity_orientations(coarse.cell, Dim - 1)[coarse.entity];
+    facet_jacobian_ = map.jacobian * o.jacobian.inverse();
+    const Eigen::Matrix<T, Dim, 1> origin = map.origin - facet_jacobian_ * o.origin;
+    Eigen::Map<PointMatrix<T, Dim>> xi(take(xi_, Dim * eta.cols()), Dim, eta.cols());
+    xi = origin.replicate(1, eta.cols());
+    xi.noalias() += facet_jacobian_ * eta;
+  } else {
+    (void)cell;
+    (void)facet;
+    (void)mesh;
+  }
+}
+
+template <class T, int Dim, int SpaceDim>
 Shape CellValues<T, Dim, SpaceDim>::check_facet(Index cell, int facet) const {
   space_->check_cell(cell, "CellValues::reinit");
   const Shape shape = space_->mesh().cell_shape(cell);
@@ -100,11 +174,14 @@ void CellValues<T, Dim, SpaceDim>::start(Index cell) {
   facet_ = -1;
   orientation_ = 0;
   facet_rule_ = nullptr;
+  across_rule_ = nullptr;
   cell_ = cell;
   element_ = &space.element_of(cell);
   shape_ = element_->shape();
   dofs_ = space.cell_dofs(cell);
   size_ = static_cast<int>(dofs_.size());
+  functions_ = element_->size();
+  constraint_ = space.constraint(cell);
   done_ = 0;
   // The closure corrections, the signs and the dense blocks of the shared sub-entities (the permutations are in
   // cell_dofs).
@@ -160,7 +237,7 @@ const T* CellValues<T, Dim, SpaceDim>::reference(Quantity quantity) const {
   }
   once(has_reference << q, [&] {
     const Eigen::Index width = detail::basis_width<Dim>(element_->family(), quantity) * Eigen::Index(n_);
-    Eigen::Map<Matrix<T>> out(take(reference_[q], size_ * width), size_, width);
+    Eigen::Map<Matrix<T>> out(take(reference_[q], functions_ * width), functions_, width);
     detail::evaluate_basis<T, Dim>(*element_, quantity, reference_points(), out);
   });
   return reference_[q].data();
@@ -278,7 +355,7 @@ const T* CellValues<T, Dim, SpaceDim>::map_hessians() const {
 template <class T, int Dim, int SpaceDim>
 void CellValues<T, Dim, SpaceDim>::transform(T* data, Eigen::Index width) const {
   if (untransformed()) return;
-  Eigen::Map<Matrix<T>> m(data, size_, width);
+  Eigen::Map<Matrix<T>> m(data, functions_, width);
   // Closure corrections first, on the reference rows: those of higher dimension first, so that a sub-entity's own
   // rows are already corrected for the larger sub-entities that contain it when it corrects its closure (only faces
   // need corrections today). The rows owned by a sub-entity are in no other closure of the same dimension.
@@ -299,6 +376,15 @@ void CellValues<T, Dim, SpaceDim>::transform(T* data, Eigen::Index width) const 
     product.noalias() = *block.matrix * rows;
     for (int a = 0; a < k; ++a) m.row(block.owned[a]) = product.row(a);
   }
+}
+
+template <class T, int Dim, int SpaceDim>
+void CellValues<T, Dim, SpaceDim>::constrain(std::vector<T>& buffer, Eigen::Index width) const {
+  if (constraint_ == nullptr) return;
+  const Eigen::Map<const Matrix<T>> in(buffer.data(), functions_, width);
+  Eigen::Map<Matrix<T>> out(take(scratch_, Eigen::Index(size_) * width), size_, width);
+  detail::constrain(*constraint_, in, out);
+  buffer.swap(scratch_);  // no copy: the buffers exchange their storage
 }
 
 // --- geometry at the points ---
@@ -330,7 +416,8 @@ VectorView<T> CellValues<T, Dim, SpaceDim>::weights() const {
       return;
     }
     // The length or area element of the facet: the tangents of the facet are J times the columns of facet_jacobian_.
-    for (int q = 0; q < n_; ++q) w[q] = facet_rule_ != nullptr ? facet_rule_->weights()(q) : T(1);
+    const QuadratureRule<T, Dim - 1>* rule = facet_rule_ != nullptr ? facet_rule_ : across_rule_;
+    for (int q = 0; q < n_; ++q) w[q] = rule != nullptr ? rule->weights()(q) : T(1);
     if constexpr (Dim > 1) {
       const std::vector<CellJacobian>& J = jacobians();
       for (int q = 0; q < n_; ++q) {
@@ -391,14 +478,14 @@ PointValues<T, Eigen::Dynamic> CellValues<T, Dim, SpaceDim>::bf() const {
       values_ = in;  // the reference values themselves: no copy
       return;
     }
-    T* out = take(values_buffer_, size_ * width);
+    T* out = take(values_buffer_, functions_ * width);
     values_ = out;
     if (map == MapType::identity) {
-      std::copy(in, in + size_ * width, out);
+      std::copy(in, in + functions_ * width, out);
     } else if (map == MapType::l2_piola) {
       const T* g = determinants();
-      Eigen::Map<Matrix<T>>(out, size_, n_).noalias() =
-          Eigen::Map<const Matrix<T>>(in, size_, n_) * Eigen::Map<const Vector<T>>(g, n_).cwiseInverse().asDiagonal();
+      Eigen::Map<Matrix<T>>(out, functions_, n_).noalias() =
+          Eigen::Map<const Matrix<T>>(in, functions_, n_) * Eigen::Map<const Vector<T>>(g, n_).cwiseInverse().asDiagonal();
     } else {
       using Reference = Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, Dim>>;
       using Physical = Eigen::Map<Eigen::Matrix<T, Eigen::Dynamic, SpaceDim>>;
@@ -410,11 +497,13 @@ PointValues<T, Eigen::Dynamic> CellValues<T, Dim, SpaceDim>::bf() const {
         const CellJacobian& j = J[static_cast<std::size_t>(q)];
         const Eigen::Matrix<T, Dim, SpaceDim> At = contravariant ? Eigen::Matrix<T, Dim, SpaceDim>(j.transpose() / g[q])
                                                                  : Eigen::Matrix<T, Dim, SpaceDim>(j.transpose());
-        Physical(out + Eigen::Index(size_) * SpaceDim * q, size_, SpaceDim).noalias() =
-            Reference(in + Eigen::Index(size_) * Dim * q, size_, Dim) * At;
+        Physical(out + Eigen::Index(functions_) * SpaceDim * q, functions_, SpaceDim).noalias() =
+            Reference(in + Eigen::Index(functions_) * Dim * q, functions_, Dim) * At;
       }
     }
     transform(out, width);
+    constrain(values_buffer_, width);
+    values_ = values_buffer_.data();
   });
   return PointValues<T, Eigen::Dynamic>(values_, size_, cols, n_);
 }
@@ -429,13 +518,14 @@ PointValues<T, SpaceDim> CellValues<T, Dim, SpaceDim>::grad_bf() const {
     if (space_->options().l2_piola) unavailable("grad_bf", "no derivative with the l2_piola map");
     const T* in = reference(Quantity::derivative);
     const std::vector<CellJacobian>& K = inverse_transposes();
-    T* out = take(gradients_, Eigen::Index(size_) * SpaceDim * n_);
+    T* out = take(gradients_, Eigen::Index(functions_) * SpaceDim * n_);
     for (int q = 0; q < n_; ++q)
-      Eigen::Map<Eigen::Matrix<T, Eigen::Dynamic, SpaceDim>>(out + Eigen::Index(size_) * SpaceDim * q, size_, SpaceDim)
-          .noalias() = Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, Dim>>(in + Eigen::Index(size_) * Dim * q, size_,
+      Eigen::Map<Eigen::Matrix<T, Eigen::Dynamic, SpaceDim>>(out + Eigen::Index(functions_) * SpaceDim * q, functions_, SpaceDim)
+          .noalias() = Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, Dim>>(in + Eigen::Index(functions_) * Dim * q, functions_,
                                                                                Dim) *
                        K[static_cast<std::size_t>(q)].transpose();
     transform(out, Eigen::Index(SpaceDim) * n_);
+    constrain(gradients_, Eigen::Index(SpaceDim) * n_);
   });
   return PointValues<T, SpaceDim>(gradients_.data(), size_, SpaceDim, n_);
 }
@@ -453,7 +543,7 @@ PointValues<T, SpaceDim * SpaceDim> CellValues<T, Dim, SpaceDim>::hessian_bf() c
       const T* gradients = reference(Quantity::derivative);
       const std::vector<CellJacobian>& K = inverse_transposes();
       const T* B = map_hessians();
-      T* out = take(hessians_, Eigen::Index(size_) * D2 * n_);
+      T* out = take(hessians_, Eigen::Index(functions_) * D2 * n_);
       for (int q = 0; q < n_; ++q) {
         const Eigen::Matrix<T, Dim, Dim> inverse = K[static_cast<std::size_t>(q)].transpose();
         Eigen::Matrix<T, D2, D2> L;
@@ -461,19 +551,20 @@ PointValues<T, SpaceDim * SpaceDim> CellValues<T, Dim, SpaceDim>::hessian_bf() c
           for (int d = 0; d < Dim; ++d)
             for (int a = 0; a < Dim; ++a)
               for (int b = 0; b < Dim; ++b) L(Dim * c + d, Dim * a + b) = inverse(c, a) * inverse(d, b);
-        Eigen::Map<Eigen::Matrix<T, Eigen::Dynamic, D2>> H(out + Eigen::Index(size_) * D2 * q, size_, D2);
-        H.noalias() = Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, D2>>(hessians + Eigen::Index(size_) * D2 * q,
-                                                                             size_, D2) *
+        Eigen::Map<Eigen::Matrix<T, Eigen::Dynamic, D2>> H(out + Eigen::Index(functions_) * D2 * q, functions_, D2);
+        H.noalias() = Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, D2>>(hessians + Eigen::Index(functions_) * D2 * q,
+                                                                             functions_, D2) *
                       L;
         if (B != nullptr) {
           const Eigen::Matrix<T, Dim, D2> C =
               inverse * Eigen::Map<const Eigen::Matrix<T, Dim, D2>>(B + Eigen::Index(Dim) * D2 * q) * L;
           H.noalias() -= Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, Dim>>(
-                             gradients + Eigen::Index(size_) * Dim * q, size_, Dim) *
+                             gradients + Eigen::Index(functions_) * Dim * q, functions_, Dim) *
                          C;
         }
       }
       transform(out, Eigen::Index(D2) * n_);
+      constrain(hessians_, Eigen::Index(D2) * n_);
     }
   });
   return PointValues<T, SpaceDim * SpaceDim>(hessians_.data(), size_, SpaceDim * SpaceDim, n_);
@@ -491,24 +582,25 @@ PointValues<T, 1> CellValues<T, Dim, SpaceDim>::laplacian_bf() const {
       const T* gradients = reference(Quantity::derivative);
       const std::vector<CellJacobian>& K = inverse_transposes();
       const T* B = map_hessians();
-      T* out = take(laplacians_, Eigen::Index(size_) * n_);
+      T* out = take(laplacians_, Eigen::Index(functions_) * n_);
       for (int q = 0; q < n_; ++q) {
         const Eigen::Matrix<T, Dim, Dim> inverse = K[static_cast<std::size_t>(q)].transpose();
         const Eigen::Matrix<T, Dim, Dim> metric_inverse = inverse * inverse.transpose();
         const Eigen::Map<const Eigen::Matrix<T, D2, 1>> v(metric_inverse.data());  // symmetric: any order
-        Eigen::Map<Vector<T>> laplacian(out + Eigen::Index(size_) * q, size_);
+        Eigen::Map<Vector<T>> laplacian(out + Eigen::Index(functions_) * q, functions_);
         laplacian.noalias() = Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, D2>>(
-                                  hessians + Eigen::Index(size_) * D2 * q, size_, D2) *
+                                  hessians + Eigen::Index(functions_) * D2 * q, functions_, D2) *
                               v;
         if (B != nullptr) {
           const Eigen::Matrix<T, Dim, 1> c =
               inverse * (Eigen::Map<const Eigen::Matrix<T, Dim, D2>>(B + Eigen::Index(Dim) * D2 * q) * v);
           laplacian.noalias() -= Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, Dim>>(
-                                     gradients + Eigen::Index(size_) * Dim * q, size_, Dim) *
+                                     gradients + Eigen::Index(functions_) * Dim * q, functions_, Dim) *
                                  c;
         }
       }
       transform(out, n_);
+      constrain(laplacians_, n_);
     }
   });
   return PointValues<T, 1>(laplacians_.data(), size_, 1, n_);
@@ -522,10 +614,11 @@ PointValues<T, 1> CellValues<T, Dim, SpaceDim>::div_bf() const {
       unavailable("div_bf", std::string("the space is ") + detail::name(space_->family()) + ", not an H(div) family");
     const T* in = reference(Quantity::derivative);
     const T* g = determinants();
-    T* out = take(divergences_, Eigen::Index(size_) * n_);
-    Eigen::Map<Matrix<T>>(out, size_, n_).noalias() =
-        Eigen::Map<const Matrix<T>>(in, size_, n_) * Eigen::Map<const Vector<T>>(g, n_).cwiseInverse().asDiagonal();
+    T* out = take(divergences_, Eigen::Index(functions_) * n_);
+    Eigen::Map<Matrix<T>>(out, functions_, n_).noalias() =
+        Eigen::Map<const Matrix<T>>(in, functions_, n_) * Eigen::Map<const Vector<T>>(g, n_).cwiseInverse().asDiagonal();
     transform(out, n_);
+    constrain(divergences_, n_);
   });
   return PointValues<T, 1>(divergences_.data(), size_, 1, n_);
 }
@@ -539,21 +632,55 @@ PointValues<T, Dim == 2 ? 1 : 3> CellValues<T, Dim, SpaceDim>::curl_bf() const {
       unavailable("curl_bf", std::string("the space is ") + detail::name(space_->family()) + ", not an H(curl) family");
     const T* in = reference(Quantity::derivative);
     const T* g = determinants();
-    T* out = take(curls_, Eigen::Index(size_) * C * n_);
+    T* out = take(curls_, Eigen::Index(functions_) * C * n_);
     if constexpr (Dim == 3) {
       const std::vector<CellJacobian>& J = jacobians();
       for (int q = 0; q < n_; ++q) {
         const Eigen::Matrix<T, 3, 3> At = J[static_cast<std::size_t>(q)].transpose() / g[q];
-        Eigen::Map<Eigen::Matrix<T, Eigen::Dynamic, 3>>(out + Eigen::Index(size_) * 3 * q, size_, 3).noalias() =
-            Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, 3>>(in + Eigen::Index(size_) * 3 * q, size_, 3) * At;
+        Eigen::Map<Eigen::Matrix<T, Eigen::Dynamic, 3>>(out + Eigen::Index(functions_) * 3 * q, functions_, 3).noalias() =
+            Eigen::Map<const Eigen::Matrix<T, Eigen::Dynamic, 3>>(in + Eigen::Index(functions_) * 3 * q, functions_, 3) * At;
       }
     } else {
-      Eigen::Map<Matrix<T>>(out, size_, n_).noalias() =
-          Eigen::Map<const Matrix<T>>(in, size_, n_) * Eigen::Map<const Vector<T>>(g, n_).cwiseInverse().asDiagonal();
+      Eigen::Map<Matrix<T>>(out, functions_, n_).noalias() =
+          Eigen::Map<const Matrix<T>>(in, functions_, n_) * Eigen::Map<const Vector<T>>(g, n_).cwiseInverse().asDiagonal();
     }
     transform(out, Eigen::Index(C) * n_);
+    constrain(curls_, Eigen::Index(C) * n_);
   });
   return PointValues<T, C>(curls_.data(), size_, C, n_);
+}
+
+template <class T, int Dim, int SpaceDim>
+PointValues<T, SpaceDim == 3 ? 3 : 1> CellValues<T, Dim, SpaceDim>::curlS_bf() const {
+  constexpr int C = SpaceDim == 3 ? 3 : 1;
+  check("curlS_bf");
+  once(has_surface_curls, [&] {
+    if constexpr (Dim + 1 != SpaceDim) {
+      unavailable("curlS_bf", "the surface curl is for surfaces in space and lines in the plane (cells of dimension "
+                              "SpaceDim - 1)");
+    } else {
+      if (!detail::is_scalar(space_->family()))
+        unavailable("curlS_bf", std::string("the space is ") + detail::name(space_->family()) +
+                                    ", and the surface curl is for the scalar families");
+      if (space_->options().l2_piola) unavailable("curlS_bf", "no derivative with the l2_piola map");
+      if (facet_ >= 0) unavailable("curlS_bf", "after a cell reinit only (it needs the normal of the cell)");
+      // Rows of the tangential gradients (already transformed) times the matrix of x -> x cross n.
+      const PointValues<T, SpaceDim> grad = grad_bf();
+      const MatrixView<T> unit_normals = normals();
+      T* out = take(surface_curls_, Eigen::Index(size_) * C * n_);
+      for (int q = 0; q < n_; ++q) {
+        const auto n = unit_normals.col(q);
+        Eigen::Matrix<T, SpaceDim, C> cross;
+        if constexpr (SpaceDim == 3)
+          cross << T(0), -n(2), n(1), n(2), T(0), -n(0), -n(1), n(0), T(0);
+        else
+          cross << n(1), -n(0);
+        Eigen::Map<Eigen::Matrix<T, Eigen::Dynamic, C>>(out + Eigen::Index(size_) * C * q, size_, C).noalias() =
+            grad[q] * cross;
+      }
+    }
+  });
+  return PointValues<T, C>(surface_curls_.data(), size_, C, n_);
 }
 
 }  // namespace fe

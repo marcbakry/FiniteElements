@@ -3,11 +3,13 @@
 /// How the DOFs of a mesh entity see a cell (internal): the points of a sub-entity of the reference element moved to the
 /// orientation of the mesh entity, and the pull-backs of the trace data.
 
+#include <cmath>
 #include <vector>
 
 #include <Eigen/Dense>
 
 #include "fe/elements/family.hpp"
+#include "fe/mesh/geometry.hpp"
 #include "fe/reference/orientation.hpp"
 #include "fe/reference/reference_element.hpp"
 
@@ -90,6 +92,67 @@ std::vector<int> read_points(const Matrix<T>& I, int value_size, const Rows& row
     }
   }
   return points;
+}
+
+/// For each point of `points` (read_points of `rows`), the position in `rows` of the single row that reads it, -1 if
+/// several rows read it.
+template <class T, class Rows>
+std::vector<int> point_readers(const Matrix<T>& I, int value_size, const Rows& rows, const std::vector<int>& points) {
+  std::vector<int> readers(points.size(), -1);
+  for (std::size_t s = 0; s < points.size(); ++s) {
+    const auto columns = I.middleCols(Eigen::Index(points[s]) * value_size, value_size);
+    int count = 0;
+    for (int a = 0; a < static_cast<int>(rows.size()); ++a) {
+      if ((columns.row(rows[a]).array() == T(0)).all()) continue;
+      readers[s] = a;
+      ++count;
+    }
+    if (count != 1) readers[s] = -1;
+  }
+  return readers;
+}
+
+/// Length or area element: det J (signed) on plane and volume cells, |J| on wires, |J0 x J1| on surfaces.
+template <class T, int SpaceDim, int Dim>
+T jacobian_measure(const Jacobian<T, SpaceDim, Dim>& J) {
+  if constexpr (Dim == SpaceDim)
+    return J.determinant();
+  else if constexpr (Dim == 1)
+    return J.norm();
+  else
+    return J.col(0).cross(J.col(1)).norm();
+}
+
+/// Physical values at n points (value size x n) pulled back to the reference cell through a map, with the Jacobians J
+/// at the points: identity (copied), l2_piola (u_ref = g u), covariant Piola (u_ref = J^T u), contravariant Piola
+/// (u_ref = det J J^-1 u on plane and volume cells, g (J^T J)^-1 J^T u on surfaces and wires: the tangential part).
+template <class T, int Dim, int SpaceDim>
+void pull_back(MapType map, const std::vector<Jacobian<T, SpaceDim, Dim>>& J, const Matrix<T>& physical,
+               Matrix<T>& reference) {
+  const Eigen::Index n = physical.cols();
+  if (map == MapType::identity) {
+    reference = physical;
+    return;
+  }
+  if (map == MapType::l2_piola) {
+    reference.resize(1, n);
+    for (Eigen::Index q = 0; q < n; ++q)
+      reference(0, q) = jacobian_measure<T, SpaceDim, Dim>(J[static_cast<std::size_t>(q)]) * physical(0, q);
+    return;
+  }
+  reference.resize(Dim, n);
+  for (Eigen::Index q = 0; q < n; ++q) {
+    const Jacobian<T, SpaceDim, Dim>& j = J[static_cast<std::size_t>(q)];
+    const Eigen::Matrix<T, SpaceDim, 1> u = physical.col(q);
+    if (map == MapType::covariant_piola) {
+      reference.col(q).noalias() = j.transpose() * u;
+    } else if constexpr (Dim == SpaceDim) {
+      reference.col(q).noalias() = (j.determinant() * j.inverse()) * u;
+    } else {
+      const Eigen::Matrix<T, Dim, Dim> metric = j.transpose() * j;
+      reference.col(q).noalias() = (std::sqrt(metric.determinant()) * metric.inverse()) * (j.transpose() * u);
+    }
+  }
 }
 
 }  // namespace detail

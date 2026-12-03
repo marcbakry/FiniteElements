@@ -25,12 +25,15 @@ struct Refinement {
                                               ///< reference element in that of its parent, even when its shape differs)
 };
 
-/// Every cell split into 2^Dim children of its kind, positively oriented in it: the children of cell c are cells
-/// 2^Dim c to 2^Dim (c + 1) - 1. Lines, quadrangles and hexahedra are cut in halves along each direction, the children
-/// in lexicographic order of their place (x first); triangles and tetrahedra by red refinement: the corners at
-/// vertices 0, 1, 2 (and 3), then the middle triangle, or the 4 tetrahedra of the inner octahedron, cut along the
-/// shortest of its 3 diagonals (measured on the cell). The nodes of the children are placed with the map of the
-/// parent, so the geometry is kept exactly. In a non-conforming mesh, the children of a coarse cell reuse the nodes
+/// Every cell split into 2^Dim children of its kind, positively oriented in it, except a pyramid: the children of each
+/// cell follow those of the cell before it. Lines, quadrangles and hexahedra are cut in halves along each direction,
+/// the children in lexicographic order of their place (x first); triangles and tetrahedra by red refinement: the
+/// corners at vertices 0, 1, 2 (and 3), then the middle triangle, or the 4 tetrahedra of the inner octahedron, cut
+/// along the shortest of its 3 diagonals (measured on the cell). A prism gives the 4 children of its bottom triangle
+/// in its lower half, then the same 4 in its upper half. A pyramid gives 10 children: the 4 half-size pyramids on the
+/// corners of its base (at vertices 0, 1, 2, 3), the half-size pyramid at its apex, the upside-down pyramid between
+/// them (its apex at the centre of the base), then 4 tetrahedra of the same order, one under each triangular face.
+/// The nodes of the children are placed with the map of the parent, so the geometry is kept exactly. In a non-conforming mesh, the children of a coarse cell reuse the nodes
 /// that hang on its facets, and the hanging facets of the result are recorded.
 template <class T, int Dim, int SpaceDim>
 Refinement<T, Dim, SpaceDim> refine(const Mesh<T, Dim, SpaceDim>& mesh);
@@ -75,6 +78,9 @@ enum class Conformity : std::uint8_t {
 ///   edge is bisected until none is left. Repeated refinements give at most 36 shapes of tetrahedra from each
 ///   tetrahedron of the first mesh (72 for some of its markings);
 /// - lines are halved; points do not change; hexahedra throw (also when the bisection of tetrahedra reaches one).
+///
+/// Both modes throw std::invalid_argument for a mesh with prisms or pyramids, even when only other cells are listed:
+/// refine(mesh) refines them.
 template <class T, int Dim, int SpaceDim>
 Refinement<T, Dim, SpaceDim> refine(const Mesh<T, Dim, SpaceDim>& mesh, const std::vector<Index>& cells,
                                     Conformity conformity, int max_level_difference = 1);

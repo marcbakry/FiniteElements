@@ -32,6 +32,17 @@ TYPED_TEST(MeshVtk, ReferenceCellsOfVersions42And51) {
     fe::test::check_vtk_reference<TypeParam>(name, false);
 }
 
+TYPED_TEST(MeshVtk, WedgesAndPyramids) {
+  using T = TypeParam;
+  for (const char* name : {"prisms_pyramids_42.vtk", "prisms_pyramids_51_binary.vtk"}) {
+    SCOPED_TRACE(name);
+    fe::test::check_reference_cells(fe::read_mesh<T, 3>(data_file(name)), fe::test::vtk_prism_pyramid_reference());
+  }
+  // The incomplete quadratic wedge (15 points) and pyramid (13 points): the first kind the reader meets is reported.
+  const std::string message = fe::test::error_of([] { fe::read_mesh<T, 3>(data_file("incomplete_wedge_pyramid.vtk")); });
+  EXPECT_NE(message.find("1 elements VTK cell type 26: the framework does not support"), std::string::npos) << message;
+}
+
 TYPED_TEST(MeshVtk, WrittenFilesReadBack) {
   using T = TypeParam;
   // Lagrange hexahedra of order 3: VTK 4.2 files have the order of VTK before 9.1.

@@ -90,7 +90,8 @@ class PointValues {
 
 /// Basis functions of a space at points of one cell or of one facet of a cell, in physical coordinates. Row i of every
 /// quantity is the global basis function dofs()[i] restricted to the cell: the orientations of the shared sub-entities
-/// are already applied.
+/// are already applied, and on a cell along a hanging facet the coarse functions that reach it through its hanging
+/// sub-entities are among the rows (FunctionSpace::cell_dofs).
 ///
 /// Maps, with J the Jacobian of the cell at the point, g = det J (signed) when Dim = SpaceDim and g = sqrt(det(J^T J))
 /// on surfaces and wires, and J^+T = J^-T, or J (J^T J)^-1 on surfaces and wires (as fe::inverse_transposes):
@@ -130,13 +131,23 @@ class CellValues {
   /// Arbitrary points of the reference element of the facet ((Dim - 1) x n), in the reference orientation of the mesh
   /// facet, copied: the basis is evaluated at each call; weights() are the measure factors of the facet alone.
   void reinit(Index cell, int facet, PointsIn<T, Dim - 1> eta);
+  /// The cell on the other side of facet `facet` of `cell` (mesh().neighbours(cell, facet), which must hold exactly
+  /// one cell), at the points that reinit(cell, facet, rule) places: the same physical points in the same order. The
+  /// weights are those of facet `facet` of `cell`, the normals point out of the cell across. From the fine side of a
+  /// hanging facet, this is the coarse cell at the points of the fine facet (evaluated at each call, as arbitrary
+  /// points). Throws std::invalid_argument for an invalid cell or facet, a rule on another shape than the facet, a
+  /// boundary facet, the coarse side of a hanging facet (several cells across: use the fine sides) and a junction.
+  void reinit_across(Index cell, int facet, const QuadratureRule<T, Dim - 1>& rule);
+  /// The same at arbitrary points of facet `facet` of `cell` ((Dim - 1) x n, as in reinit(cell, facet, eta)).
+  void reinit_across(Index cell, int facet, PointsIn<T, Dim - 1> eta);
 
   // --- what reinit fixed ---
 
   const FunctionSpace<T, Dim, SpaceDim>& space() const noexcept { return *space_; }
   /// The cell, -1 before the first reinit.
   Index cell() const noexcept { return cell_; }
-  /// Number of rows: dofs().size().
+  /// Number of rows: dofs().size(), which on the cells along hanging facets can differ from the number of functions of
+  /// the element.
   int size() const noexcept { return size_; }
   /// Number of points n.
   int num_points() const noexcept { return n_; }
@@ -175,6 +186,12 @@ class CellValues {
   PointValues<T, 1> div_bf() const;
   /// Curls: a scalar if Dim = 2 (also on surfaces), a vector if Dim = 3. H(curl) families.
   PointValues<T, Dim == 2 ? 1 : 3> curl_bf() const;
+  /// Tangential rotationals (surface curls) on surfaces in space and on lines in the plane (Dim = SpaceDim - 1):
+  /// curlS phi = grad phi x n, grad phi the tangential gradient (grad_bf) and n the unit normal of the cell (normals()).
+  /// On a surface a tangent vector (3 columns); on a line in the plane the scalar (grad phi)_x n_y - (grad phi)_y n_x =
+  /// -d phi / ds, s the arc length in the orientation of the line (n is on its right: outward on a closed curve
+  /// traversed counterclockwise). Scalar families, not with l2_piola, after a cell reinit.
+  PointValues<T, SpaceDim == 3 ? 3 : 1> curlS_bf() const;
 
  private:
   using CellJacobian = Jacobian<T, SpaceDim, Dim>;
@@ -186,7 +203,8 @@ class CellValues {
                                  has_map_hessians = 1u << 6, has_values = 1u << 7, has_gradients = 1u << 8,
                                  has_hessians = 1u << 9, has_laplacians = 1u << 10, has_divergences = 1u << 11,
                                  has_curls = 1u << 12, has_coordinates = 1u << 13,
-                                 has_reference = 1u << 14;  // + the quantity
+                                 has_reference = 1u << 14,  // + the quantity: bits 14 to 16
+                                 has_surface_curls = 1u << 17;
   /// Orientations of a facet: at most 8 (quadrangle).
   static constexpr int max_orientations = 8;
 
@@ -233,6 +251,11 @@ class CellValues {
   Shape check_facet(Index cell, int facet) const;
   /// Points of a facet reinit (after start): the reference points of the cell from those of the facet.
   void place_facet(int facet, PointsIn<T, Dim - 1> eta);
+  /// The cell across facet `facet` of `cell` (reinit_across), and whether the facet is the same on both sides.
+  CellEntity across(Index cell, int facet, bool& conforming) const;
+  /// Points of reinit_across from the fine side of a hanging facet: those of facet `facet` of `cell` in the coarse cell
+  /// `coarse` (after start(coarse.cell)).
+  void place_across(Index cell, int facet, const CellEntity& coarse, PointsIn<T, Dim - 1> eta);
   FacetMemo& facet_memo() const {
     const auto entry = static_cast<std::size_t>(facet_ * max_orientations + orientation_);
     return facet_memo_[static_cast<std::size_t>(shape_)][entry];
@@ -256,22 +279,31 @@ class CellValues {
   /// Second derivatives of the map, SpaceDim x (Dim^2 n), d^2 F / dxi_a dxi_b of point q in column Dim^2 q + Dim a + b;
   /// null for a straight simplex.
   const T* map_hessians() const;
-  /// Applies the closure corrections, the signs and the dense blocks of the cell to the rows of a buffer (size x width).
+  /// Applies the closure corrections, the signs and the dense blocks of the cell to the rows of a buffer, one per
+  /// function of the element (functions_ x width).
   void transform(T* data, Eigen::Index width) const;
-  /// True if transform changes nothing.
-  bool untransformed() const noexcept { return closures_.empty() && negated_.empty() && blocks_.empty(); }
+  /// On a cell along a hanging facet, replaces the rows of a buffer after transform, one per function of the element,
+  /// by those of the global functions of the cell (size x width); changes nothing on the other cells.
+  void constrain(std::vector<T>& buffer, Eigen::Index width) const;
+  /// True if the rows are the functions of the element as they are: no transform, no constraint.
+  bool untransformed() const noexcept {
+    return closures_.empty() && negated_.empty() && blocks_.empty() && constraint_ == nullptr;
+  }
 
   const FunctionSpace<T, Dim, SpaceDim>* space_;
   const FiniteElement<T, Dim>* element_ = nullptr;
   Index cell_ = -1;
   Shape shape_ = Shape::point;
   int size_ = 0;
+  int functions_ = 0;  ///< functions of the element, the rows of the computations before constrain
   int n_ = 0;
   Span<Index> dofs_;
+  const detail::CellConstraint<T>* constraint_ = nullptr;  ///< the rows of a cell along a hanging facet, null otherwise
   const QuadratureRule<T, Dim>* rule_ = nullptr;  ///< rule of a cell reinit, null otherwise
   int facet_ = -1;                                ///< facet of a facet reinit, -1 otherwise
   int orientation_ = 0;                           ///< orientation of that facet in the cell
   const QuadratureRule<T, Dim - 1>* facet_rule_ = nullptr;  ///< rule of a facet reinit, null otherwise
+  const QuadratureRule<T, Dim - 1>* across_rule_ = nullptr;  ///< rule of a reinit_across on a hanging facet: its weights
   Eigen::Matrix<T, Dim, Dim - 1> facet_jacobian_;  ///< d xi / d eta on the facet (eta in the orientation of the mesh)
   std::vector<T> xi_;         ///< reference points of the cell, without a cell rule (arbitrary points, facets)
   std::vector<Closure> closures_;
@@ -290,7 +322,8 @@ class CellValues {
   mutable std::vector<T> determinants_, points_, weights_, normals_, map_hessians_, coordinates_, geometry_;
   mutable std::array<std::vector<T>, detail::num_basis_quantities> reference_;
   mutable const T* values_ = nullptr;
-  mutable std::vector<T> values_buffer_, gradients_, hessians_, laplacians_, divergences_, curls_, rows_, product_;
+  mutable std::vector<T> values_buffer_, gradients_, hessians_, laplacians_, divergences_, curls_, surface_curls_, rows_,
+      product_, scratch_;
 };
 
 }  // namespace fe

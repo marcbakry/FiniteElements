@@ -22,15 +22,70 @@
 namespace fe {
 namespace detail {
 
+template <int Dim>
+std::vector<AffineMap<double, Dim, Dim>> child_maps(Shape shape, int variant);
+
+/// Children of the prism: the 4 children of the triangle (2D maps) times the two halves along z. Children of the
+/// pyramid: the 4 half-size pyramids on the corners of the base, the half-size pyramid at the top, the upside-down
+/// pyramid between them (base: the middles of the edges to the apex, apex: the centre of the base), then the 4
+/// tetrahedra around the centre of the base, between two corner pyramids. Every child is positively oriented.
+inline std::vector<AffineMap<double, 3, 3>> prism_pyramid_children(Shape shape) {
+  using P = Eigen::Vector3d;
+  using Map = AffineMap<double, 3, 3>;
+  std::vector<Map> maps;
+  if (shape == Shape::prism) {
+    for (int half = 0; half < 2; ++half)
+      for (const AffineMap<double, 2, 2>& triangle : child_maps<2>(Shape::triangle, 0)) {
+        Map map;
+        map.origin = P(triangle.origin(0), triangle.origin(1), 0.5 * half);
+        map.jacobian.setZero();
+        map.jacobian.topLeftCorner<2, 2>() = triangle.jacobian;
+        map.jacobian(2, 2) = 0.5;
+        maps.push_back(map);
+      }
+    return maps;
+  }
+  // Pyramid with base (b0, b1, b2, b3) and apex a: origin b0, axes b1 - b0, b3 - b0 and a - b0.
+  const auto pyramid = [](const P& b0, const P& b1, const P& b3, const P& a) {
+    Map map;
+    map.origin = b0;
+    map.jacobian.col(0) = b1 - b0;
+    map.jacobian.col(1) = b3 - b0;
+    map.jacobian.col(2) = a - b0;
+    return map;
+  };
+  const auto tetrahedron = [](const P& v0, const P& v1, const P& v2, const P& v3) {
+    Map map;
+    map.origin = v0;
+    map.jacobian.col(0) = v1 - v0;
+    map.jacobian.col(1) = v2 - v0;
+    map.jacobian.col(2) = v3 - v0;
+    if (map.jacobian.determinant() < 0) map.jacobian.col(1).swap(map.jacobian.col(2));
+    return map;
+  };
+  const P v0(0, 0, 0), v1(1, 0, 0), v3(0, 1, 0);
+  const P m01(0.5, 0, 0), m12(1, 0.5, 0), m23(0.5, 1, 0), m03(0, 0.5, 0), c(0.5, 0.5, 0);
+  const P a0(0, 0, 0.5), a1(0.5, 0, 0.5), a2(0.5, 0.5, 0.5), a3(0, 0.5, 0.5), apex(0, 0, 1);
+  maps = {pyramid(v0, m01, m03, a0), pyramid(m01, v1, c, a1), pyramid(c, m12, m23, a2), pyramid(m03, c, v3, a3),
+          pyramid(a0, a1, a3, apex), pyramid(a0, a3, a1, c)};
+  maps.push_back(tetrahedron(m01, c, a0, a1));
+  maps.push_back(tetrahedron(m12, c, a1, a2));
+  maps.push_back(tetrahedron(m23, c, a2, a3));
+  maps.push_back(tetrahedron(m03, c, a3, a0));
+  return maps;
+}
+
 /// Children of the reference element of a shape (dimension 1 or more): the affine maps from the reference element of
 /// each child to that of the parent, every child positively oriented. Tetrahedra: variant 0, 1 or 2 cuts the inner
 /// octahedron along the diagonal between the middles of edges (0, 1) and (2, 3), (0, 2) and (1, 3), or (0, 3) and
-/// (1, 2).
+/// (1, 2). Prisms and pyramids: see prism_pyramid_children.
 template <int Dim>
 std::vector<AffineMap<double, Dim, Dim>> child_maps(Shape shape, int variant) {
   using P = Eigen::Matrix<double, Dim, 1>;
   using Map = AffineMap<double, Dim, Dim>;
   std::vector<Map> maps;
+  if constexpr (Dim == 3)
+    if (shape == Shape::prism || shape == Shape::pyramid) return prism_pyramid_children(shape);
   if (is_tensor(shape)) {
     for (int k = 0; k < (1 << Dim); ++k) {
       Map map;
@@ -101,6 +156,18 @@ void local_coordinates(const ReferenceElement<double, Dim>& reference, int index
   for (int a = 0; a < EDim; ++a) out[static_cast<std::size_t>(a)] = eta(a);
 }
 
+/// True if the point is in the closure of sub-entity index of dimension EDim (then out holds its local coordinates).
+template <int EDim, int Dim>
+bool on_entity(const ReferenceElement<double, Dim>& reference, int index, const Eigen::Matrix<double, Dim, 1>& xi,
+               double tol, std::array<double, 3>& out) {
+  local_coordinates<EDim>(reference, index, xi, out);
+  Eigen::Matrix<double, EDim, 1> eta;
+  for (int a = 0; a < EDim; ++a) eta(a) = out[static_cast<std::size_t>(a)];
+  const AffineMap<double, Dim, EDim>& map = reference.template entity_map<EDim>(index);
+  return (map.origin + map.jacobian * eta - xi).norm() <= tol &&
+         reference_element<double, EDim>(reference.entity_shape(EDim, index)).contains(eta, tol);
+}
+
 template <int Dim>
 Location locate(Shape shape, const Eigen::Matrix<double, Dim, 1>& xi) {
   constexpr double tol = 1e-10;
@@ -109,6 +176,25 @@ Location locate(Shape shape, const Eigen::Matrix<double, Dim, 1>& xi) {
   // Vertices of the smallest sub-entity that contains the point
   unsigned mask = 0;
   Location location;
+  if (shape == Shape::prism || shape == Shape::pyramid) {
+    // The first sub-entity, by increasing dimension, whose closure contains the point.
+    if constexpr (Dim == 3) {
+      for (int d = 0; d < Dim; ++d)
+        for (int i = 0; i < reference.num_entities(d); ++i) {
+          const bool on = d == 0   ? (xi - reference.vertices().col(i)).norm() <= tol
+                          : d == 1 ? on_entity<1>(reference, i, xi, tol, location.coordinates)
+                                   : on_entity<2>(reference, i, xi, tol, location.coordinates);
+          if (on) {
+            location.dim = d;
+            location.index = i;
+            return location;
+          }
+        }
+    }
+    location.dim = Dim;
+    for (int a = 0; a < Dim; ++a) location.coordinates[static_cast<std::size_t>(a)] = xi(a);
+    return location;
+  }
   if (is_tensor(shape)) {
     for (int a = 0; a < Dim; ++a) location.dim += std::abs(xi(a)) > tol && std::abs(xi(a) - 1) > tol;
     for (int v = 0; v < nv; ++v) {
@@ -663,6 +749,10 @@ Pieces<Dim> pieces_of(const ElementKey& key, int pattern) {
   if (pattern < bisected) {
     out.maps = child_maps<Dim>(key.shape, pattern);
     out.keys.assign(out.maps.size(), key);
+    // Pyramids: the last 4 children are tetrahedra, Lagrange of the same order.
+    if (key.shape == Shape::pyramid)
+      for (std::size_t k = 6; k < out.keys.size(); ++k)
+        out.keys[k] = normalize(ElementKey{Family::Lagrange, Shape::tetrahedron, key.orders, {}});
     return out;
   }
   if constexpr (Dim == 2) {
@@ -1331,6 +1421,11 @@ Refinement<T, Dim, SpaceDim> refine(const Mesh<T, Dim, SpaceDim>& mesh) {
 template <class T, int Dim, int SpaceDim>
 Refinement<T, Dim, SpaceDim> refine(const Mesh<T, Dim, SpaceDim>& mesh, const std::vector<Index>& cells,
                                     Conformity conformity, int max_level_difference) {
+  for (Index c = 0; c < mesh.num_cells(); ++c)
+    if (mesh.cell_shape(c) == Shape::prism || mesh.cell_shape(c) == Shape::pyramid)
+      detail::invalid_argument("refine: local refinement does not support prisms and pyramids, and cell " +
+                               std::to_string(c) + " is a " + detail::name(mesh.cell_shape(c)) +
+                               " (refine(mesh) refines them all)");
   std::vector<char> marked(static_cast<std::size_t>(mesh.num_cells()), 0);
   for (Index c : cells) {
     if (c < 0 || c >= mesh.num_cells())

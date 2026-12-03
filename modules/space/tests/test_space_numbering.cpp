@@ -26,9 +26,11 @@ using test::error_of;
 using test::hex_grid;
 using test::kuhn_cube;
 using test::lift;
+using test::mixed_3d;
 using test::mixed_mesh;
 using test::octahedron;
 using test::quad_grid;
+using test::rotated;
 using test::shuffled;
 using test::triangle_grid;
 using test::wire;
@@ -526,6 +528,70 @@ TYPED_TEST(SpaceNumbering, MixedMeshPoints) {
   EXPECT_TRUE(contains(error_of([&] { FunctionSpace<T, 2>(mixed, Family::RT_points, 1, gauss); }), "different traces"));
 }
 
+TYPED_TEST(SpaceNumbering, PrismsAndPyramids) {
+  using T = TypeParam;
+  // Six pyramids, a hexahedron, a prism and a tetrahedron: Lagrange is continuous across all their shared faces.
+  const Mesh<T, 3> mesh = mixed_3d<T>();
+  Index triangles = 0, quadrangles = 0;
+  for (Index f = 0; f < mesh.num_entities(2); ++f) ++(mesh.entity_vertices(2, f).size() == 3 ? triangles : quadrangles);
+  for (int p = 1; p <= 4; ++p) {
+    // Interior DOFs: those of a cell of order p - 2 (hexahedron, prism) or p - 3 (tetrahedron, pyramid).
+    Index interior = 0;
+    for (Index c = 0; c < mesh.num_cells(); ++c) {
+      switch (mesh.cell_shape(c)) {
+        case Shape::tetrahedron:
+          interior += (p - 1) * (p - 2) * (p - 3) / 6;
+          break;
+        case Shape::hexahedron:
+          interior += (p - 1) * (p - 1) * (p - 1);
+          break;
+        case Shape::prism:
+          interior += (p - 1) * (p - 2) / 2 * (p - 1);
+          break;
+        default:
+          interior += (p - 1) * (p - 2) * (2 * p - 3) / 6;
+      }
+    }
+    const Index expected = mesh.num_entities(0) + (p - 1) * mesh.num_entities(1) +
+                           (p - 1) * (p - 2) / 2 * triangles + (p - 1) * (p - 1) * quadrangles + interior;
+    const FunctionSpace space(mesh, Family::Lagrange, p);
+    EXPECT_EQ(space.num_dofs(), expected) << "order " << p;
+    expect_consistent(space);
+    // DG: the dimension of the space of each cell.
+    const Index prism = (p + 1) * (p + 1) * (p + 2) / 2, pyramid = (p + 1) * (p + 2) * (2 * p + 3) / 6;
+    const Index dg = 6 * pyramid + (p + 1) * (p + 1) * (p + 1) + prism + (p + 1) * (p + 2) * (p + 3) / 6;
+    EXPECT_EQ(FunctionSpace(mesh, Family::DG, p).num_dofs(), dg) << "order " << p;
+    EXPECT_EQ(FunctionSpace(mesh, Family::DG_points, p).num_dofs(), dg) << "order " << p;
+  }
+  // Every orientation of the shared edges and faces, including those of cells turned by a symmetry.
+  for (unsigned seed : {1u, 2u, 3u}) {
+    EXPECT_EQ(location_mismatches(*WithMesh(shuffled(mixed_3d<T>(), seed), Family::Lagrange, 4)), 0);
+    EXPECT_EQ(location_mismatches(*WithMesh(rotated(mixed_3d<T>(), seed), Family::Lagrange, 4)), 0);
+  }
+  expect_reference_order<1>(*WithMesh(shuffled(mixed_3d<T>()), Family::Lagrange, 4));
+  expect_reference_order<2>(*WithMesh(shuffled(mixed_3d<T>()), Family::Lagrange, 4));
+  // Curved prisms and hexahedra: triangles and quadrangles of order 2 extruded in two layers.
+  Mesh<T, 3> extruded = shuffled(extrude<3>(mixed_mesh<T>(2), Eigen::Matrix<T, 3, 1>(T(0), T(0), T(1)), 2, 2));
+  bend(extruded);
+  EXPECT_EQ(location_mismatches(FunctionSpace(extruded, Family::Lagrange, 3)), 0);
+  // Gauss-Lobatto points apply to the hexahedron only: the traces agree up to order 2, not beyond.
+  SpaceOptions lobatto;
+  lobatto.element.nodes = NodeFamily::gauss_lobatto;
+  EXPECT_EQ(location_mismatches(FunctionSpace(mesh, Family::Lagrange, 2, lobatto)), 0);
+  EXPECT_TRUE(contains(error_of([&] { FunctionSpace<T, 3>(mesh, Family::Lagrange, 3, lobatto); }), "different traces"));
+  // Serendipity is Lagrange on the pyramids, whose bases have more DOFs than the faces of a serendipity hexahedron
+  // from order 2.
+  EXPECT_EQ(FunctionSpace(mesh, Family::Serendipity, 1).num_dofs(), FunctionSpace(mesh, Family::Lagrange, 1).num_dofs());
+  const std::string serendipity = error_of([&] { FunctionSpace<T, 3>(mesh, Family::Serendipity, 2); });
+  EXPECT_TRUE(contains(serendipity, "give 0 and 1 DOFs to their shared face") ||
+              contains(serendipity, "give 1 and 0 DOFs to their shared face"))
+      << serendipity;
+  // No vector family on these cells.
+  for (Family family : {Family::RT, Family::N1, Family::BDM_points})
+    EXPECT_TRUE(contains(error_of([&] { FunctionSpace<T, 3>(mesh, family, 1); }), "not available on prisms and pyramids"))
+        << detail::name(family);
+}
+
 TYPED_TEST(SpaceNumbering, Errors) {
   using T = TypeParam;
   const Mesh<T, 2> quads = quad_grid<T>(2, 2);
@@ -540,12 +606,13 @@ TYPED_TEST(SpaceNumbering, Errors) {
   EXPECT_NO_THROW((FunctionSpace<T, 2>(quads, Family::DG_points, 1, options)));
   options = {};
   options.conversion = NodeFamily::equispaced;
-  EXPECT_TRUE(contains(error_of([&] { FunctionSpace<T, 2>(quads, Family::Lagrange, 1, options); }), "conversion"));
+  EXPECT_NO_THROW((FunctionSpace<T, 2>(quads, Family::Lagrange, 1, options)));  // nothing to convert
+  EXPECT_TRUE(contains(error_of([&] { FunctionSpace<T, 2>(quads, Family::RT, 0, options); }), "conversion"));
 
-  // Hanging facets: conforming spaces wait for phase 7.
+  // Hanging facets: conforming spaces accept them (phase 7, test_space_hanging.cpp).
   const Mesh<T, 2> hanging = refine(quad_grid<T>(2, 1), {0}, Conformity::non_conforming).mesh;
-  EXPECT_TRUE(contains(error_of([&] { FunctionSpace<T, 2>(hanging, Family::Lagrange, 1); }), "hanging"));
-  EXPECT_TRUE(contains(error_of([&] { FunctionSpace<T, 2>(hanging, Family::RT, 0); }), "hanging"));
+  EXPECT_EQ(error_of([&] { FunctionSpace<T, 2>(hanging, Family::Lagrange, 1); }), "");
+  EXPECT_EQ(error_of([&] { FunctionSpace<T, 2>(hanging, Family::RT, 0); }), "");
 
   // Anisotropic orders that disagree on a shared edge: the second square has its axes turned.
   PointMatrix<T, 2> nodes(2, 6);

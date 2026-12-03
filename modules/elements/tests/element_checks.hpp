@@ -54,6 +54,15 @@ inline std::vector<std::array<int, 3>> serendipity_monomials(int dim, int p) {
   return m;
 }
 
+/// Monomials of the prism space: x^a y^b z^c with a + b <= p and c <= p.
+inline std::vector<std::array<int, 3>> prism_monomials(int p) {
+  std::vector<std::array<int, 3>> m;
+  for (int c = 0; c <= p; ++c)
+    for (int b = 0; b <= p; ++b)
+      for (int a = 0; a + b <= p; ++a) m.push_back({a, b, c});
+  return m;
+}
+
 /// Monomials with degree <= p[d] in direction d.
 inline std::vector<std::array<int, 3>> tensor_monomials(int dim, std::array<int, 3> p) {
   for (int d = dim; d < 3; ++d) p[static_cast<std::size_t>(d)] = 0;

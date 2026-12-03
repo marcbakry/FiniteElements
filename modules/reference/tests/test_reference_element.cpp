@@ -34,6 +34,12 @@ Lists expected_entities(Shape shape, int dim) {
     case Shape::hexahedron:
       if (dim == 1) return {{0, 1}, {3, 2}, {4, 5}, {7, 6}, {0, 3}, {1, 2}, {4, 7}, {5, 6}, {0, 4}, {1, 5}, {3, 7}, {2, 6}};
       return {{0, 3, 7, 4}, {1, 2, 6, 5}, {0, 1, 5, 4}, {3, 2, 6, 7}, {0, 1, 2, 3}, {4, 5, 6, 7}};
+    case Shape::prism:
+      if (dim == 1) return {{1, 2}, {0, 2}, {0, 1}, {4, 5}, {3, 5}, {3, 4}, {0, 3}, {1, 4}, {2, 5}};
+      return {{0, 1, 2}, {3, 4, 5}, {1, 2, 5, 4}, {0, 2, 5, 3}, {0, 1, 4, 3}};
+    case Shape::pyramid:
+      if (dim == 1) return {{0, 1}, {3, 2}, {0, 3}, {1, 2}, {0, 4}, {1, 4}, {2, 4}, {3, 4}};
+      return {{0, 1, 2, 3}, {0, 1, 4}, {3, 2, 4}, {0, 3, 4}, {1, 2, 4}};
     default:
       return {};
   }
@@ -143,7 +149,7 @@ void check_element(Shape shape, T measure, const std::vector<int>& counts, int n
     Point outside = element.centroid();
     outside(0) = T(-0.1);
     EXPECT_FALSE(element.contains(outside, T(1e-3)));
-    EXPECT_EQ(element.contains(Point::Constant(T(0.9)), T(1e-3)), !fe::is_simplex(shape) || Dim == 1);
+    EXPECT_EQ(element.contains(Point::Constant(T(0.9)), T(1e-3)), fe::detail::is_tensor(shape));
   }
 
   fe::Matrix<T> lambda(Dim + 1, nv);
@@ -200,6 +206,50 @@ TYPED_TEST(ReferenceElementTest, Tetrahedron) {
 
 TYPED_TEST(ReferenceElementTest, Hexahedron) {
   check_element<TypeParam, 3>(Shape::hexahedron, TypeParam(1), {8, 12, 6, 1}, 48);
+}
+
+TYPED_TEST(ReferenceElementTest, Prism) {
+  check_element<TypeParam, 3>(Shape::prism, TypeParam(0.5), {6, 9, 5, 1}, 12);
+}
+
+TYPED_TEST(ReferenceElementTest, Pyramid) {
+  check_element<TypeParam, 3>(Shape::pyramid, TypeParam(1) / TypeParam(3), {5, 8, 5, 1}, 8);
+}
+
+TYPED_TEST(ReferenceElementTest, OneInstancePerShape) {
+  using T = TypeParam;
+  const Shape shapes[] = {Shape::tetrahedron, Shape::hexahedron, Shape::prism, Shape::pyramid};
+  for (Shape a : shapes) {
+    EXPECT_EQ((fe::reference_element<T, 3>(a).shape()), a);
+    for (Shape b : shapes)
+      if (a != b) EXPECT_NE((&fe::reference_element<T, 3>(a)), (&fe::reference_element<T, 3>(b)));
+  }
+  EXPECT_FALSE(fe::is_simplex(Shape::prism));
+  EXPECT_FALSE(fe::is_simplex(Shape::pyramid));
+  EXPECT_FALSE(fe::detail::is_tensor(Shape::prism));
+  EXPECT_FALSE(fe::detail::is_tensor(Shape::pyramid));
+  EXPECT_EQ(fe::num_vertices(Shape::prism), 6);
+  EXPECT_EQ(fe::num_vertices(Shape::pyramid), 5);
+  EXPECT_EQ(fe::dimension(Shape::prism), 3);
+  EXPECT_EQ(fe::dimension(Shape::pyramid), 3);
+}
+
+TYPED_TEST(ReferenceElementTest, ContainsOnThePrismAndThePyramid) {
+  using T = TypeParam;
+  using Point = Eigen::Matrix<T, 3, 1>;
+  const T tol = T(1e-3);
+  const auto& prism = fe::reference_element<T, 3>(Shape::prism);
+  EXPECT_TRUE(prism.contains(Point(T(0.4), T(0.5), T(0.9)), tol));
+  EXPECT_FALSE(prism.contains(Point(T(0.6), T(0.5), T(0.5)), tol));
+  EXPECT_FALSE(prism.contains(Point(T(0.2), T(0.2), T(1.1)), tol));
+  const auto& pyramid = fe::reference_element<T, 3>(Shape::pyramid);
+  EXPECT_TRUE(pyramid.contains(Point(T(0.5), T(0.5), T(0.5)), tol));
+  EXPECT_TRUE(pyramid.contains(Point(T(0.9), T(0.9), T(0)), tol));
+  EXPECT_FALSE(pyramid.contains(Point(T(0.6), T(0.2), T(0.5)), tol));
+  EXPECT_FALSE(pyramid.contains(Point(T(0.2), T(0.6), T(0.5)), tol));
+  EXPECT_FALSE(pyramid.contains(Point(T(0), T(0), T(1.1)), tol));
+  Eigen::Matrix<T, 4, 5> lambda;
+  EXPECT_THROW(pyramid.barycentric(pyramid.vertices(), lambda), std::invalid_argument);
 }
 
 TYPED_TEST(ReferenceElementTest, FacetNormalsOfTheTriangleAndTheTetrahedron) {

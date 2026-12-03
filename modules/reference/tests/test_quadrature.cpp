@@ -40,6 +40,10 @@ long double monomial_integral(Shape shape, int a, int b, int c) {
       return 1.0L / ((a + 1) * (b + 1) * (c + 1));
     case Shape::triangle:  // a! b! / (a + b + 2)!
       return beta_ratio(a, b) / ((a + b + 1) * static_cast<long double>(a + b + 2));
+    case Shape::prism:
+      return beta_ratio(a, b) / ((a + b + 1) * static_cast<long double>(a + b + 2) * (c + 1));
+    case Shape::pyramid:  // integral of z^c (1 - z)^(a + b + 2) / ((a + 1) (b + 1))
+      return beta_ratio(c, a + b + 2) / ((a + b + c + 3) * static_cast<long double>(a + 1) * (b + 1));
     default: {  // a! b! c! / (a + b + c + 3)!
       const int n = a + b + c;
       return beta_ratio(a, b) * beta_ratio(c, a + b) / ((n + 1) * static_cast<long double>(n + 2) * (n + 3));
@@ -198,6 +202,36 @@ TYPED_TEST(QuadratureTest, Tetrahedron) {
   }
 }
 
+TYPED_TEST(QuadratureTest, Prism) {
+  using T = TypeParam;
+  for (int order = 0; order <= 40; ++order) {
+    const auto& rule = fe::quadrature<T, 3>(Shape::prism, order);
+    EXPECT_TRUE(rule.symmetric());
+    EXPECT_GE(rule.orders()[0], order);
+    EXPECT_EQ(rule.size(), (fe::quadrature<T, 2>(Shape::triangle, order).size() * (order / 2 + 1)));
+    check_rule<T, 3>(rule, Shape::prism, order);
+    if (order <= 8) check_symmetry<T, 3>(rule);
+  }
+  const auto& rule = fe::quadrature<T, 3>(Shape::prism, 43);
+  EXPECT_FALSE(rule.symmetric());
+  check_rule<T, 3>(rule, Shape::prism, 43);
+  EXPECT_THROW(rule.factor(0), std::invalid_argument);
+}
+
+TYPED_TEST(QuadratureTest, Pyramid) {
+  using T = TypeParam;
+  for (int order = 0; order <= 30; ++order) {
+    const auto& rule = fe::quadrature<T, 3>(Shape::pyramid, order);
+    const int n = order / 2 + 1;
+    EXPECT_FALSE(rule.symmetric());
+    EXPECT_EQ(rule.orders()[0], 2 * n - 1);
+    EXPECT_EQ(rule.size(), n * n * n);
+    check_rule<T, 3>(rule, Shape::pyramid, order);
+    for (int q = 0; q < rule.size(); ++q) EXPECT_LT(rule.points()(2, q), T(1));
+  }
+  EXPECT_EQ((&fe::quadrature<T, 3>(Shape::pyramid, 4)), (&fe::quadrature<T, 3>(Shape::pyramid, 5)));
+}
+
 TYPED_TEST(QuadratureTest, Point) {
   using T = TypeParam;
   const auto& rule = fe::quadrature<T, 0>(Shape::point, 3);
@@ -242,6 +276,15 @@ TYPED_TEST(QuadratureTest, SubEntityRules) {
               T(0.25), tol);
   for (int q = 0; q < square.size(); ++q) EXPECT_EQ(square.points()(0, q), T(1));
   EXPECT_EQ(&square.factor(0), (&fe::quadrature<T, 1>(Shape::line, 2, QuadratureFamily::gauss_lobatto)));
+  // Face 2 of the prism, x + y = 1, and face 4 of the pyramid, x + z = 1.
+  const auto& side = fe::entity_quadrature<T, 3>(Shape::prism, 2, 2, 3);
+  EXPECT_EQ(side.shape(), Shape::quadrangle);
+  EXPECT_NEAR(side.weights().sum(), std::sqrt(T(2)), tol);
+  for (int q = 0; q < side.size(); ++q) EXPECT_NEAR(side.points()(0, q) + side.points()(1, q), T(1), tol);
+  const auto& slope = fe::entity_quadrature<T, 3>(Shape::pyramid, 2, 4, 3);
+  EXPECT_EQ(slope.shape(), Shape::triangle);
+  EXPECT_NEAR(slope.weights().sum(), std::sqrt(T(2)) / 2, tol);
+  for (int q = 0; q < slope.size(); ++q) EXPECT_NEAR(slope.points()(0, q) + slope.points()(2, q), T(1), tol);
   // Vertex 2 of the quadrangle.
   const auto& vertex = fe::entity_quadrature<T, 2>(Shape::quadrangle, 0, 2, 7);
   ASSERT_EQ(vertex.size(), 1);
@@ -260,4 +303,8 @@ TYPED_TEST(QuadratureTest, InvalidArguments) {
   EXPECT_THROW((fe::entity_quadrature<T, 2>(Shape::triangle, 1, 3, 2)), std::invalid_argument);
   EXPECT_THROW((fe::entity_quadrature<T, 2>(Shape::triangle, 3, 0, 2)), std::invalid_argument);
   EXPECT_THROW((fe::quadrature<T, 2>(Shape::triangle, 2).factor(0)), std::invalid_argument);
+  EXPECT_THROW((fe::quadrature<T, 3>(Shape::prism, 3, QuadratureFamily::gauss_lobatto)), std::invalid_argument);
+  EXPECT_THROW((fe::quadrature<T, 3>(Shape::pyramid, 3, QuadratureFamily::gauss_lobatto)), std::invalid_argument);
+  EXPECT_THROW((fe::quadrature<T, 3>(Shape::prism, {1, 2, 3})), std::invalid_argument);
+  EXPECT_THROW((fe::quadrature<T, 3>(Shape::pyramid, {2, 2, 3})), std::invalid_argument);
 }

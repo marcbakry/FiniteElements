@@ -7,7 +7,8 @@ Needs gmsh (4.12), vtk (9.3), meshio (5.3) and numpy. Run from any directory:
 The files are written next to this script. The reference files hold one element of each kind, its nodes placed at the
 reference coordinates of the format (from gmsh and VTK themselves) mapped to those of the framework, shifted by 3 i
 along x for the element i of the lists below (the same lists are in the tests). Every VTK file is read back with VTK
-and checked. The counts that the tests check are printed at the end.
+and checked. The counts that the tests check are printed at the end. The prisms and pyramids have reference files of
+their own (prisms_pyramids_*), and the incomplete ones files that the tests expect to be refused (incomplete_*).
 """
 
 import os
@@ -31,26 +32,67 @@ def path(name):
 # of 8 and 12 nodes, tetrahedra of orders 1 to 6, hexahedra of orders 1 to 4, the serendipity hexahedron of 20 nodes.
 GMSH_TYPES = ([15] + [1, 8, 26, 27, 28, 62, 63, 64, 65, 66] + [2, 9, 21, 23, 25, 42, 43, 44, 45, 46] +
               [3, 10, 36, 37, 38, 47, 48, 49, 50, 51] + [16, 39] + [4, 11, 29, 30, 31, 71] + [5, 12, 92, 93] + [17])
+# Prisms of orders 1 to 5, then pyramids of orders 1 to 5; the incomplete prism of 15 nodes and pyramid of 13 nodes.
+GMSH_PRISM_PYRAMID_TYPES = [6, 13, 90, 91, 106] + [7, 14, 118, 119, 120]
+GMSH_INCOMPLETE_TYPES = [18, 19]
+# Gmsh types of the prisms of orders 3 to 9, which getElementProperties of gmsh 4.12 does not describe.
+GMSH_HIGH_PRISMS = {90: 3, 91: 4, 106: 5, 107: 6, 108: 7, 109: 8, 110: 9}
 
 
 def framework_coordinates(name, u):
-    """Gmsh reference coordinates to those of the framework: [-1, 1] -> [0, 1] on lines, quadrangles and hexahedra."""
-    tensor = name.startswith(("Line", "Quadrilateral", "Hexahedron"))
-    return (u + 1) / 2 if tensor else u
+    """Gmsh reference coordinates to those of the framework: [-1, 1] -> [0, 1] on lines, quadrangles and hexahedra,
+    z in [-1, 1] -> [0, 1] on prisms, and on pyramids the base [-1, 1]^2 -> [0, 1]^2 with the apex (0, 0, 1) kept, so
+    x -> (x + 1 - z) / 2 and y -> (y + 1 - z) / 2."""
+    if name.startswith(("Line", "Quadrilateral", "Hexahedron")):
+        return (u + 1) / 2
+    if name.startswith("Prism"):
+        return np.column_stack([u[:, 0], u[:, 1], (u[:, 2] + 1) / 2])
+    if name.startswith("Pyramid"):
+        return np.column_stack([(u[:, 0] + 1 - u[:, 2]) / 2, (u[:, 1] + 1 - u[:, 2]) / 2, u[:, 2]])
+    return u
 
 
-def gmsh_reference(file_name, version, binary):
+def high_order_prisms():
+    """Framework coordinates of the nodes of the Gmsh prisms of orders 3 to 9, in the order of gmsh: the nodes of a
+    mesh of one reference prism raised to each order."""
+    gmsh.initialize(["-v", "0"])
+    gmsh.model.add("prism")
+    geo = gmsh.model.geo
+    p = [geo.addPoint(0, 0, 0, 10), geo.addPoint(1, 0, 0, 10), geo.addPoint(0, 1, 0, 10)]
+    lines = [geo.addLine(p[0], p[1]), geo.addLine(p[1], p[2]), geo.addLine(p[2], p[0])]
+    surface = geo.addPlaneSurface([geo.addCurveLoop(lines)])
+    geo.extrude([(2, surface)], 0, 0, 1, numElements=[1], recombine=True)
+    geo.synchronize()
+    gmsh.model.mesh.generate(3)
+    out = {}
+    for element_type, order in GMSH_HIGH_PRISMS.items():
+        gmsh.model.mesh.setOrder(order)
+        types, _, nodes = gmsh.model.mesh.getElements(3)
+        assert list(types) == [element_type], (types, element_type)
+        out[element_type] = np.array([gmsh.model.mesh.getNode(n)[0] for n in nodes[0]])
+    gmsh.finalize()
+    return out
+
+
+def gmsh_reference(file_name, version, binary, element_types=GMSH_TYPES):
+    prisms = high_order_prisms() if any(t in GMSH_HIGH_PRISMS for t in element_types) else {}
     gmsh.initialize(["-v", "0"])
     gmsh.model.add("reference")
     node = 1
     entity_tags = {0: 0, 1: 0, 2: 0, 3: 0}
-    for i, element_type in enumerate(GMSH_TYPES):
-        name, dim, order, num_nodes, local, _ = gmsh.model.mesh.getElementProperties(element_type)
-        local = np.array(local).reshape(num_nodes, -1) if dim > 0 else np.zeros((1, 1))
+    for i, element_type in enumerate(element_types):
+        if element_type in prisms:
+            dim, num_nodes = 3, len(prisms[element_type])
+        else:
+            name, dim, order, num_nodes, local, _ = gmsh.model.mesh.getElementProperties(element_type)
+            local = np.array(local).reshape(num_nodes, -1) if dim > 0 else np.zeros((1, 1))
         entity_tags[dim] += 1
         tag = gmsh.model.addDiscreteEntity(dim, entity_tags[dim])
         coordinates = np.zeros((num_nodes, 3))
-        coordinates[:, :local.shape[1]] = framework_coordinates(name, local)[:, :min(local.shape[1], 3)]
+        if element_type in prisms:
+            coordinates[:] = prisms[element_type]
+        else:
+            coordinates[:, :local.shape[1]] = framework_coordinates(name, local)[:, :min(local.shape[1], 3)]
         if dim == 0:
             coordinates[:] = 0
         coordinates[:, 0] += 3 * i
@@ -219,6 +261,10 @@ VTK_CELLS = ([(1, 1)] + [(3, 2), (21, 3), (68, 4), (68, 5), (68, 7)] +
              [(9, 4), (28, 9), (23, 8), (70, 16), (70, 25), (8, 4)] +
              [(10, 4), (24, 10), (71, 20), (71, 35)] +
              [(12, 8), (29, 27), (25, 20), (72, 64), (72, 125), (11, 8)])
+# Wedges of orders 1 and 2, the Lagrange wedges of orders 2, 3, 4, the pyramid (VTK 9.3 has no Lagrange pyramid); the
+# incomplete quadratic wedge and pyramid.
+VTK_PRISM_PYRAMID_CELLS = [(13, 6), (32, 18), (73, 18, (2, 2, 2)), (73, 40, (3, 3, 3)), (73, 75, (4, 4, 4)), (14, 5)]
+VTK_INCOMPLETE_CELLS = [(26, 15), (27, 13)]
 # VTU only: Lagrange quadrangle and hexahedra with different orders per direction (HigherOrderDegrees).
 VTU_CELLS = [(70, 12, (2, 3, 0)), (72, 24, (1, 2, 3)), (72, 24, (3, 1, 2))]
 
@@ -233,8 +279,8 @@ def degrees_of(cell_type, n):
     if cell_type in ORDER_OF_POINTS:
         return ORDER_OF_POINTS[cell_type](n)
     linear = {1: (0, 0, 0), 3: (1, 0, 0), 5: (1, 1, 0), 8: (1, 1, 0), 9: (1, 1, 0), 10: (1, 1, 1), 11: (1, 1, 1),
-              12: (1, 1, 1), 21: (2, 0, 0), 22: (2, 2, 0), 23: (2, 2, 0), 24: (2, 2, 2), 25: (2, 2, 2), 28: (2, 2, 0),
-              29: (2, 2, 2)}
+              12: (1, 1, 1), 13: (1, 1, 1), 14: (1, 1, 1), 21: (2, 0, 0), 22: (2, 2, 0), 23: (2, 2, 0), 24: (2, 2, 2),
+              25: (2, 2, 2), 26: (2, 2, 2), 27: (2, 2, 2), 28: (2, 2, 0), 29: (2, 2, 2), 32: (2, 2, 2)}
     return linear[cell_type]
 
 
@@ -363,6 +409,31 @@ def vtk_files():
     check_vtk_file(vtk.vtkXMLUnstructuredGridReader(), "reference_10.vtu", expected)
 
 
+def vtk_prism_pyramid_files():
+    """Wedges and pyramids: legacy 4.2 text and 5.1 binary, VTU text; the incomplete cells in a legacy file."""
+    for cells, files in [(VTK_PRISM_PYRAMID_CELLS, [("prisms_pyramids_42.vtk", False, 42),
+                                                    ("prisms_pyramids_51_binary.vtk", True, 51)]),
+                         (VTK_INCOMPLETE_CELLS, [("incomplete_wedge_pyramid.vtk", False, 51)])]:
+        grid, expected = vtk_grid(cells, False)
+        for name, binary, version in files:
+            writer = vtk.vtkUnstructuredGridWriter()
+            writer.SetFileName(path(name))
+            writer.SetInputData(grid)
+            writer.SetFileVersion(version)
+            if binary:
+                writer.SetFileTypeToBinary()
+            writer.Write()
+            check_vtk_file(vtk.vtkUnstructuredGridReader(), name, expected)
+    grid, expected = vtk_grid(VTK_PRISM_PYRAMID_CELLS, True)
+    writer = vtk.vtkXMLUnstructuredGridWriter()
+    writer.SetFileName(path("prisms_pyramids.vtu"))
+    writer.SetInputData(grid)
+    writer.SetCompressorTypeToNone()
+    writer.SetDataModeToAscii()
+    writer.Write()
+    check_vtk_file(vtk.vtkXMLUnstructuredGridReader(), "prisms_pyramids.vtu", expected)
+
+
 # --- Medit -----------------------------------------------------------------------------------------------------------
 
 def medit():
@@ -415,7 +486,11 @@ if __name__ == "__main__":
     cube()
     hexahedra()
     prisms()
+    gmsh_reference("prisms_pyramids_41.msh", 4.1, 0, GMSH_PRISM_PYRAMID_TYPES)
+    gmsh_reference("prisms_pyramids_22_binary.msh", 2.2, 1, GMSH_PRISM_PYRAMID_TYPES)
+    gmsh_reference("incomplete_prism_pyramid.msh", 4.1, 0, GMSH_INCOMPLETE_TYPES)
     vtk_files()
+    vtk_prism_pyramid_files()
     medit()
     cube_p2()
     for key in sorted(counts):

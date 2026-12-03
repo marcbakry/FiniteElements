@@ -31,6 +31,11 @@ TYPED_TEST(MeshVtu, ReferenceCellsOfEveryEncoding) {
   fe::test::check_vtk_reference<TypeParam>("reference_10.vtu", false);
 }
 
+TYPED_TEST(MeshVtu, WedgesAndPyramids) {
+  const auto mesh = fe::read_mesh<TypeParam, 3>(data_file("prisms_pyramids.vtu"));
+  fe::test::check_reference_cells(mesh, fe::test::vtk_prism_pyramid_reference());
+}
+
 TYPED_TEST(MeshVtu, CompressedFilesAreRefused) {
   const std::string message = error_of([] { fe::read_mesh<TypeParam, 2>(data_file("reference_compressed.vtu")); });
   EXPECT_NE(message.find("compressed data are not supported"), std::string::npos) << message;

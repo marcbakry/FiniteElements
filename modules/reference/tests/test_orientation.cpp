@@ -38,6 +38,10 @@ TEST(Orientation, NumOrientations) {
   EXPECT_EQ(fe::num_orientations(Shape::quadrangle), 8);
   EXPECT_EQ(fe::num_orientations(Shape::tetrahedron), 24);
   EXPECT_EQ(fe::num_orientations(Shape::hexahedron), 48);
+  EXPECT_EQ(fe::num_orientations(Shape::prism), 12);
+  EXPECT_EQ(fe::num_orientations(Shape::pyramid), 8);
+  EXPECT_EQ(fe::num_orientations(Shape::prism), fe::detail::num_symmetries(Shape::prism));
+  EXPECT_EQ(fe::num_orientations(Shape::pyramid), fe::detail::num_symmetries(Shape::pyramid));
 }
 
 TEST(Orientation, Edge) {
@@ -61,6 +65,9 @@ TEST(Orientation, InvalidArguments) {
   EXPECT_THROW(fe::orientation(Shape::triangle, repeated), std::invalid_argument);
   const Index cell[4] = {1, 2, 3, 4};
   EXPECT_THROW(fe::orientation(Shape::tetrahedron, cell), std::invalid_argument);
+  const Index prism[6] = {1, 2, 3, 4, 5, 6};
+  EXPECT_THROW(fe::orientation(Shape::prism, prism), std::invalid_argument);
+  EXPECT_THROW(fe::orientation(Shape::pyramid, prism), std::invalid_argument);
   EXPECT_THROW((fe::orientation_map<double, 2>(Shape::triangle, 6)), std::invalid_argument);
   EXPECT_THROW((fe::orientation_map<double, 1>(Shape::triangle, 0)), std::invalid_argument);
 }

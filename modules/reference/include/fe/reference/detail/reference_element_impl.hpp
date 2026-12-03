@@ -112,6 +112,14 @@ bool ReferenceElement<T, Dim>::contains(const Point& x, T tolerance) const {
     }
     return sum <= T(1) + tolerance;
   }
+  if constexpr (Dim == 3) {
+    if (shape_ == Shape::prism)
+      return x(0) >= -tolerance && x(1) >= -tolerance && x(0) + x(1) <= T(1) + tolerance && x(2) >= -tolerance &&
+             x(2) <= T(1) + tolerance;
+    if (shape_ == Shape::pyramid)
+      return x(0) >= -tolerance && x(1) >= -tolerance && x(2) >= -tolerance && x(0) + x(2) <= T(1) + tolerance &&
+             x(1) + x(2) <= T(1) + tolerance;
+  }
   for (int i = 0; i < Dim; ++i)
     if (x(i) < -tolerance || x(i) > T(1) + tolerance) return false;
   return true;
@@ -180,9 +188,18 @@ const ReferenceElement<T, Dim>& reference_element(Shape shape) {
   if (dimension(shape) != Dim)
     detail::invalid_argument("reference_element: the " + std::string(detail::name(shape)) + " has dimension " +
                              std::to_string(dimension(shape)) + ", not " + std::to_string(Dim));
+  // One instance per shape of dimension Dim.
   if (is_simplex(shape)) {
     static const ReferenceElement<T, Dim> simplex(shape);
     return simplex;
+  }
+  if (shape == Shape::prism) {
+    static const ReferenceElement<T, Dim> prism(shape);
+    return prism;
+  }
+  if (shape == Shape::pyramid) {
+    static const ReferenceElement<T, Dim> pyramid(shape);
+    return pyramid;
   }
   static const ReferenceElement<T, Dim> cube(shape);
   return cube;

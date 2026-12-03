@@ -54,13 +54,17 @@ enum class MapType : std::uint8_t {
 /// Options of an element.
 struct ElementOptions {
   NodeFamily nodes = NodeFamily::standard;
-  PolynomialSpace space = PolynomialSpace::tensor;  ///< DG on quadrangle/hexahedron: Q_p or P_p (simplices: P_p)
+  PolynomialSpace space = PolynomialSpace::tensor;  ///< DG on quadrangle/hexahedron: Q_p or P_p; on the prism and the
+                                                    ///< pyramid: the space of Lagrange or P_p (simplices: P_p)
 };
 
 /// Complete description of an element, and key of the element cache (comparable, hashable).
 /// Keys are normalised when an element is built: `standard` nodes become the family's explicit default, and
 /// simplices always use the total-degree space, so that equal elements have equal keys. Families without points
-/// (DG, RT, BDM, N1, N2) keep `standard`.
+/// (DG, RT, BDM, N1, N2) keep `standard`. On the prism and the pyramid, only Lagrange, DG and DG_points exist, with
+/// one order and the equispaced points (closed, or open for DG_points); Lagrange uses the tensor space there, which is
+/// P_p of the triangle times P_p of the line on the prism and the rational space of Bergot, Cohen and Durufle on the
+/// pyramid. Its functions have no second derivatives at the apex (std::invalid_argument).
 struct ElementKey {
   Family family;
   Shape shape;

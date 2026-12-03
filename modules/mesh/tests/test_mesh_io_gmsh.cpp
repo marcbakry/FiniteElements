@@ -162,10 +162,40 @@ TYPED_TEST(MeshGmsh, HexahedraOfOrderTwo) {
   EXPECT_GT(mesh.quality(fe::Quality::scaled_jacobian).minCoeff(), T(0.99));
 }
 
-TYPED_TEST(MeshGmsh, UnsupportedPrismsOnlyMatterForVolumes) {
+TYPED_TEST(MeshGmsh, PrismsAndPyramidsOfOrdersOneToFive) {
   using T = TypeParam;
-  const std::string message = error_of([] { fe::read_mesh<T, 3>(data_file("prisms.msh")); });
-  EXPECT_NE(message.find("Prism 6"), std::string::npos) << message;
+  // One element of each kind, colour = Gmsh type, in the order of data/generate.py: prisms of orders 1 to 5 (gmsh
+  // writes the orders 3 to 9 that its getElementProperties does not describe), then pyramids of orders 1 to 5.
+  std::vector<ReferenceCell> table;
+  const int prisms[] = {6, 13, 90, 91, 106};
+  const int pyramids[] = {7, 14, 118, 119, 120};
+  for (int p = 1; p <= 5; ++p) table.push_back({prisms[p - 1], lagrange(Shape::prism, p)});
+  for (int p = 1; p <= 5; ++p) table.push_back({pyramids[p - 1], lagrange(Shape::pyramid, p)});
+  for (const char* name : {"prisms_pyramids_41.msh", "prisms_pyramids_22_binary.msh"}) {
+    SCOPED_TRACE(name);
+    fe::test::check_reference_cells(fe::read_mesh<T, 3>(data_file(name)), table);
+  }
+  // The incomplete prism of 15 nodes and pyramid of 13 nodes: the first kind the reader meets is reported.
+  const std::string message = error_of([] { fe::read_mesh<T, 3>(data_file("incomplete_prism_pyramid.msh")); });
+  EXPECT_NE(message.find("1 elements Prism 15 (Gmsh type 18): the framework does not support"), std::string::npos)
+      << message;
+}
+
+TYPED_TEST(MeshGmsh, PrismsOfAnExtrudedSquare) {
+  using T = TypeParam;
+  // The unit square of 90 triangles extruded in one layer, the bottom triangles in group 2, the sides in group 3.
+  const auto volumes = fe::read_mesh<T, 3>(data_file("prisms.msh"));
+  ASSERT_EQ(volumes.num_cells(), 90);
+  T volume = 0;
+  for (Index c = 0; c < volumes.num_cells(); ++c) {
+    EXPECT_EQ(volumes.cell_shape(c), Shape::prism);
+    volume += volumes.measure(c);
+  }
+  EXPECT_NEAR(volume, T(1), fe::test::tolerance<T>(1000));
+  EXPECT_EQ(count(volumes.colors(3), 1), 90);
+  EXPECT_EQ(count(volumes.colors(2), 2), 90);
+  EXPECT_EQ(count(volumes.colors(2), 3), 24);
+  EXPECT_GT(volumes.quality(fe::Quality::scaled_jacobian).minCoeff(), T(0.99));
   // The surfaces of the same file: triangles and quadrangles.
   const auto surfaces = fe::read_mesh<T, 2, 3>(data_file("prisms.msh"));
   EXPECT_EQ(surfaces.num_cells(), 90 + 24);

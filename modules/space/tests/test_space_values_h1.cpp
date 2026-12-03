@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "fe/space/cell_values.hpp"
+#include "fe/space/operations.hpp"
 #include "space_test_helpers.hpp"
 
 namespace fe {
@@ -26,6 +27,7 @@ using test::hex_grid;
 using test::inner_point;
 using test::kuhn_cube;
 using test::lift;
+using test::mixed_3d;
 using test::mixed_mesh;
 using test::octahedron;
 using test::one_cell;
@@ -219,6 +221,81 @@ void expect_continuous(const FunctionSpace<T, Dim, SpaceDim>& space, const char*
   EXPECT_GT(facets, 0) << name;
 }
 
+/// Surface curls against central differences of the values, without grad_bf and normals(): on a surface, curlS phi =
+/// (d phi / d xi_1 J e_0 - d phi / d xi_0 J e_1) / sqrt(g), sqrt(g) = |J e_0 x J e_1|, a tangent vector; on a line in
+/// the plane, curlS phi = -(d phi / d xi_0) / |J e_0| = -d phi / ds.
+template <class T, int Dim, int SpaceDim>
+void expect_surface_curls(const FunctionSpace<T, Dim, SpaceDim>& space, const char* name) {
+  SCOPED_TRACE(name);
+  const Mesh<T, Dim, SpaceDim>& mesh = space.mesh();
+  CellValues values(space);
+  const T h = step<T>(), tolerance = difference_tolerance<T>();
+  for (Index c = 0; c < mesh.num_cells(); ++c) {
+    values.reinit(c, stencil<T, Dim>(inner_point<T, Dim>(mesh.cell_shape(c)), h));
+    const auto bf = values.bf();
+    const auto derivative = [&](int a) { return difference<T>([&](int k) { return bf[k]; }, a, h); };
+    const Jacobian<T, SpaceDim, Dim> J = values.jacobians()[0];
+    const Matrix<T> curl = values.curlS_bf()[0];
+    Matrix<T> exact, approximate;
+    if constexpr (SpaceDim == 3) {
+      const Eigen::Matrix<T, 3, 1> J0 = J.col(0), J1 = J.col(1);
+      exact = curl * J0.cross(J1).norm();
+      approximate = derivative(1) * J0.transpose() - derivative(0) * J1.transpose();
+      const Matrix<T> normal = values.normals().col(0);
+      EXPECT_LE((curl * normal).cwiseAbs().maxCoeff(), value_tolerance<T>() * scale_of(curl)) << "cell " << c;
+    } else {
+      exact = curl * J.col(0).norm();
+      approximate = -derivative(0);
+    }
+    EXPECT_LE((approximate - exact).cwiseAbs().maxCoeff(), tolerance * scale_of(exact)) << "cell " << c;
+  }
+}
+
+/// On a closed surface or curve, the surface curl of every basis function has a zero integral: on each cell, curlS phi
+/// dS = (d phi / d xi_1 J e_0 - d phi / d xi_0 J e_1) d xi is a polynomial whose integral is that of -phi dx along the
+/// boundary of the cell, and the cells of an oriented closed mesh traverse their common edges in opposite directions.
+template <class T, int Dim, int SpaceDim>
+void expect_zero_integrals(const FunctionSpace<T, Dim, SpaceDim>& space, const char* name) {
+  SCOPED_TRACE(name);
+  const Mesh<T, Dim, SpaceDim>& mesh = space.mesh();
+  CellValues values(space);
+  Matrix<T> integrals = Matrix<T>::Zero(space.num_dofs(), SpaceDim == 3 ? 3 : 1);
+  T scale = 0;
+  for (Index c = 0; c < mesh.num_cells(); ++c) {
+    values.reinit(c, quadrature<T, Dim>(mesh.cell_shape(c), 8));
+    const auto curl = values.curlS_bf();
+    const VectorView<T> w = values.weights();
+    Matrix<T> local = Matrix<T>::Zero(values.size(), integrals.cols());
+    for (int q = 0; q < values.num_points(); ++q) local += w(q) * curl[q];
+    for (int i = 0; i < values.size(); ++i) integrals.row(values.dofs()[i]) += local.row(i);
+    scale = std::max(scale, local.cwiseAbs().maxCoeff());
+  }
+  EXPECT_GT(scale, T(1e-3));
+  EXPECT_LE(integrals.cwiseAbs().maxCoeff(), value_tolerance<T>() * scale);
+}
+
+/// On a surface, the surface curls of an H1 basis are the combinations of an H(div) basis given by derivative_matrix
+/// (grad u x n, the loop functions).
+template <class T>
+void expect_loop_functions(const FunctionSpace<T, 2, 3>& from, const FunctionSpace<T, 2, 3>& to, const char* name) {
+  SCOPED_TRACE(name);
+  const Matrix<T> D = derivative_matrix(from, to).toDense();
+  CellValues u(from), v(to);
+  for (Index c = 0; c < from.mesh().num_cells(); ++c) {
+    const QuadratureRule<T, 2>& rule = quadrature<T, 2>(from.mesh().cell_shape(c), 4);
+    u.reinit(c, rule);
+    v.reinit(c, rule);
+    Matrix<T> local(v.size(), u.size());  // the block of D of the cell
+    for (int j = 0; j < v.size(); ++j)
+      for (int i = 0; i < u.size(); ++i) local(j, i) = D(v.dofs()[j], u.dofs()[i]);
+    const auto curl = u.curlS_bf();
+    const auto chi = v.bf();
+    for (int q = 0; q < u.num_points(); ++q)
+      EXPECT_LE((curl[q] - local.transpose() * chi[q]).cwiseAbs().maxCoeff(), value_tolerance<T>() * scale_of(curl[q]))
+          << "cell " << c << ", point " << q;
+  }
+}
+
 // --- tests ---
 
 TYPED_TEST(SpaceValuesH1, Geometry) {
@@ -342,6 +419,49 @@ TYPED_TEST(SpaceValuesH1, FiniteDifferences) {
   expect_derivatives(FunctionSpace(line, Family::Lagrange, 3), "P3 on a line");
 }
 
+TYPED_TEST(SpaceValuesH1, SurfaceCurls) {
+  using T = TypeParam;
+  static_assert(std::is_same_v<decltype(std::declval<const CellValues<T, 2, 3>&>().curlS_bf()), PointValues<T, 3>>,
+                "tangent vectors on surfaces");
+  static_assert(std::is_same_v<decltype(std::declval<const CellValues<T, 1, 2>&>().curlS_bf()), PointValues<T, 1>>,
+                "scalars on lines in the plane");
+  const Mesh<T, 2, 3> surface = shuffled(bent(lift<3>(mixed_mesh<T>(2))));
+  expect_surface_curls(FunctionSpace(surface, Family::Lagrange, 3), "P3 and Q3 on a curved surface");
+  expect_surface_curls(FunctionSpace(surface, Family::Serendipity, 3), "serendipity 3 and P3 on a curved surface");
+  const Mesh<T, 2, 3> sphere = shuffled(octahedron<T>(), 2);
+  expect_surface_curls(FunctionSpace(sphere, Family::Lagrange, 2), "P2 on the octahedron");
+  const Mesh<T, 2, 3> turned = rotated(octahedron<T>(), 3);  // reflected cells: their normals point inwards
+  expect_surface_curls(FunctionSpace(turned, Family::Lagrange, 4), "P4 on a rotated octahedron");
+  const Mesh<T, 1, 2> circle = wire<T, 2>(5, true);
+  expect_surface_curls(FunctionSpace(circle, Family::Lagrange, 3), "P3 on a wire in the plane");
+  // Closed meshes oriented outwards.
+  const Mesh<T, 2, 3> box = boundary(bent(hex_grid<T>(2, 2))).mesh;
+  const Mesh<T, 1, 2> curve = boundary(half_reversed(bent(mixed_mesh<T>(2)))).mesh;
+  expect_surface_curls(FunctionSpace(box, Family::Lagrange, 2), "Q2 on the curved boundary of hexahedra");
+  expect_surface_curls(FunctionSpace(curve, Family::Lagrange, 2), "P2 on a closed curve");
+  expect_zero_integrals(FunctionSpace(sphere, Family::Lagrange, 3), "P3 on the octahedron");
+  expect_zero_integrals(FunctionSpace(box, Family::Lagrange, 3), "Q3 on the curved boundary of hexahedra");
+  expect_zero_integrals(FunctionSpace(box, Family::Serendipity, 2), "serendipity 2 on the curved boundary");
+  expect_zero_integrals(FunctionSpace(curve, Family::Lagrange, 3), "P3 on a closed curve");
+  expect_zero_integrals(FunctionSpace(circle, Family::Lagrange, 1), "P1 on a polygon");
+  // H1 -> H(div) on surfaces.
+  const FunctionSpace p3(surface, Family::Lagrange, 3);
+  expect_loop_functions(p3, FunctionSpace(surface, Family::RT, 2), "P3 and Q3 -> RT 2");
+  expect_loop_functions(FunctionSpace(sphere, Family::Lagrange, 1), FunctionSpace(sphere, Family::RT, 0),
+                        "P1 -> RT 0 on the octahedron");
+  expect_loop_functions(FunctionSpace(box, Family::Serendipity, 3), FunctionSpace(box, Family::BDM, 2),
+                        "serendipity 3 -> BDM 2");
+  // Computed once per reinit.
+  CellValues values(p3), fresh(p3);
+  values.reinit(0, quadrature<T, 2>(surface.cell_shape(0), 2));
+  EXPECT_EQ(values.curlS_bf().matrix().data(), values.curlS_bf().matrix().data());
+  const QuadratureRule<T, 2>& rule = quadrature<T, 2>(surface.cell_shape(1), 2);
+  values.reinit(1, rule);
+  fresh.reinit(1, rule);
+  const MatrixView<T> expected = fresh.curlS_bf().matrix();
+  EXPECT_LE((values.curlS_bf().matrix() - expected).norm(), value_tolerance<T>() * scale_of(expected));
+}
+
 TYPED_TEST(SpaceValuesH1, RulesAndPoints) {
   using T = TypeParam;
   const Mesh<T, 2> mesh = bent(mixed_mesh<T>(2));
@@ -421,6 +541,38 @@ TYPED_TEST(SpaceValuesH1, PointValues) {
   EXPECT_EQ(moved.cell(), 0);
 }
 
+TYPED_TEST(SpaceValuesH1, PrismsAndPyramids) {
+  using T = TypeParam;
+  // Straight cells of the four shapes, and curved prisms and hexahedra (triangles and quadrangles of order 2 extruded
+  // in two layers).
+  const Mesh<T, 3> mixed = shuffled(mixed_3d<T>(), 4);
+  const Mesh<T, 3> extruded =
+      shuffled(half_reversed(bent(extrude<3>(mixed_mesh<T>(2), Eigen::Matrix<T, 3, 1>(T(0), T(0), T(1)), 2, 2))), 2);
+  const Mesh<T, 3> prism = shuffled(one_cell<T, 3>({Family::Lagrange, Shape::prism, 2, {}}));
+  const Mesh<T, 3> pyramid = shuffled(one_cell<T, 3>({Family::Lagrange, Shape::pyramid, 2, {}}));
+  expect_geometry(half_reversed(mixed_3d<T>()), "mixed cells, half reversed");
+  expect_geometry(extruded, "curved prisms and hexahedra, half reversed");
+  expect_geometry(prism, "curved prism");
+  expect_geometry(pyramid, "curved pyramid");
+  expect_reproduction(FunctionSpace(mixed, Family::Lagrange, 1), "Lagrange 1 on mixed cells");
+  expect_reproduction(FunctionSpace(extruded, Family::Lagrange, 2), "Lagrange 2 on curved prisms and hexahedra");
+  expect_reproduction(FunctionSpace(prism, Family::Lagrange, 3), "Lagrange 3 on a curved prism");
+  expect_reproduction(FunctionSpace(pyramid, Family::Lagrange, 2), "Lagrange 2 on a curved pyramid");
+  expect_reproduction(FunctionSpace(pyramid, Family::Lagrange, 3), "Lagrange 3 on a curved pyramid");
+  expect_quadratics(FunctionSpace(mixed, Family::Lagrange, 2), "Lagrange 2 on mixed cells");
+  expect_quadratics(FunctionSpace(mixed, Family::Lagrange, 3), "Lagrange 3 on mixed cells");
+  expect_continuous(FunctionSpace(mixed, Family::Lagrange, 4), "Lagrange 4 on mixed cells");
+  expect_continuous(FunctionSpace(extruded, Family::Lagrange, 3), "Lagrange 3 on curved prisms and hexahedra");
+  for (unsigned seed = 1; seed <= 3; ++seed) {
+    const Mesh<T, 3> turned = rotated(mixed_3d<T>(), seed);
+    expect_continuous(FunctionSpace(turned, Family::Lagrange, 3), "Lagrange 3 on turned mixed cells");
+    expect_continuous(FunctionSpace(turned, Family::Lagrange, 4), "Lagrange 4 on turned mixed cells");
+  }
+  expect_derivatives(FunctionSpace(mixed, Family::Lagrange, 3), "Lagrange 3 on mixed cells");
+  expect_derivatives(FunctionSpace(prism, Family::Lagrange, 3), "Lagrange 3 on a curved prism");
+  expect_derivatives(FunctionSpace(pyramid, Family::Lagrange, 3), "Lagrange 3 on a curved pyramid");
+}
+
 TYPED_TEST(SpaceValuesH1, Errors) {
   using T = TypeParam;
   static_assert(!std::is_constructible_v<CellValues<T, 2>, FunctionSpace<T, 2>&&>, "temporary space");
@@ -445,6 +597,7 @@ TYPED_TEST(SpaceValuesH1, Errors) {
   EXPECT_TRUE(contains(error_of([&] { values.laplacian_bf(); }), first));
   EXPECT_TRUE(contains(error_of([&] { values.div_bf(); }), first));
   EXPECT_TRUE(contains(error_of([&] { values.curl_bf(); }), first));
+  EXPECT_TRUE(contains(error_of([&] { values.curlS_bf(); }), first));
 
   // Cell 0 is a quadrangle, cell 4 a triangle.
   const QuadratureRule<T, 2>& quadrangle = quadrature<T, 2>(Shape::quadrangle, 2);
@@ -476,6 +629,36 @@ TYPED_TEST(SpaceValuesH1, Errors) {
   line.reinit(1, quadrature<T, 1>(Shape::line, 2));
   EXPECT_TRUE(contains(error_of([&] { line.hessian_bf(); }), "not for surfaces and wires"));
   EXPECT_EQ(error_of([&] { line.normals(); }), "");
+
+  // Surface curls: cells of dimension SpaceDim - 1, the scalar families without l2_piola, after a cell reinit.
+  const std::string cells = "CellValues::curlS_bf: the surface curl is for surfaces in space and lines in the plane";
+  EXPECT_TRUE(contains(error_of([&] { values.curlS_bf(); }), cells));
+  const Mesh<T, 3> cube = kuhn_cube<T>();
+  const FunctionSpace in_cube(cube, Family::Lagrange, 1);
+  CellValues volume(in_cube);
+  volume.reinit(0, quadrature<T, 3>(Shape::tetrahedron, 2));
+  EXPECT_TRUE(contains(error_of([&] { volume.curlS_bf(); }), cells));
+  const Mesh<T, 1, 3> helix = wire<T, 3>(4);
+  const FunctionSpace on_helix(helix, Family::Lagrange, 1);
+  CellValues wire_in_space(on_helix);
+  wire_in_space.reinit(0, quadrature<T, 1>(Shape::line, 2));
+  EXPECT_TRUE(contains(error_of([&] { wire_in_space.curlS_bf(); }), cells));
+  EXPECT_EQ(error_of([&] { surface.curlS_bf(); }), "");
+  EXPECT_EQ(error_of([&] { line.curlS_bf(); }), "");
+  surface.reinit(0, 1, quadrature<T, 1>(Shape::line, 2));
+  EXPECT_TRUE(contains(error_of([&] { surface.curlS_bf(); }), "CellValues::curlS_bf: after a cell reinit only"));
+  line.reinit(1, 0, quadrature<T, 0>(Shape::point, 1));
+  EXPECT_TRUE(contains(error_of([&] { line.curlS_bf(); }), "after a cell reinit only"));
+  const FunctionSpace rt(sphere, Family::RT, 1);
+  CellValues hdiv(rt);
+  hdiv.reinit(0, triangle);
+  EXPECT_TRUE(contains(error_of([&] { hdiv.curlS_bf(); }), "the space is RT, and the surface curl is for the scalar"));
+  SpaceOptions piola;
+  piola.l2_piola = true;
+  const FunctionSpace l2(sphere, Family::DG, 1, piola);
+  CellValues mapped(l2);
+  mapped.reinit(0, triangle);
+  EXPECT_TRUE(contains(error_of([&] { mapped.curlS_bf(); }), "CellValues::curlS_bf: no derivative with the l2_piola"));
 }
 
 }  // namespace

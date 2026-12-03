@@ -24,7 +24,7 @@ int permutation_rank(const int* p, int n) {
 }  // namespace
 
 int orientation(Shape entity, const Index* global_vertices) {
-  if (entity == Shape::tetrahedron || entity == Shape::hexahedron)
+  if (dimension(entity) == 3)
     detail::invalid_argument(std::string("orientation: the ") + detail::name(entity) +
                              " is not a shared sub-entity; only points, lines, triangles and quadrangles are oriented");
   const int n = num_vertices(entity);

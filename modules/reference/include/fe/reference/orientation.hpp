@@ -17,7 +17,7 @@
 namespace fe {
 
 /// Number of orientations of a shape, the order of its symmetry group: 1 (point), 2 (line), 6 (triangle),
-/// 8 (quadrangle), 24 (tetrahedron) or 48 (hexahedron).
+/// 8 (quadrangle), 24 (tetrahedron), 48 (hexahedron), 12 (prism) or 8 (pyramid).
 constexpr int num_orientations(Shape entity) noexcept {
   switch (entity) {
     case Shape::point:
@@ -27,7 +27,10 @@ constexpr int num_orientations(Shape entity) noexcept {
     case Shape::triangle:
       return 6;
     case Shape::quadrangle:
+    case Shape::pyramid:
       return 8;
+    case Shape::prism:
+      return 12;
     case Shape::tetrahedron:
       return 24;
     default:

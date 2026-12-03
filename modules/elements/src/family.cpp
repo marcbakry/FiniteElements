@@ -89,6 +89,8 @@ ElementKey normalize(const ElementKey& key) {
   const int dim = dimension(s);
   const std::string where = std::string(detail::name(f)) + " on the " + detail::name(s) + ": ";
 
+  if ((s == Shape::prism || s == Shape::pyramid) && !is_scalar(f))
+    detail::invalid_argument(where + "vector families are not available on prisms and pyramids");
   if (!is_scalar(f) && dim < 2) detail::invalid_argument(where + "vector families exist in 2D and 3D only");
   if (f == Family::Serendipity && s != Shape::quadrangle && s != Shape::hexahedron)
     detail::invalid_argument(where + "serendipity elements exist on the quadrangle and the hexahedron only (elsewhere "
@@ -108,11 +110,13 @@ ElementKey normalize(const ElementKey& key) {
   // Polynomial space
   PolynomialSpace space = key.options.space;
   if (f == Family::DG || f == Family::DG_points) {
-    if (!is_tensor(s)) space = PolynomialSpace::total_degree;
+    // Prism and pyramid: the tensor space (the space of Lagrange) or P_p.
+    if (!is_tensor(s) && s != Shape::prism && s != Shape::pyramid) space = PolynomialSpace::total_degree;
     if (s == Shape::line) space = PolynomialSpace::tensor;
   } else {
     // BDM, N2 and serendipity are not tensor-product spaces; their key keeps total_degree.
-    const bool tensor_space = is_tensor(s) && !second_family(f) && f != Family::Serendipity;
+    const bool tensor_space =
+        (is_tensor(s) || s == Shape::prism || s == Shape::pyramid) && !second_family(f) && f != Family::Serendipity;
     space = tensor_space ? PolynomialSpace::tensor : PolynomialSpace::total_degree;
   }
   if (anisotropic && !(is_tensor(s) && space == PolynomialSpace::tensor))

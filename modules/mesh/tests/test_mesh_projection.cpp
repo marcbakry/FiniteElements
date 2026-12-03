@@ -32,6 +32,8 @@ fe::PointMatrix<T, Dim> random_reference_points(Shape shape, int n, std::mt19937
   for (int j = 0; j < n; ++j) {
     for (int a = 0; a < Dim; ++a) xi(a, j) = T(uniform(generator));
     if (fe::is_simplex(shape)) xi.col(j) /= T(1.05) * std::max(T(1), xi.col(j).sum());
+    if (shape == Shape::prism) xi.col(j).template head<2>() /= T(1.05) * std::max(T(1), xi(0, j) + xi(1, j));
+    if (shape == Shape::pyramid) xi.col(j).template head<2>() *= T(0.95) * (T(1) - xi(2, j));
   }
   return xi;
 }
@@ -109,6 +111,43 @@ TYPED_TEST(MeshProjection, InverseMap) {
   check_inverse_map(triangles, generator);
   check_inverse_map(fe::test::kuhn_cube<T>(), generator);
   check_inverse_map(hexahedra, generator);
+}
+
+TYPED_TEST(MeshProjection, PrismsAndPyramids) {
+  using T = TypeParam;
+  const T tol = fe::test::tolerance<T>(1000);
+  std::mt19937 generator(11);
+  check_inverse_map(fe::test::mixed_3d<T>(), generator);
+  for (int p = 1; p <= 2; ++p) {
+    SCOPED_TRACE("order " + std::to_string(p));
+    check_inverse_map(fe::test::one_cell<T, 3>({Family::Lagrange, Shape::prism, p, {}}), generator);
+    check_inverse_map(fe::test::one_cell<T, 3>({Family::Lagrange, Shape::pyramid, p, {}}), generator);
+  }
+  // Points outside the reference prism and pyramid (the cells are their reference elements).
+  const auto identity = [](const Eigen::Matrix<T, 3, 1>& xi) { return xi; };
+  const auto prism = curved_cell<3, 3, T>(Shape::prism, 1, identity);
+  fe::PointMatrix<T, 3> x(3, 3);
+  x << 1, T(0.2), -1,
+       1, T(0.2), T(0.3),
+       T(0.5), 3, T(0.4);
+  auto [xi, projected] = project(prism, 0, x);
+  fe::Matrix<T> expected(3, 3);
+  expected << T(0.5), T(0.2), 0,
+              T(0.5), T(0.2), T(0.3),
+              T(0.5), 1, T(0.4);
+  EXPECT_LE((xi - expected).cwiseAbs().maxCoeff(), tol);
+  EXPECT_LE((projected - expected).cwiseAbs().maxCoeff(), tol);
+  // Above the apex, beyond the face x + z = 1, below the base.
+  const auto pyramid = curved_cell<3, 3, T>(Shape::pyramid, 1, identity);
+  x << 0, 1, T(0.3),
+       0, T(0.2), T(0.4),
+       2, 1, -1;
+  std::tie(xi, projected) = project(pyramid, 0, x);
+  expected << 0, T(0.5), T(0.3),
+              0, T(0.2), T(0.4),
+              1, T(0.5), 0;
+  EXPECT_LE((xi - expected).cwiseAbs().maxCoeff(), tol);
+  EXPECT_LE((projected - expected).cwiseAbs().maxCoeff(), tol);
 }
 
 TYPED_TEST(MeshProjection, ClosestPointsOfTheCell) {

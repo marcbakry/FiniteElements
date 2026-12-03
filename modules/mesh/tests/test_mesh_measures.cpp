@@ -163,6 +163,38 @@ TYPED_TEST(MeshMeasures, QualityOfIdealCells) {
   }
 }
 
+TYPED_TEST(MeshMeasures, PrismsAndPyramids) {
+  using T = TypeParam;
+  const T tol = fe::test::tolerance<T>(100);
+  const fe::Mesh<T, 3> mesh = fe::test::mixed_3d<T>();
+  for (Index c = 0; c < 6; ++c) EXPECT_TRUE(fe::test::near(mesh.measure(c), T(1) / T(6), tol)) << "pyramid " << c;
+  EXPECT_TRUE(fe::test::near(mesh.measure(6), T(1), tol));
+  EXPECT_TRUE(fe::test::near(mesh.measure(7), T(0.5), tol));
+  EXPECT_TRUE(fe::test::near(mesh.measure(8), T(1) / T(6), tol));
+  const fe::Vector<T> scaled = mesh.quality(Quality::scaled_jacobian);
+  for (Index c = 0; c < mesh.num_cells(); ++c) EXPECT_TRUE(fe::test::near(scaled(c), T(1), tol)) << "cell " << c;
+  // The pyramids have edges 1 and sqrt(3) / 2.
+  EXPECT_TRUE(fe::test::near(mesh.quality(Quality::edge_ratio)(0), std::sqrt(T(3)) / T(2), tol));
+  EXPECT_THROW(mesh.quality(Quality::mean_ratio), std::invalid_argument);
+  EXPECT_THROW(mesh.quality(Quality::radius_ratio), std::invalid_argument);
+  // The ideal prism: an equilateral triangle of side 2, height 2.
+  fe::PointMatrix<T, 3> vertices(3, 6);
+  vertices.topLeftCorner(2, 3) = equilateral<T>();
+  vertices.topRightCorner(2, 3) = equilateral<T>();
+  vertices.row(2) << 0, 0, 0, 2, 2, 2;
+  const auto prism = single_cell<T, 3, 3>(Shape::prism, vertices);
+  EXPECT_TRUE(fe::test::near(prism.measure(0), T(2) * std::sqrt(T(3)), tol));
+  for (Quality q : {Quality::scaled_jacobian, Quality::mean_ratio, Quality::edge_ratio})
+    EXPECT_TRUE(fe::test::near(prism.quality(q)(0), T(1), tol));
+  // Twice as high: each corner gives diag(2, 2, 4), whose mean ratio is 3 * 16^(2/3) / 24 = 2^(2/3) / 2.
+  vertices.row(2) << 0, 0, 0, 4, 4, 4;
+  const auto tall = single_cell<T, 3, 3>(Shape::prism, vertices);
+  EXPECT_TRUE(fe::test::near(tall.quality(Quality::mean_ratio)(0), std::cbrt(T(4)) / T(2), tol));
+  // A bent pyramid of order 2 keeps a positive measure.
+  const auto pyramid = fe::test::one_cell<T, 3>({Family::Lagrange, Shape::pyramid, 2, {}});
+  EXPECT_GT(pyramid.measure(0), T(0));
+}
+
 TYPED_TEST(MeshMeasures, QualityOfDistortedAndInvertedCells) {
   using T = TypeParam;
   const T tol = fe::test::tolerance<T>(1000);

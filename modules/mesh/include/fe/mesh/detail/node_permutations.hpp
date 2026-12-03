@@ -46,7 +46,7 @@ AffineMap<T, D, D> inverse(const AffineMap<T, D, D>& map) {
 }
 
 /// Nodes of an element reversed by a reflection of its reference element that keeps vertex 0 where it can: simplices
-/// swap vertices 1 and 2, lines, quadrangles and hexahedra map x to 1 - x. The permutation of
+/// swap vertices 1 and 2, lines, quadrangles and hexahedra map x to 1 - x, prisms and pyramids swap x and y. The permutation of
 /// Mesh::reverse_orientation. A point has no orientation (identity).
 template <class T, int D>
 std::vector<int> reflection_permutation(const ScalarElement<T, D>& element) {
@@ -66,6 +66,12 @@ std::vector<int> reflection_permutation(const ScalarElement<T, D>& element) {
         break;
       case Shape::tetrahedron:
         image = {0, 2, 1, 3};
+        break;
+      case Shape::prism:
+        image = {0, 2, 1, 3, 5, 4};
+        break;
+      case Shape::pyramid:
+        image = {0, 3, 2, 1, 4};
         break;
       default:
         image = {1, 0, 3, 2, 5, 4, 7, 6};

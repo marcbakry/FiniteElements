@@ -47,6 +47,12 @@ Lists sub_entities(Shape shape, int dim) {
       if (dim == 1)
         return {{0, 1}, {3, 2}, {4, 5}, {7, 6}, {0, 3}, {1, 2}, {4, 7}, {5, 6}, {0, 4}, {1, 5}, {3, 7}, {2, 6}};
       return {{0, 3, 7, 4}, {1, 2, 6, 5}, {0, 1, 5, 4}, {3, 2, 6, 7}, {0, 1, 2, 3}, {4, 5, 6, 7}};
+    case Shape::prism:
+      if (dim == 1) return {{1, 2}, {0, 2}, {0, 1}, {4, 5}, {3, 5}, {3, 4}, {0, 3}, {1, 4}, {2, 5}};
+      return {{0, 1, 2}, {3, 4, 5}, {1, 2, 5, 4}, {0, 2, 5, 3}, {0, 1, 4, 3}};
+    case Shape::pyramid:
+      if (dim == 1) return {{0, 1}, {3, 2}, {0, 3}, {1, 2}, {0, 4}, {1, 4}, {2, 4}, {3, 4}};
+      return {{0, 1, 2, 3}, {0, 1, 4}, {3, 2, 4}, {0, 3, 4}, {1, 2, 4}};
     default:
       return {};
   }
@@ -78,6 +84,10 @@ std::vector<int> coordinates(Shape shape) {
       return {0, 0, 1, 0, 1, 1, 0, 1};
     case Shape::tetrahedron:
       return {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1};
+    case Shape::prism:
+      return {0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 1};
+    case Shape::pyramid:
+      return {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1};
     default:
       return {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1};
   }
@@ -94,19 +104,45 @@ std::vector<int> axes(Shape shape) {
     case Shape::quadrangle:
       return {1, 3};
     case Shape::tetrahedron:
+    case Shape::prism:
       return {1, 2, 3};
-    default:
+    default:  // hexahedron, pyramid
       return {1, 3, 4};
   }
 }
 
+/// True if the vertex permutation p maps every edge of the shape onto an edge. For a polyhedron, these are the
+/// combinatorial symmetries, and on the prism and the pyramid they are all affine.
+bool preserves_edges(const ShapeData& data, const std::vector<int>& p) {
+  const EntityTable& edges = data.tables[1];
+  for (int e = 0; e < edges.count; ++e) {
+    const int a = p[edges.vertices[2 * e]];
+    const int b = p[edges.vertices[2 * e + 1]];
+    bool found = false;
+    for (int f = 0; f < edges.count && !found; ++f) {
+      const int c = edges.vertices[2 * f];
+      const int d = edges.vertices[2 * f + 1];
+      found = (a == c && b == d) || (a == d && b == c);
+    }
+    if (!found) return false;
+  }
+  return true;
+}
+
 /// Symmetry group as vertex permutations. Simplices: every permutation, in lexicographic order. Quadrangle and
 /// hexahedron: the maps y_i = x_sigma(i) (or 1 - x_sigma(i) for flipped axes), ordered by the axis permutation
-/// sigma (lexicographic) and then by the flip mask.
+/// sigma (lexicographic) and then by the flip mask. Prism and pyramid: the permutations that map edges onto edges,
+/// in lexicographic order (12 on the prism, 8 on the pyramid, which keep the apex).
 void build_symmetries(Shape shape, ShapeData& data) {
   const int nv = num_vertices(shape);
   const int dim = dimension(shape);
-  if (is_simplex(shape)) {
+  if (shape == Shape::prism || shape == Shape::pyramid) {
+    std::vector<int> p(nv);
+    std::iota(p.begin(), p.end(), 0);
+    do {
+      if (preserves_edges(data, p)) data.symmetries.insert(data.symmetries.end(), p.begin(), p.end());
+    } while (std::next_permutation(p.begin(), p.end()));
+  } else if (is_simplex(shape)) {
     std::vector<int> p(nv);
     std::iota(p.begin(), p.end(), 0);
     do {
@@ -185,6 +221,10 @@ long double measure(Shape shape) noexcept {
       return 0.5L;
     case Shape::tetrahedron:
       return 1.0L / 6.0L;
+    case Shape::prism:
+      return 0.5L;
+    case Shape::pyramid:
+      return 1.0L / 3.0L;
     default:
       return 1.0L;
   }

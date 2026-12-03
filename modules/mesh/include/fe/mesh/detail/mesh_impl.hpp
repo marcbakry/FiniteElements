@@ -165,6 +165,101 @@ Span<CellEntity> Mesh<T, Dim, SpaceDim>::neighbours(Index cell, int facet) const
   }
 }
 
+namespace detail {
+
+/// Affine map of the reference element of a shape of dimension EDim (vertices (0), (1); (0, 0), (1, 0), (0, 1);
+/// (0, 0), (1, 0), (1, 1), (0, 1)) that takes its vertex k to images[k].
+template <class T, int Dim, int EDim>
+AffineMap<T, Dim, EDim> map_through_vertices(const std::array<Eigen::Matrix<T, Dim, 1>, 4>& images, Shape shape) {
+  AffineMap<T, Dim, EDim> map;
+  map.origin = images[0];
+  if constexpr (EDim >= 1) map.jacobian.col(0) = images[1] - images[0];
+  if constexpr (EDim == 2) map.jacobian.col(1) = images[shape == Shape::triangle ? 2 : 3] - images[0];
+  (void)shape;
+  return map;
+}
+
+}  // namespace detail
+
+template <class T, int Dim, int SpaceDim>
+AffineMap<T, Dim, (Dim >= 1 ? Dim - 1 : 0)> Mesh<T, Dim, SpaceDim>::hanging_map(Index cell, int facet) const {
+  constexpr int F = Dim >= 1 ? Dim - 1 : 0;
+  const Span<CellEntity> across = neighbours(cell, facet);  // checks the cell and the facet
+  const auto not_hanging = [&]() {
+    detail::invalid_argument("Mesh::hanging_map: facet " + std::to_string(facet) + " of cell " + std::to_string(cell) +
+                             " is not the fine side of a hanging facet");
+  };
+  if constexpr (Dim < 2) {
+    (void)across;
+    not_hanging();
+    return AffineMap<T, Dim, F>{};
+  } else {
+    const detail::Topology& t = connectivity_.topology();
+    const auto d = static_cast<std::size_t>(F);
+    const Index own = t.cell_entities[d][static_cast<std::size_t>(t.cell_offsets[d][static_cast<std::size_t>(cell)] + facet)];
+    if (t.hanging_records.empty() || t.hanging_records[static_cast<std::size_t>(own)] < 0) not_hanging();
+    const detail::HangingFacet& record =
+        connectivity_.hanging()[static_cast<std::size_t>(t.hanging_records[static_cast<std::size_t>(own)])];
+    // The coarse cell: the first cell across whose facet is another entity than this one
+    Index coarse = -1;
+    for (const CellEntity& other : across) {
+      const Index entity = t.cell_entities[d][static_cast<std::size_t>(t.cell_offsets[d][static_cast<std::size_t>(other.cell)] + other.entity)];
+      if (entity != own) {
+        coarse = other.cell;
+        break;
+      }
+    }
+    if (coarse < 0) not_hanging();
+
+    using CellPoint = Eigen::Matrix<T, Dim, 1>;
+    using FacetPoint = Eigen::Matrix<T, F, 1>;
+    const auto count = [](const std::array<Index, 4>& list) {
+      return static_cast<int>(std::find(list.begin(), list.end(), Index(-1)) - list.begin());
+    };
+    const auto shape_of = [](int n) { return n == 2 ? Shape::line : n == 3 ? Shape::triangle : Shape::quadrangle; };
+
+    // Fine facet: module 0's parametrization -> its listed order
+    const ScalarElement<T, Dim>& element = cell_element(cell);
+    const ReferenceElement<T, Dim>& reference = reference_element<T, Dim>(element.shape());
+    const Shape facet_shape = reference.entity_shape(F, facet);
+    const PointMatrix<T, F>& corners = reference_element<T, F>(facet_shape).vertices();
+    const Span<Index> nodes = cell_nodes(cell);
+    const auto vertices = reference.entity_vertices(F, facet);
+    std::array<FacetPoint, 4> listed{};
+    for (int k = 0; k < vertices.size(); ++k) {
+      const Index node = nodes[element.entity_dofs(0, vertices[k])[0]];
+      const auto j = std::find(record.fine.begin(), record.fine.end(), node) - record.fine.begin();
+      listed[static_cast<std::size_t>(k)] = corners.col(j);
+    }
+    const AffineMap<T, F, F> in_fine = detail::map_through_vertices<T, F, F>(listed, facet_shape);
+
+    // The recorded map: fine facet in its listed order -> coarse facet in its listed order
+    FacetPoint origin;
+    Eigen::Matrix<T, F, F> jacobian;
+    for (int a = 0; a < F; ++a) {
+      origin(a) = static_cast<T>(record.origin[static_cast<std::size_t>(a)]);
+      for (int b = 0; b < F; ++b) jacobian(a, b) = static_cast<T>(record.jacobian[static_cast<std::size_t>(a + F * b)]);
+    }
+
+    // Coarse facet in its listed order -> reference coordinates of the coarse cell
+    const ScalarElement<T, Dim>& coarse_element = cell_element(coarse);
+    const Span<Index> coarse_nodes = cell_nodes(coarse);
+    const int n = count(record.coarse);
+    std::array<CellPoint, 4> images{};
+    for (int j = 0; j < n; ++j) {
+      Index local = 0;
+      while (local < coarse_nodes.size() && coarse_nodes[local] != record.coarse[static_cast<std::size_t>(j)]) ++local;
+      images[static_cast<std::size_t>(j)] = coarse_element.dof_points().col(local);
+    }
+    const AffineMap<T, Dim, F> in_cell = detail::map_through_vertices<T, Dim, F>(images, shape_of(n));
+
+    AffineMap<T, Dim, F> map;
+    map.jacobian = in_cell.jacobian * jacobian * in_fine.jacobian;
+    map.origin = in_cell.origin + in_cell.jacobian * (origin + jacobian * in_fine.origin);
+    return map;
+  }
+}
+
 // --- geometry ---
 
 template <class T, int Dim, int SpaceDim>
@@ -355,7 +450,8 @@ Orders Mesh<T, Dim, SpaceDim>::measure_orders(const ElementKey& key) {
     if (Dim < SpaceDim) return 2 * p + 2;
     return simplex ? std::max(Dim * (p - 1), 1) : std::max(Dim * p - 1, 1);
   };
-  if (simplex) return Orders(order(0));
+  // Prisms and pyramids take a single order (exact for the Jacobian of affine pyramids, whose map is rational).
+  if (simplex || !fe::detail::is_tensor(key.shape)) return Orders(order(0));
   if constexpr (Dim <= 1)
     return Orders(order(0));
   else if constexpr (Dim == 2)
@@ -458,6 +554,28 @@ T Mesh<T, Dim, SpaceDim>::mean_ratio(Index cell) const {
       }
       return detail::mean_ratio_of<T, SpaceDim, Dim>(M * W.inverse());
     }
+    if (shape == Shape::pyramid)
+      detail::invalid_argument("Mesh::quality: the mean ratio is not defined for pyramids (cell " + std::to_string(cell) + ")");
+    if (shape == Shape::prism) {
+      // Mean over the corners of the two edges of the triangle and the edge from the bottom to the top, against the
+      // right prism on the equilateral triangle of edge 1 with height 1.
+      T sum = T(0);
+      if constexpr (Dim == 3) {
+        Eigen::Matrix<T, 3, 3> W;
+        W << T(1), T(0.5), T(0), T(0), std::sqrt(T(3)) / T(2), T(0), T(0), T(0), T(1);
+        const Eigen::Matrix<T, 3, 3> inverse = W.inverse();
+        for (int v = 0; v < 6; ++v) {
+          const int base = v < 3 ? 0 : 3, i = v - base;
+          const int next = base + (i + 1) % 3, previous = base + (i + 2) % 3;
+          CellJacobian M;
+          M.col(0) = vertex(cell, next) - vertex(cell, v);
+          M.col(1) = vertex(cell, previous) - vertex(cell, v);
+          M.col(2) = v < 3 ? Point(vertex(cell, v + 3) - vertex(cell, v)) : Point(vertex(cell, v) - vertex(cell, v - 3));
+          sum += detail::mean_ratio_of<T, SpaceDim, Dim>(M * inverse);
+        }
+      }
+      return sum / T(6);
+    }
     // Quadrangle, hexahedron: mean over the corners of the edge vectors along the positive reference axes.
     const int nv = fe::num_vertices(shape);
     const int* coordinates = fe::detail::vertex_coordinates(shape);
@@ -546,6 +664,11 @@ void Mesh<T, Dim, SpaceDim>::quality(Quality indicator, Eigen::Ref<Vector<T>> ou
       if (!fe::is_simplex(cell_shape(c)))
         detail::invalid_argument("Mesh::quality: the radius ratio needs simplices, and cell " + std::to_string(c) +
                                  " is a " + detail::name(cell_shape(c)));
+  if (indicator == Quality::mean_ratio)
+    for (Index c = 0; c < num_cells(); ++c)
+      if (cell_shape(c) == Shape::pyramid)
+        detail::invalid_argument("Mesh::quality: the mean ratio is not defined for pyramids, and cell " +
+                                 std::to_string(c) + " is a pyramid");
   for (Index c = 0; c < num_cells(); ++c) out(c) = cell_quality(c, indicator);
 }
 
@@ -741,8 +864,8 @@ Index Mesh<T, Dim, SpaceDim>::orient_manifold() {
 
 namespace detail {
 
-/// Constraints normals[i] . xi <= bounds[i] that define a reference element: xi >= 0, and sum xi <= 1 (simplices) or
-/// xi <= 1 (quadrangle, hexahedron).
+/// Constraints normals[i] . xi <= bounds[i] that define a reference element: xi >= 0, and sum xi <= 1 (simplices),
+/// xi <= 1 (quadrangle, hexahedron), x + y <= 1 and z <= 1 (prism) or x + z <= 1 and y + z <= 1 (pyramid).
 template <class T, int Dim>
 void reference_constraints(Shape shape, std::vector<Eigen::Matrix<T, Dim, 1>>& normals, std::vector<T>& bounds) {
   normals.clear();
@@ -750,6 +873,16 @@ void reference_constraints(Shape shape, std::vector<Eigen::Matrix<T, Dim, 1>>& n
   for (int a = 0; a < Dim; ++a) {
     normals.push_back(-Eigen::Matrix<T, Dim, 1>::Unit(a));
     bounds.push_back(T(0));
+  }
+  if constexpr (Dim == 3) {
+    if (shape == Shape::prism || shape == Shape::pyramid) {
+      const bool prism = shape == Shape::prism;
+      normals.push_back(prism ? Eigen::Matrix<T, 3, 1>(1, 1, 0) : Eigen::Matrix<T, 3, 1>(1, 0, 1));
+      normals.push_back(prism ? Eigen::Matrix<T, 3, 1>(0, 0, 1) : Eigen::Matrix<T, 3, 1>(0, 1, 1));
+      bounds.push_back(T(1));
+      bounds.push_back(T(1));
+      return;
+    }
   }
   if (fe::is_simplex(shape)) {
     normals.push_back(Eigen::Matrix<T, Dim, 1>::Ones());
@@ -762,9 +895,20 @@ void reference_constraints(Shape shape, std::vector<Eigen::Matrix<T, Dim, 1>>& n
   }
 }
 
-/// Closest point of the reference element.
+/// Closest point of the reference element; on the pyramid, a point of the reference element that is not always the
+/// closest (z, then x and y, clamped), which keeps the search inside.
 template <class T, int Dim>
 Eigen::Matrix<T, Dim, 1> project_onto_reference(Shape shape, const Eigen::Matrix<T, Dim, 1>& xi) {
+  if constexpr (Dim == 3) {
+    if (shape == Shape::prism) {
+      const Eigen::Matrix<T, 2, 1> base = project_onto_reference<T, 2>(Shape::triangle, Eigen::Matrix<T, 2, 1>(xi(0), xi(1)));
+      return Eigen::Matrix<T, 3, 1>(base(0), base(1), std::min(std::max(xi(2), T(0)), T(1)));
+    }
+    if (shape == Shape::pyramid) {
+      const T z = std::min(std::max(xi(2), T(0)), T(1));
+      return Eigen::Matrix<T, 3, 1>(std::min(std::max(xi(0), T(0)), T(1) - z), std::min(std::max(xi(1), T(0)), T(1) - z), z);
+    }
+  }
   if (!fe::is_simplex(shape) || Dim <= 1) return xi.cwiseMax(T(0)).cwiseMin(T(1));
   const Eigen::Matrix<T, Dim, 1> positive = xi.cwiseMax(T(0));
   if (positive.sum() <= T(1)) return positive;
@@ -800,7 +944,11 @@ void Mesh<T, Dim, SpaceDim>::local_map(const ScalarElement<T, Dim>& element,
     }
     if (derivatives >= 2) {
       Eigen::Map<Matrix<T>> hessians(detail::GeometryScratch<T>::take(scratch.hessians, m * Dim * Dim), m, Dim * Dim);
-      element.hessian_bf(xi, hessians);
+      // At the apex of a pyramid, the second derivatives do not exist: zero (a Gauss-Newton step there).
+      if (element.shape() == Shape::pyramid && xi(Dim - 1) >= T(1))
+        hessians.setZero();
+      else
+        element.hessian_bf(xi, hessians);
       const Eigen::Matrix<T, SpaceDim, Dim * Dim> second = X * hessians;
       for (int k = 0; k < SpaceDim; ++k)
         for (int a = 0; a < Dim; ++a)

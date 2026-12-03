@@ -49,7 +49,7 @@ Mesh<T, Dim, SpaceDim> shuffled(const Mesh<T, Dim, SpaceDim>& mesh, unsigned see
 
 /// The same mesh of order-1 cells, the local frame of each cell turned by a random symmetry of its reference element:
 /// any permutation of the vertices of a simplex, any signed permutation of the axes of a quadrangle or a hexahedron
-/// (reflections included). The two cells of a shared face then see it in different orientations, which shuffled
+/// (reflections included), any symmetry of the reference prism or pyramid. The two cells of a shared face then see it in different orientations, which shuffled
 /// never gives on a grid.
 template <class T, int Dim, int SpaceDim>
 Mesh<T, Dim, SpaceDim> rotated(const Mesh<T, Dim, SpaceDim>& mesh, unsigned seed = 1) {
@@ -68,6 +68,12 @@ Mesh<T, Dim, SpaceDim> rotated(const Mesh<T, Dim, SpaceDim>& mesh, unsigned seed
       std::iota(p.begin(), p.end(), 0);
       do symmetries.push_back(p);
       while (std::next_permutation(p.begin(), p.end()));
+    } else if (shape == Shape::prism || shape == Shape::pyramid) {
+      const ReferenceElement<T, Dim>& reference = reference_element<T, Dim>(shape);
+      for (int s = 0; s < reference.num_symmetries(); ++s) {
+        const Indices image = reference.symmetry(s);
+        symmetries.emplace_back(image.begin(), image.end());
+      }
     } else {
       std::vector<int> axes(Dim);
       std::iota(axes.begin(), axes.end(), 0);

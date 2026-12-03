@@ -6,6 +6,8 @@
 ///   direction; tabulated up to 21 (Gauss-Legendre) or 22 (Gauss-Lobatto) points, computed above.
 /// - Triangle, tetrahedron: fully symmetric rules with positive weights and interior points (Worku, Hicken and Zingg)
 ///   up to order 40; above, collapsed Gauss-Jacobi rules, which are not symmetric.
+/// - Prism: product of the triangle rule and a Gauss-Legendre rule in z.
+/// - Pyramid: collapsed rule, Gauss-Legendre in the base directions and Gauss-Jacobi in z; it is not symmetric.
 ///
 /// The order of a rule is its degree of exactness. Rules are built once, owned by a cache and returned by reference.
 
@@ -20,7 +22,7 @@ namespace fe {
 /// Families of quadrature rules.
 enum class QuadratureFamily : std::uint8_t {
   gauss_legendre,  ///< every shape (symmetric rules on simplices)
-  gauss_lobatto    ///< point, line, quadrangle, hexahedron only
+  gauss_lobatto    ///< point, line, quadrangle, hexahedron only (not on simplices, prisms and pyramids)
 };
 
 namespace detail {
@@ -41,7 +43,8 @@ class QuadratureRule {
   /// Degree of exactness, per direction: at least the requested order.
   const Orders& orders() const noexcept { return orders_; }
   /// True if the rule is invariant under the symmetries of its shape; false for the collapsed simplex rules (above
-  /// order 40) and for tensor rules with different orders per direction.
+  /// order 40), for prism rules above order 40, for pyramid rules and for tensor rules with different orders per
+  /// direction.
   bool symmetric() const noexcept { return symmetric_; }
   /// Number of points, = weights().size().
   int size() const noexcept { return static_cast<int>(weights_.size()); }
@@ -67,7 +70,8 @@ class QuadratureRule {
 
 /// Rule on a reference element, exact up to `orders` (one per direction on the line, the quadrangle and the
 /// hexahedron). Throws std::invalid_argument if dimension(shape) != Dim, for a negative order, for different orders
-/// per direction on a simplex, or for Gauss-Lobatto on a simplex.
+/// per direction on a shape other than the line, the quadrangle and the hexahedron, or for Gauss-Lobatto on a
+/// simplex, a prism or a pyramid.
 template <class T, int Dim>
 const QuadratureRule<T, Dim>& quadrature(Shape shape, Orders orders,
                                          QuadratureFamily family = QuadratureFamily::gauss_legendre);

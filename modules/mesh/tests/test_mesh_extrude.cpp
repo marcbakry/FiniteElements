@@ -95,6 +95,41 @@ TYPED_TEST(MeshExtrude, QuadranglesIntoHexahedra) {
     }
 }
 
+TYPED_TEST(MeshExtrude, TrianglesIntoPrisms) {
+  using T = TypeParam;
+  const T tol = fe::test::tolerance<T>(1000);
+  for (int p = 1; p <= 3; ++p) {
+    SCOPED_TRACE("order " + std::to_string(p));
+    auto plate = fe::test::triangle_grid<T>(2, 1, p);
+    fe::test::bend(plate);
+    const fe::Mesh<T, 3> slab = fe::extrude<3>(plate, Eigen::Matrix<T, 3, 1>(0, 0, 2), 2, p);
+    ASSERT_EQ(slab.num_cells(), 8);
+    EXPECT_EQ(slab.num_nodes(), plate.num_nodes() * (2 * p + 1));
+    EXPECT_TRUE(slab.cell_key(0) == fe::normalize(fe::test::lagrange(Shape::prism, p)));
+    T volume = T(0), area = T(0);
+    for (Index c = 0; c < slab.num_cells(); ++c) {
+      EXPECT_GT(centroid_determinant(slab, c), T(0));
+      volume += slab.measure(c);
+    }
+    for (Index c = 0; c < plate.num_cells(); ++c) area += plate.measure(c);
+    EXPECT_TRUE(fe::test::near(volume, T(2) * area, tol));
+    // Cell layer * 4 + c is cell c of the plate between z = layer and z = layer + 1.
+    fe::Matrix<T> xi(3, 2);
+    xi << T(0.2), T(0.5), T(0.6), T(0.1), T(0.3), T(0.9);
+    for (Index c = 0; c < slab.num_cells(); ++c) {
+      const fe::Matrix<T> x = slab.map(c, xi);
+      const fe::Matrix<T> y = plate.map(c % 4, xi.topRows(2));
+      for (int j = 0; j < 2; ++j) {
+        EXPECT_TRUE(fe::test::near(x(0, j), y(0, j), tol));
+        EXPECT_TRUE(fe::test::near(x(1, j), y(1, j), tol));
+        EXPECT_TRUE(fe::test::near(x(2, j), T(c / 4) + xi(2, j), tol));
+      }
+    }
+    // Conforming: no face is shared by more than two prisms.
+    for (Index f = 0; f < slab.num_entities(2); ++f) EXPECT_LE(slab.entity_cells(2, f).size(), 2);
+  }
+}
+
 TYPED_TEST(MeshExtrude, PointsIntoLines) {
   using T = TypeParam;
   fe::PointMatrix<T, 1> nodes(1, 2);
@@ -174,7 +209,7 @@ TYPED_TEST(MeshExtrude, Errors) {
   const auto expect = [](const std::string& message, const std::string& expected) {
     EXPECT_NE(message.find(expected), std::string::npos) << message;
   };
-  expect(error_of([&] { fe::extrude<3>(fe::test::triangle_grid<T>(1, 1), up, 1); }), "triangles would give prisms");
+  expect(error_of([&] { fe::extrude<3>(fe::test::triangle_grid<T>(1, 1), up, 1, 2); }), "a prism has a single order");
   fe::Mesh<T, 2> serendipity(fe::test::quad_grid<T>(1, 1, 2).nodes());
   fe::IndexMatrix cell(8, 1);
   cell << 0, 2, 8, 6, 1, 5, 7, 3;

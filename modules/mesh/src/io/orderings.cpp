@@ -4,7 +4,11 @@
 // of every complete Lagrange element up to order 10, 9 for hexahedra), the VTK rules against VTK 9.3 (parametric
 // coordinates of the linear, quadratic and Lagrange cells, curves and triangles up to order 7, tetrahedra up to 6,
 // hexahedra with different orders per direction), the Medit rules against ViZiR 4 (the orderings of its user guide
-// and of its sample files, up to order 4) and gmsh 4.12 (its Medit files of order 2).
+// and of its sample files, up to order 4) and gmsh 4.12 (its Medit files of order 2). Prisms and pyramids: the Gmsh
+// rules against gmsh 4.12 up to order 9 (the nodes of meshes of one reference prism, which getElementProperties does
+// not describe beyond order 2, and the local node coordinates of the pyramids), the VTK rules against VTK 9.3 (the
+// wedges of orders 1 to 7; VTK 9.3 has no Lagrange pyramid), the Medit rules against ViZiR 4 (its guide up to order 2,
+// its sample files up to order 4).
 
 #include <algorithm>
 #include <array>
@@ -146,6 +150,77 @@ void recursive_hexahedron(int n, const Hexa& v, const HexaEdges& edges, const He
   }
 }
 
+using Edges = std::vector<std::array<int, 2>>;
+using Faces = std::vector<std::vector<int>>;
+
+/// Interiors of the faces of an element of order n: triangles and quadrangles numbered recursively from their first
+/// vertex, as in Gmsh.
+void append_faces(const P* v, int n, const Faces& faces, std::vector<P>& out) {
+  for (const std::vector<int>& f : faces) {
+    std::vector<P> face;
+    const auto at = [&](std::size_t k) { return v[static_cast<std::size_t>(f[k])]; };
+    if (f.size() == 3)
+      recursive_triangle(n, at(0), at(1), at(2), face);
+    else
+      gmsh_quadrangle(n, at(0), at(1), at(2), at(3), face);
+    append_face_interior(face, static_cast<int>(f.size()), n, out);
+  }
+}
+
+/// Prism of order n: vertices, edges, faces, then the interior: the inner triangle of order n - 3 (numbered recursively
+/// from its corner at vertex 0, along the axes) times the levels 1, n - 1, 2, ..., n - 2 (the interior of a Gmsh line),
+/// the levels inside (Gmsh) or outside (Medit).
+void prism_points(int n, const std::array<P, 6>& v, const Edges& edges, const Faces& faces, bool levels_outside,
+                  std::vector<P>& out) {
+  if (n == 0) {
+    out.push_back(v[0]);
+    return;
+  }
+  out.insert(out.end(), v.begin(), v.end());
+  for (const auto& e : edges) append_edge(v[static_cast<std::size_t>(e[0])], v[static_cast<std::size_t>(e[1])], n, out);
+  append_faces(v.data(), n, faces, out);
+  if (n < 3) return;
+  const P u = divide(v[1] - v[0], n), w = divide(v[2] - v[0], n), up = divide(v[3] - v[0], n);
+  std::vector<P> triangle;
+  recursive_triangle(n - 3, v[0] + u + w, v[0] + (n - 2) * u + w, v[0] + u + (n - 2) * w, triangle);
+  std::vector<int> levels{1, n - 1};
+  for (int k = 2; k <= n - 2; ++k) levels.push_back(k);
+  if (levels_outside) {
+    for (int k : levels)
+      for (const P& t : triangle) out.push_back(t + k * up);
+  } else {
+    for (const P& t : triangle)
+      for (int k : levels) out.push_back(t + k * up);
+  }
+}
+
+/// Pyramid of order n (base v0 v1 v2 v3, apex v4 above v0): vertices, edges, faces, then the interior: the pyramid of
+/// order n - 3 one step inside each face, numbered recursively.
+void recursive_pyramid(int n, const std::array<P, 5>& v, const Edges& edges, const Faces& faces, std::vector<P>& out) {
+  if (n == 0) {
+    out.push_back(v[0]);
+    return;
+  }
+  out.insert(out.end(), v.begin(), v.end());
+  for (const auto& e : edges) append_edge(v[static_cast<std::size_t>(e[0])], v[static_cast<std::size_t>(e[1])], n, out);
+  append_faces(v.data(), n, faces, out);
+  if (n < 3) return;
+  const P ex = divide(v[1] - v[0], n), ey = divide(v[3] - v[0], n), ez = divide(v[4] - v[0], n);
+  const P o = v[0] + ex + ey + ez;
+  const int m = n - 3;
+  recursive_pyramid(m, {o, o + m * ex, o + m * ex + m * ey, o + m * ey, o + m * ez}, edges, faces, out);
+}
+
+// Prisms and pyramids of Gmsh and Medit (the VTK wedge has the edges of the Medit prism).
+const Edges gmsh_prism_edges{{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 4}, {2, 5}, {3, 4}, {3, 5}, {4, 5}};
+const Faces gmsh_prism_faces{{0, 2, 1}, {3, 4, 5}, {0, 1, 4, 3}, {0, 3, 5, 2}, {1, 2, 5, 4}};
+const Edges medit_prism_edges{{0, 1}, {1, 2}, {2, 0}, {3, 4}, {4, 5}, {5, 3}, {0, 3}, {1, 4}, {2, 5}};
+const Faces medit_prism_faces{{0, 1, 2}, {3, 4, 5}, {0, 1, 4, 3}, {1, 2, 5, 4}, {2, 0, 3, 5}};
+const Edges gmsh_pyramid_edges{{0, 1}, {0, 3}, {0, 4}, {1, 2}, {1, 4}, {2, 3}, {2, 4}, {3, 4}};
+const Faces gmsh_pyramid_faces{{0, 1, 4}, {3, 0, 4}, {1, 2, 4}, {2, 3, 4}, {0, 3, 2, 1}};
+const Edges medit_pyramid_edges{{0, 1}, {1, 2}, {2, 3}, {3, 0}, {0, 4}, {1, 4}, {2, 4}, {3, 4}};
+const Faces medit_pyramid_faces{{0, 1, 2, 3}, {0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}};
+
 constexpr TetraEdges gmsh_tetrahedron_edges{{{0, 1}, {1, 2}, {2, 0}, {3, 0}, {3, 2}, {3, 1}}};
 constexpr TetraFaces gmsh_tetrahedron_faces{{{0, 2, 1}, {0, 1, 3}, {0, 3, 2}, {3, 1, 2}}};
 constexpr TetraEdges vtk_tetrahedron_edges{{{0, 1}, {1, 2}, {2, 0}, {0, 3}, {1, 3}, {2, 3}}};
@@ -175,6 +250,10 @@ std::vector<P> scaled_vertices(Shape shape, const std::array<int, 3>& n) {
       return {{0, 0, 0}, {n[0], 0, 0}, {n[0], n[1], 0}, {0, n[1], 0}};
     case Shape::tetrahedron:
       return {{0, 0, 0}, {n[0], 0, 0}, {0, n[0], 0}, {0, 0, n[0]}};
+    case Shape::prism:
+      return {{0, 0, 0}, {n[0], 0, 0}, {0, n[0], 0}, {0, 0, n[0]}, {n[0], 0, n[0]}, {0, n[0], n[0]}};
+    case Shape::pyramid:
+      return {{0, 0, 0}, {n[0], 0, 0}, {n[0], n[0], 0}, {0, n[0], 0}, {0, 0, n[0]}};
     default:
       return {{0, 0, 0},       {n[0], 0, 0},    {n[0], n[1], 0},    {0, n[1], 0},
               {0, 0, n[2]},    {n[0], 0, n[2]}, {n[0], n[1], n[2]}, {0, n[1], n[2]}};
@@ -201,6 +280,12 @@ std::vector<P> gmsh_points(Shape shape, int p) {
       break;
     case Shape::tetrahedron:
       recursive_tetrahedron(p, {v[0], v[1], v[2], v[3]}, gmsh_tetrahedron_edges, gmsh_tetrahedron_faces, out);
+      break;
+    case Shape::prism:
+      prism_points(p, {v[0], v[1], v[2], v[3], v[4], v[5]}, gmsh_prism_edges, gmsh_prism_faces, false, out);
+      break;
+    case Shape::pyramid:
+      recursive_pyramid(p, {v[0], v[1], v[2], v[3], v[4]}, gmsh_pyramid_edges, gmsh_pyramid_faces, out);
       break;
     default:
       recursive_hexahedron(p, {v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]}, gmsh_hexahedron_edges,
@@ -238,6 +323,32 @@ std::vector<P> vtk_points(Shape shape, const std::array<int, 3>& o) {
       for (int j = 1; j < o[1]; ++j)
         for (int i = 1; i < o[0]; ++i) out.push_back({i, j, 0});
       break;
+    case Shape::pyramid:  // order 1 only
+      out = v;
+      break;
+    case Shape::prism: {
+      // Vertices; the edges of the Medit prism; the interiors of the bottom and top triangles, x fastest; the
+      // quadrangles (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5), along their first edge fastest, level after level; the
+      // interior, x fastest, then y, then z.
+      const int n = o[0];
+      out = v;
+      for (const auto& e : medit_prism_edges)
+        append_edge(v[static_cast<std::size_t>(e[0])], v[static_cast<std::size_t>(e[1])], n, out);
+      std::vector<P> inner;
+      for (int j = 1; j < n; ++j)
+        for (int i = 1; i + j < n; ++i) inner.push_back({i, j, 0});
+      out.insert(out.end(), inner.begin(), inner.end());
+      for (const P& t : inner) out.push_back({t[0], t[1], n});
+      for (int k = 1; k < n; ++k)
+        for (int i = 1; i < n; ++i) out.push_back({i, 0, k});
+      for (int k = 1; k < n; ++k)
+        for (int i = 1; i < n; ++i) out.push_back({n - i, i, k});
+      for (int k = 1; k < n; ++k)
+        for (int i = 1; i < n; ++i) out.push_back({0, n - i, k});
+      for (int k = 1; k < n; ++k)
+        for (const P& t : inner) out.push_back({t[0], t[1], k});
+      break;
+    }
     default: {
       // Vertices; edges (0,1), (1,2), (3,2), (0,3), (4,5), (5,6), (7,6), (4,7), (0,4), (1,5), (2,6), (3,7) along
       // increasing coordinates; faces x = 0, x = 1, y = 0, y = 1, z = 0, z = 1, first remaining axis fastest; interior.
@@ -303,11 +414,18 @@ constexpr GmshCode gmsh_codes[] = {
     {Shape::tetrahedron, 10, false, 75}, {Shape::hexahedron, 1, false, 5},   {Shape::hexahedron, 2, false, 12},
     {Shape::hexahedron, 3, false, 92},  {Shape::hexahedron, 4, false, 93},   {Shape::hexahedron, 5, false, 94},
     {Shape::hexahedron, 6, false, 95},  {Shape::hexahedron, 7, false, 96},   {Shape::hexahedron, 8, false, 97},
-    {Shape::hexahedron, 9, false, 98},  {Shape::quadrangle, 2, true, 16},    {Shape::quadrangle, 3, true, 39},
+    {Shape::hexahedron, 9, false, 98},  {Shape::prism, 1, false, 6},         {Shape::prism, 2, false, 13},
+    {Shape::prism, 3, false, 90},       {Shape::prism, 4, false, 91},        {Shape::prism, 5, false, 106},
+    {Shape::prism, 6, false, 107},      {Shape::prism, 7, false, 108},       {Shape::prism, 8, false, 109},
+    {Shape::prism, 9, false, 110},      {Shape::pyramid, 1, false, 7},       {Shape::pyramid, 2, false, 14},
+    {Shape::pyramid, 3, false, 118},    {Shape::pyramid, 4, false, 119},     {Shape::pyramid, 5, false, 120},
+    {Shape::pyramid, 6, false, 121},    {Shape::pyramid, 7, false, 122},     {Shape::pyramid, 8, false, 123},
+    {Shape::pyramid, 9, false, 124},    {Shape::quadrangle, 2, true, 16},    {Shape::quadrangle, 3, true, 39},
     {Shape::hexahedron, 2, true, 17},   {Shape::quadrangle, 1, true, 3},     {Shape::hexahedron, 1, true, 5},
 };
 
-// Every element type of gmsh 4.12 (generated with gmsh.model.mesh.getElementProperties): type, dimension, nodes.
+// Every element type of gmsh 4.12 (generated with gmsh.model.mesh.getElementProperties), and the complete prisms of
+// orders 3 to 9, which gmsh writes but getElementProperties does not describe: type, dimension, nodes.
 struct GmshTypeInfo {
   int type, dim, nodes;
   const char* name;
@@ -336,12 +454,14 @@ constexpr GmshTypeInfo gmsh_types[] = {
     {74, 3, 220, "Tetrahedron 220"}, {75, 3, 286, "Tetrahedron 286"}, {79, 3, 34, "Tetrahedron 34"},
     {80, 3, 40, "Tetrahedron 40"}, {81, 3, 46, "Tetrahedron 46"}, {82, 3, 52, "Tetrahedron 52"},
     {83, 3, 58, "Tetrahedron 58"}, {84, 1, 1, "Line 1"}, {85, 2, 1, "Triangle 1"}, {86, 2, 1, "Quadrilateral 1"},
-    {87, 3, 1, "Tetrahedron 1"}, {88, 3, 1, "Hexahedron 1"}, {89, 3, 1, "Prism 1"}, {92, 3, 64, "Hexahedron 64"},
+    {87, 3, 1, "Tetrahedron 1"}, {88, 3, 1, "Hexahedron 1"}, {89, 3, 1, "Prism 1"}, {90, 3, 40, "Prism 40"}, {91, 3, 75, "Prism 75"},
+    {92, 3, 64, "Hexahedron 64"},
     {93, 3, 125, "Hexahedron 125"}, {94, 3, 216, "Hexahedron 216"}, {95, 3, 343, "Hexahedron 343"},
     {96, 3, 512, "Hexahedron 512"}, {97, 3, 729, "Hexahedron 729"}, {98, 3, 1000, "Hexahedron 1000"},
     {99, 3, 32, "Hexahedron 32"}, {100, 3, 44, "Hexahedron 44"}, {101, 3, 56, "Hexahedron 56"},
     {102, 3, 68, "Hexahedron 68"}, {103, 3, 80, "Hexahedron 80"}, {104, 3, 92, "Hexahedron 92"},
-    {105, 3, 104, "Hexahedron 104"}, {118, 3, 30, "Pyramid 30"}, {119, 3, 55, "Pyramid 55"},
+    {105, 3, 104, "Hexahedron 104"}, {106, 3, 126, "Prism 126"}, {107, 3, 196, "Prism 196"},
+    {108, 3, 288, "Prism 288"}, {109, 3, 405, "Prism 405"}, {110, 3, 550, "Prism 550"}, {118, 3, 30, "Pyramid 30"}, {119, 3, 55, "Pyramid 55"},
     {120, 3, 91, "Pyramid 91"}, {121, 3, 140, "Pyramid 140"}, {122, 3, 204, "Pyramid 204"},
     {123, 3, 285, "Pyramid 285"}, {124, 3, 385, "Pyramid 385"}, {125, 3, 21, "Pyramid 21"},
     {126, 3, 29, "Pyramid 29"}, {127, 3, 37, "Pyramid 37"}, {128, 3, 45, "Pyramid 45"}, {129, 3, 53, "Pyramid 53"},
@@ -471,6 +591,12 @@ std::vector<std::array<int, 3>> medit_points(Shape shape, int order) {
       recursive_hexahedron(order, {v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]}, medit_hexahedron_edges,
                            medit_hexahedron_faces, out);
       return out;
+    case Shape::prism:
+      prism_points(order, {v[0], v[1], v[2], v[3], v[4], v[5]}, medit_prism_edges, medit_prism_faces, true, out);
+      return out;
+    case Shape::pyramid:
+      recursive_pyramid(order, {v[0], v[1], v[2], v[3], v[4]}, medit_pyramid_edges, medit_pyramid_faces, out);
+      return out;
     default:
       return gmsh_points(shape, order);
   }
@@ -542,6 +668,10 @@ int vtk_type(const ElementKey& key) {
       return !isotropic ? 70 : order == 1 ? 9 : order == 2 ? 28 : 70;
     case Shape::tetrahedron:
       return order == 1 ? 10 : order == 2 ? 24 : 71;
+    case Shape::prism:
+      return order == 1 ? 13 : order == 2 ? 32 : 73;
+    case Shape::pyramid:  // VTK 9.3 has no Lagrange pyramid
+      return order == 1 ? 14 : 0;
     default:
       return !isotropic ? 72 : order == 1 ? 12 : order == 2 ? 29 : 72;
   }
@@ -574,6 +704,10 @@ std::optional<ElementKey> vtk_key(int type, Index n, const std::array<int, 3>& d
     case 11:  // voxel
     case 12:
       return fixed(lagrange_key(Shape::hexahedron, 1), 8);
+    case 13:
+      return fixed(lagrange_key(Shape::prism, 1), 6);
+    case 14:
+      return fixed(lagrange_key(Shape::pyramid, 1), 5);
     case 21:
       return fixed(lagrange_key(Shape::line, 2), 3);
     case 22:
@@ -588,6 +722,8 @@ std::optional<ElementKey> vtk_key(int type, Index n, const std::array<int, 3>& d
       return fixed(lagrange_key(Shape::quadrangle, 2), 9);
     case 29:
       return fixed(lagrange_key(Shape::hexahedron, 2), 27);
+    case 32:
+      return fixed(lagrange_key(Shape::prism, 2), 18);
     case 68:
       return lagrange(Shape::line, [](int p) { return Index(p + 1); });
     case 69:
@@ -603,6 +739,9 @@ std::optional<ElementKey> vtk_key(int type, Index n, const std::array<int, 3>& d
           Index(degrees[0] + 1) * (degrees[1] + 1) * (degrees[2] + 1) == n)
         return lagrange_key(Shape::hexahedron, Orders{degrees[0], degrees[1], degrees[2]});
       return lagrange(Shape::hexahedron, [](int p) { return Index(p + 1) * (p + 1) * (p + 1); });
+    case 73:  // a prism has a single order
+      if (degrees[0] > 0 && (degrees[1] != degrees[0] || degrees[2] != degrees[0])) return std::nullopt;
+      return lagrange(Shape::prism, [](int p) { return Index(p + 1) * (p + 1) * (p + 2) / 2; });
     default:
       return std::nullopt;
   }

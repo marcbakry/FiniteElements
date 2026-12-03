@@ -335,6 +335,63 @@ inline void merge_color(int& target, int c, Index& conflicts) {
     ++conflicts;
 }
 
+/// Hanging edges of the hanging faces of a volume mesh: each edge of a fine face that lies on an edge of its coarse
+/// face (and is not that edge), with its ends as listed vertices and the map of the line from one to the other.
+/// Duplicates are left to keep_hanging.
+inline std::vector<HangingFacet> hanging_edges(const std::vector<HangingFacet>& faces) {
+  using Point = std::array<double, 2>;
+  const auto count = [](const std::array<Index, 4>& list) {
+    return static_cast<int>(std::find(list.begin(), list.end(), Index(-1)) - list.begin());
+  };
+  const auto corners = [](int n) {  // reference vertices of the triangle or the square, in their order
+    return n == 3 ? std::array<Point, 4>{{{0, 0}, {1, 0}, {0, 1}, {0, 0}}}
+                  : std::array<Point, 4>{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+  };
+  constexpr double tol = 1e-9;
+  std::vector<HangingFacet> out;
+  for (const HangingFacet& face : faces) {
+    const int nc = count(face.coarse);
+    const int nf = count(face.fine);
+    const std::array<Point, 4> coarse = corners(nc);
+    const std::array<Point, 4> listed = corners(nf);
+    std::array<Point, 4> fine{};  // the vertices of the fine face in the coordinates of the coarse one
+    for (int k = 0; k < nf; ++k) {
+      const Point& z = listed[static_cast<std::size_t>(k)];
+      for (int a = 0; a < 2; ++a)
+        fine[static_cast<std::size_t>(k)][static_cast<std::size_t>(a)] =
+            face.origin[static_cast<std::size_t>(a)] + face.jacobian[static_cast<std::size_t>(a)] * z[0] +
+            face.jacobian[static_cast<std::size_t>(a + 2)] * z[1];
+    }
+    for (int p = 0; p < nc; ++p) {
+      const Point& from = coarse[static_cast<std::size_t>(p)];
+      const Point& to = coarse[static_cast<std::size_t>((p + 1) % nc)];
+      const Point d{to[0] - from[0], to[1] - from[1]};
+      const double length2 = d[0] * d[0] + d[1] * d[1];
+      const auto along = [&](const Point& z, double& s) {  // true if z is on the coarse edge, at from + s d
+        s = ((z[0] - from[0]) * d[0] + (z[1] - from[1]) * d[1]) / length2;
+        const double r0 = z[0] - from[0] - s * d[0];
+        const double r1 = z[1] - from[1] - s * d[1];
+        return std::abs(r0) <= tol && std::abs(r1) <= tol && s >= -tol && s <= 1 + tol;
+      };
+      for (int i = 0; i < nf; ++i) {
+        const int j = (i + 1) % nf;
+        double si = 0;
+        double sj = 0;
+        if (!along(fine[static_cast<std::size_t>(i)], si) || !along(fine[static_cast<std::size_t>(j)], sj)) continue;
+        if (std::abs(std::abs(sj - si) - 1) <= tol) continue;  // the coarse edge itself
+        HangingFacet edge;
+        edge.coarse = {{face.coarse[static_cast<std::size_t>(p)], face.coarse[static_cast<std::size_t>((p + 1) % nc)], -1, -1}};
+        edge.fine = {{face.fine[static_cast<std::size_t>(i)], face.fine[static_cast<std::size_t>(j)], -1, -1}};
+        edge.origin = {{si, 0}};
+        edge.jacobian = {{sj - si, 0, 0, 0}};
+        edge.depth = static_cast<int>(std::lround(-std::log2(std::abs(sj - si))));
+        out.push_back(edge);
+      }
+    }
+  }
+  return out;
+}
+
 }  // namespace detail
 
 // --- boundary ---
@@ -389,6 +446,15 @@ DerivedMesh<T, Dim - 1, SpaceDim> boundary(const Mesh<T, Dim, SpaceDim>& mesh) {
   }
   Mesh<T, F, SpaceDim> result = detail::mesh_of_cells<T, F, SpaceDim>(mesh.nodes(), cells, link.node);
   detail::inherit_colors(result, mesh, link.node);
+  // Where a hanging face meets the boundary, the edges of the fine faces on a coarse edge hang on it
+  if constexpr (Dim == 3) {
+    const std::vector<detail::HangingFacet>& faces = detail::MeshAccess::hanging(mesh);
+    if (!faces.empty()) {
+      std::vector<Index> number(static_cast<std::size_t>(mesh.num_nodes()), -1);
+      for (std::size_t i = 0; i < link.node.size(); ++i) number[static_cast<std::size_t>(link.node[i])] = static_cast<Index>(i);
+      detail::keep_hanging(result, detail::hanging_edges(faces), [&number](Index i) { return number[static_cast<std::size_t>(i)]; });
+    }
+  }
   return DerivedMesh<T, F, SpaceDim>{std::move(result), std::move(link)};
 }
 
@@ -720,8 +786,15 @@ Mesh<T, Dim + 1, NewSpaceDim> extrude(const Mesh<T, Dim, SpaceDim>& mesh,
     while (k < kinds.size() && kinds[k].source != source_key) ++k;
     kind_of[static_cast<std::size_t>(c)] = static_cast<int>(k);
     if (k < kinds.size()) continue;
-    if (source_key.shape == Shape::triangle)
-      detail::invalid_argument("extrude: triangles would give prisms, which modules 0 and 1 do not have yet");
+    if (source_key.shape == Shape::triangle) {
+      if (source_key.orders[0] != order)
+        detail::invalid_argument("extrude: a prism has a single order, and the triangles have order " +
+                                 std::to_string(source_key.orders[0]) + " but the order along the direction is " +
+                                 std::to_string(order));
+      if (!detail::MeshAccess::hanging(mesh).empty())
+        detail::invalid_argument("extrude: triangles with hanging edges would give prisms with hanging faces, which "
+                                 "are not supported");
+    }
     if (source_key.family == Family::Serendipity && source_key.orders[0] >= 2)
       detail::invalid_argument("extrude: serendipity cells of order 2 or more have no extruded element");
     Orders orders(order);
@@ -730,8 +803,13 @@ Mesh<T, Dim + 1, NewSpaceDim> extrude(const Mesh<T, Dim, SpaceDim>& mesh,
       orders = Orders{source_key.orders[0], order};
       shape = Shape::quadrangle;
     } else if constexpr (Dim == 2) {
-      orders = Orders{source_key.orders[0], source_key.orders[1], order};
-      shape = Shape::hexahedron;
+      if (source_key.shape == Shape::triangle) {
+        orders = Orders(order);
+        shape = Shape::prism;
+      } else {
+        orders = Orders{source_key.orders[0], source_key.orders[1], order};
+        shape = Shape::hexahedron;
+      }
     }
     Kind kind{source_key, normalize(ElementKey{Family::Lagrange, shape, orders, source_key.options}), {}, {}};
     const ScalarElement<T, NewDim> element(kind.key);
@@ -878,22 +956,6 @@ Mesh<T, Dim + 1, NewSpaceDim> extrude(const Mesh<T, Dim, SpaceDim>& mesh,
 }
 
 // --- points of a cell of boundary() or entities() in its source cell ---
-
-namespace detail {
-
-/// Affine map of the reference element of a shape of dimension EDim (vertices (0), (1); (0, 0), (1, 0), (0, 1);
-/// (0, 0), (1, 0), (1, 1), (0, 1)) that takes its vertex k to images[k].
-template <class T, int Dim, int EDim>
-AffineMap<T, Dim, EDim> map_through_vertices(const std::array<Eigen::Matrix<T, Dim, 1>, 4>& images, Shape shape) {
-  AffineMap<T, Dim, EDim> map;
-  map.origin = images[0];
-  if constexpr (EDim >= 1) map.jacobian.col(0) = images[1] - images[0];
-  if constexpr (EDim == 2) map.jacobian.col(1) = images[shape == Shape::triangle ? 2 : 3] - images[0];
-  (void)shape;
-  return map;
-}
-
-}  // namespace detail
 
 template <class T, int Dim, int EDim, int SpaceDim>
 AffineMap<T, Dim, EDim> source_map(const Mesh<T, Dim, SpaceDim>& source, const DerivedMesh<T, EDim, SpaceDim>& derived,

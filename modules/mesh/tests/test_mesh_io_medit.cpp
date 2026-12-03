@@ -35,7 +35,8 @@ TYPED_TEST_SUITE(MeshMedit, fe::test::Scalars);
 using Lattice = std::vector<std::array<int, 3>>;
 
 /// An ordering of ViZiR 4: for each node of the file order, its Bezier indices (barycentric coordinates times the order
-/// for triangles and tetrahedra, coordinates along the axes times the order for the other shapes).
+/// for triangles and tetrahedra, barycentric coordinates in the bottom triangle then the level for prisms, coordinates
+/// along the axes times the order for the other shapes).
 struct ViZiROrdering {
   Shape shape;
   int order;
@@ -43,8 +44,9 @@ struct ViZiROrdering {
 };
 
 /// From the user guide of ViZiR 4 (March 2023, section 5.6): edges, triangles and quadrangles of orders 1 to 4,
-/// tetrahedra and hexahedra of orders 1 and 2. From its sample files (TetraP3.mesh, TetraP4.mesh, HexQ3.mesh,
-/// HexQ4.mesh): tetrahedra and hexahedra of orders 3 and 4.
+/// tetrahedra, hexahedra, prisms and pyramids of orders 1 and 2. From its sample files (TetraP3.mesh, TetraP4.mesh,
+/// HexQ3.mesh, HexQ4.mesh, PrismP3.mesh, PrismP4.mesh, PyramidP3.mesh, PyramidP4.mesh): tetrahedra, hexahedra, prisms
+/// and pyramids of orders 3 and 4.
 const ViZiROrdering vizir_orderings[] = {
     {Shape::line, 1, "0  1"},
     {Shape::line, 2, "0  2  1"},
@@ -94,9 +96,38 @@ const ViZiROrdering vizir_orderings[] = {
      "0 1 3  0 3 3  0 2 1  0 1 2  0 2 3  0 3 2  0 2 2  1 1 1  3 1 1  3 3 1  1 3 1  1 1 3  3 1 3  "
      "3 3 3  1 3 3  2 1 1  3 2 1  2 3 1  1 2 1  2 1 3  3 2 3  2 3 3  1 2 3  1 1 2  3 1 2  3 3 2  "
      "1 3 2  2 2 1  2 2 3  2 1 2  3 2 2  2 3 2  1 2 2  2 2 2"},
+    {Shape::prism, 1, "1 0 0 0  0 1 0 0  0 0 1 0  1 0 0 1  0 1 0 1  0 0 1 1"},
+    {Shape::prism, 2,
+     "2 0 0 0  0 2 0 0  0 0 2 0  2 0 0 2  0 2 0 2  0 0 2 2  1 1 0 0  0 1 1 0  1 0 1 0  1 1 0 2  0 1 1 2  "
+     "1 0 1 2  2 0 0 1  0 2 0 1  0 0 2 1  1 1 0 1  0 1 1 1  1 0 1 1"},
+    {Shape::prism, 3,
+     "3 0 0 0  0 3 0 0  0 0 3 0  3 0 0 3  0 3 0 3  0 0 3 3  2 1 0 0  1 2 0 0  0 2 1 0  0 1 2 0  1 0 2 0  "
+     "2 0 1 0  2 1 0 3  1 2 0 3  0 2 1 3  0 1 2 3  1 0 2 3  2 0 1 3  3 0 0 1  3 0 0 2  0 3 0 1  0 3 0 2  "
+     "0 0 3 1  0 0 3 2  1 1 1 0  1 1 1 3  2 1 0 1  1 2 0 1  1 2 0 2  2 1 0 2  0 2 1 1  0 1 2 1  0 1 2 2  "
+     "0 2 1 2  1 0 2 1  2 0 1 1  2 0 1 2  1 0 2 2  1 1 1 1  1 1 1 2"},
+    {Shape::prism, 4,
+     "4 0 0 0  0 4 0 0  0 0 4 0  4 0 0 4  0 4 0 4  0 0 4 4  3 1 0 0  2 2 0 0  1 3 0 0  0 3 1 0  0 2 2 0  "
+     "0 1 3 0  1 0 3 0  2 0 2 0  3 0 1 0  3 1 0 4  2 2 0 4  1 3 0 4  0 3 1 4  0 2 2 4  0 1 3 4  1 0 3 4  "
+     "2 0 2 4  3 0 1 4  4 0 0 1  4 0 0 2  4 0 0 3  0 4 0 1  0 4 0 2  0 4 0 3  0 0 4 1  0 0 4 2  0 0 4 3  "
+     "2 1 1 0  1 2 1 0  1 1 2 0  2 1 1 4  1 2 1 4  1 1 2 4  3 1 0 1  1 3 0 1  1 3 0 3  3 1 0 3  2 2 0 1  "
+     "1 3 0 2  2 2 0 3  3 1 0 2  2 2 0 2  0 3 1 1  0 1 3 1  0 1 3 3  0 3 1 3  0 2 2 1  0 1 3 2  0 2 2 3  "
+     "0 3 1 2  0 2 2 2  1 0 3 1  3 0 1 1  3 0 1 3  1 0 3 3  2 0 2 1  3 0 1 2  2 0 2 3  1 0 3 2  2 0 2 2  "
+     "2 1 1 1  1 2 1 1  1 1 2 1  2 1 1 3  1 2 1 3  1 1 2 3  2 1 1 2  1 2 1 2  1 1 2 2"},
+    {Shape::pyramid, 1, "0 0 0  1 0 0  1 1 0  0 1 0  0 0 1"},
+    {Shape::pyramid, 2, "0 0 0  2 0 0  2 2 0  0 2 0  0 0 2  1 0 0  2 1 0  1 2 0  0 1 0  0 0 1  1 0 1  1 1 1  0 1 1  1 1 0"},
+    {Shape::pyramid, 3,
+     "0 0 0  3 0 0  3 3 0  0 3 0  0 0 3  1 0 0  2 0 0  3 1 0  3 2 0  2 3 0  1 3 0  0 2 0  0 1 0  0 0 1  "
+     "0 0 2  2 0 1  1 0 2  2 2 1  1 1 2  0 2 1  0 1 2  1 1 0  2 1 0  2 2 0  1 2 0  1 0 1  2 1 1  1 2 1  "
+     "0 1 1  1 1 1"},
+    {Shape::pyramid, 4,
+     "0 0 0  4 0 0  4 4 0  0 4 0  0 0 4  1 0 0  2 0 0  3 0 0  4 1 0  4 2 0  4 3 0  3 4 0  2 4 0  1 4 0  "
+     "0 3 0  0 2 0  0 1 0  0 0 1  0 0 2  0 0 3  3 0 1  2 0 2  1 0 3  3 3 1  2 2 2  1 1 3  0 3 1  0 2 2  "
+     "0 1 3  1 1 0  3 1 0  3 3 0  1 3 0  2 1 0  3 2 0  2 3 0  1 2 0  2 2 0  1 0 1  2 0 1  1 0 2  3 1 1  "
+     "3 2 1  2 1 2  2 3 1  1 3 1  1 2 2  0 2 1  0 1 1  0 1 2  1 1 1  2 1 1  2 2 1  1 2 1  1 1 2"},
 };
 
-bool barycentric(Shape shape) { return shape == Shape::triangle || shape == Shape::tetrahedron; }
+/// True if the indices of a node start with barycentric coordinates (the first one going with vertex 0).
+bool barycentric(Shape shape) { return shape == Shape::triangle || shape == Shape::tetrahedron || shape == Shape::prism; }
 
 /// Lattice points (coordinates times the order) of the nodes listed by Bezier indices.
 Lattice lattice_of_indices(Shape shape, const std::string& indices) {
@@ -226,6 +257,16 @@ TYPED_TEST(MeshMedit, OrdersOneToFour) {
     hexahedra.colors(2)[1] = 4;
     hexahedra.colors(1)[5] = 2;
     expect_round_trip(hexahedra, "hexahedra_" + order + ".mesh", p);
+    auto prism = fe::test::one_cell<T, 3>(lagrange(Shape::prism, p));
+    prism.colors(3)[0] = 3;
+    prism.colors(2)[0] = 4;
+    prism.colors(2)[3] = 5;
+    expect_round_trip(prism, "prism_" + order + ".mesh", p);
+    auto pyramid = fe::test::one_cell<T, 3>(lagrange(Shape::pyramid, p));
+    pyramid.colors(2)[0] = 2;
+    pyramid.colors(2)[4] = 6;
+    pyramid.colors(1)[7] = 1;
+    expect_round_trip(pyramid, "pyramid_" + order + ".mesh", p);
     auto tetrahedron = fe::test::one_cell<T, 3>(lagrange(Shape::tetrahedron, p));
     tetrahedron.colors(3)[0] = 9;
     tetrahedron.colors(2)[2] = 8;
@@ -331,12 +372,12 @@ TYPED_TEST(MeshMedit, Errors) {
   expect_error(start + "Vertices\n9\n0 0 1\n1 0 1\n1 1 1\n0 1 1\n0.5 0 1\n1 0.5 1\n0.5 1 1\n0 0.5 1\n0.5 0.5 1\n"
                        "Quadrilaterals\n1\n1 2 3 4 5 6 7 8 9 1\nEnd\n",
                "number 6 where a keyword is expected");
-  // Prisms and pyramids are not supported, whatever their order.
+  // The barycentric indices of a prism (the first three) add up to the order; its level is apart.
   const std::string prisms = output_file("prisms.mesh");
-  fe::test::write_text(prisms, "MeshVersionFormatted 2\nDimension 3\nVertices\n1\n0 0 0 0\nPrismsP2\n1\n"
-                               "1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0\nEnd\n");
-  const std::string unsupported = error_of([&] { fe::read_mesh<T, 3>(prisms); });
-  EXPECT_NE(unsupported.find("1 elements PrismsP2: the framework does not support"), std::string::npos) << unsupported;
+  fe::test::write_text(prisms, "MeshVersionFormatted 2\nDimension 3\nVertices\n1\n0 0 0 0\nPrismsP1Ordering\n6\n"
+                               "1 0 0 0\n0 1 0 0\n0 0 1 0\n1 0 0 1\n0 1 0 1\n1 0 1 1\nEnd\n");
+  const std::string sum = error_of([&] { fe::read_mesh<T, 3>(prisms); });
+  EXPECT_NE(sum.find("PrismsP1Ordering: Bezier indices adding up to 2 instead of 1"), std::string::npos) << sum;
   // No Medit keyword beyond order 4.
   const std::string written = error_of([] { fe::write_mesh(fe::test::triangle_grid<T>(1, 1, 5), output_file("p5.mesh")); });
   EXPECT_NE(written.find("the Medit format cannot store Lagrange triangle of order 5 cells"), std::string::npos) << written;

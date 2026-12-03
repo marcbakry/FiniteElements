@@ -24,8 +24,10 @@ using test::error_of;
 using test::hex_grid;
 using test::kuhn_cube;
 using test::lift;
+using test::mixed_3d;
 using test::mixed_mesh;
 using test::octahedron;
+using test::one_cell;
 using test::scale_of;
 using test::rotated;
 using test::shuffled;
@@ -485,6 +487,37 @@ TYPED_TEST(SpaceInterpolation, Polynomials) {
   expect_polynomial(FunctionSpace(surface, Family::Lagrange, 3), linear_3d, "P3 and Q3 on a curved surface");
   const Mesh<T, 1, 3> helix = wire<T, 3>(4);
   expect_polynomial(FunctionSpace(helix, Family::Lagrange, 3), linear_3d, "P3 on a helix");
+}
+
+TYPED_TEST(SpaceInterpolation, PrismsAndPyramids) {
+  using T = TypeParam;
+  const Mesh<T, 3> mixed = shuffled(half_reversed(mixed_3d<T>()), 6);
+  expect_reproduction(FunctionSpace(mixed, Family::Lagrange, 3), "Lagrange 3 on mixed cells");
+  expect_reproduction(FunctionSpace(mixed, Family::DG_points, 2), "DG_points 2 on mixed cells");
+  expect_reproduction(FunctionSpace(mixed, Family::DG, 2, l2_piola()), "DG 2 with l2_piola on mixed cells");
+  for (unsigned seed = 1; seed <= 2; ++seed) {
+    const Mesh<T, 3> turned = rotated(mixed_3d<T>(), seed);
+    expect_reproduction(FunctionSpace(turned, Family::Lagrange, 4), "Lagrange 4 on turned mixed cells");
+  }
+  // Every space contains P_p, the pyramids included (their space is rational).
+  const auto cubic = [](PointsIn<T, 3> x, MatrixOut<T> f) {
+    for (Eigen::Index q = 0; q < x.cols(); ++q) {
+      const T X = x(0, q), Y = x(1, q), Z = x(2, q);
+      f(0, q) = X * X * X - T(2) * X * Y * Z + Z * Z + Y;
+    }
+  };
+  expect_polynomial(FunctionSpace(mixed, Family::Lagrange, 3), cubic, "Lagrange 3 on mixed cells");
+  expect_polynomial(FunctionSpace(mixed, Family::DG_points, 3), cubic, "DG_points 3 on mixed cells");
+  expect_polynomial(FunctionSpace(mixed, Family::DG, 3, l2_piola()), cubic, "DG 3 with l2_piola on mixed cells");
+  // Curved cells: the linear functions are in the Lagrange spaces of an order at least that of the geometry.
+  const auto linear = [](PointsIn<T, 3> x, MatrixOut<T> f) {
+    f = ((T(2) * x.row(0) - x.row(1) + T(0.5) * x.row(2)).array() + T(1)).matrix();
+  };
+  const Mesh<T, 3> extruded =
+      shuffled(bent(extrude<3>(mixed_mesh<T>(2), Eigen::Matrix<T, 3, 1>(T(0), T(0), T(1)), 2, 2)), 7);
+  expect_polynomial(FunctionSpace(extruded, Family::Lagrange, 2), linear, "Lagrange 2 on curved prisms and hexahedra");
+  const Mesh<T, 3> pyramid = shuffled(one_cell<T, 3>({Family::Lagrange, Shape::pyramid, 2, {}}));
+  expect_polynomial(FunctionSpace(pyramid, Family::Lagrange, 2), linear, "Lagrange 2 on a curved pyramid");
 }
 
 TYPED_TEST(SpaceInterpolation, CellOrder) {

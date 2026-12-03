@@ -171,12 +171,15 @@ Topology build_topology(int dim, const std::vector<CellKind>& kinds, const std::
       const auto found = facet_ids.find(key);
       return found == facet_ids.end() ? Index(-1) : found->second;
     };
-    for (const HangingFacet& facet : hanging) {
+    if (!hanging.empty()) t.hanging_records.assign(at(t.num_entities(dim - 1)), -1);
+    for (std::size_t r = 0; r < hanging.size(); ++r) {
+      const HangingFacet& facet = hanging[r];
       const Index coarse = find(facet.coarse);
       const Index fine = find(facet.fine);
       if (coarse < 0 || fine < 0) continue;
       pairs.emplace_back(coarse, fine);
       pairs.emplace_back(fine, coarse);
+      if (t.hanging_records[at(fine)] < 0) t.hanging_records[at(fine)] = static_cast<Index>(r);
     }
     std::sort(pairs.begin(), pairs.end());
     pairs.erase(std::unique(pairs.begin(), pairs.end()), pairs.end());

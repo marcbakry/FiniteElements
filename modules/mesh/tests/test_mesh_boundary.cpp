@@ -235,4 +235,42 @@ TYPED_TEST(MeshBoundary, HangingFacetsAreNotBoundaryFacets) {
   EXPECT_EQ(fe::boundary(cubes).mesh.num_cells(), 24 - 3 + 12);
 }
 
+TYPED_TEST(MeshBoundary, HangingEdgesOfVolumes) {
+  using T = TypeParam;
+  // Cube 0 of a 2 x 2 x 2 grid refined: its 3 inner faces hang, and each meets the boundary along 2 coarse edges,
+  // covered by 2 fine edges each. The boundary surface records them, so it stays closed.
+  const auto cubes = fe::refine(fe::test::hex_grid<T>(2), {0}, fe::Conformity::non_conforming).mesh;
+  const auto skin = fe::boundary(cubes);
+  EXPECT_FALSE(skin.mesh.conforming());
+  EXPECT_EQ(fe::test::hanging_facets(skin.mesh).size(), 12u);
+  EXPECT_EQ(fe::test::max_depth(skin.mesh), 1);
+  fe::test::check_hanging_facets(skin.mesh);
+  EXPECT_EQ(fe::boundary(skin.mesh).mesh.num_cells(), 0);
+  // The surface is a non-conforming surface mesh: the fine side of each hanging edge has a map into the coarse face
+  int fine_sides = 0;
+  for (fe::Index c = 0; c < skin.mesh.num_cells(); ++c)
+    for (int f = 0; f < 4; ++f) {
+      const auto across = skin.mesh.neighbours(c, f);
+      if (across.size() == 1 && skin.mesh.cell_entities(across[0].cell, 1)[across[0].entity] != skin.mesh.cell_entities(c, 1)[f]) {
+        EXPECT_NO_THROW(skin.mesh.hanging_map(c, f));
+        ++fine_sides;
+      }
+    }
+  EXPECT_EQ(fine_sides, 12);
+  // Tetrahedron 0 of the Kuhn cube refined: its 2 inner faces meet the boundary along 4 coarse edges
+  const auto tetrahedra = fe::refine(fe::test::kuhn_cube<T>(), {0}, fe::Conformity::non_conforming).mesh;
+  const auto shell = fe::boundary(tetrahedra);
+  EXPECT_EQ(fe::test::hanging_facets(shell.mesh).size(), 8u);
+  fe::test::check_hanging_facets(shell.mesh);
+  EXPECT_EQ(fe::boundary(shell.mesh).mesh.num_cells(), 0);
+  // Deeper: the child [0.5, 1] x [0, 0.5] x [0, 0.5] refined again, without limit; still closed
+  const auto deep = fe::refine(cubes, {1}, fe::Conformity::non_conforming, -1).mesh;
+  const auto deep_skin = fe::boundary(deep);
+  fe::test::check_hanging_facets(deep_skin.mesh);
+  EXPECT_EQ(fe::test::max_depth(deep_skin.mesh), 2);
+  EXPECT_EQ(fe::boundary(deep_skin.mesh).mesh.num_cells(), 0);
+  // A conforming volume gives a conforming boundary
+  EXPECT_TRUE(fe::boundary(fe::test::hex_grid<T>(2)).mesh.conforming());
+}
+
 }  // namespace

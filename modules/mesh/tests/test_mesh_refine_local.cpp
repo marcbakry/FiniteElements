@@ -155,6 +155,16 @@ TYPED_TEST(MeshRefineLocal, TrianglesAndTetrahedra) {
   EXPECT_EQ(fe::test::hanging_facets(s.mesh).size(), 4u);
 }
 
+TYPED_TEST(MeshRefineLocal, PrismsAndPyramidsThrow) {
+  using T = TypeParam;
+  // Even a cell of another shape: the refinement could spread to the prisms and pyramids.
+  const auto mixed = fe::test::mixed_3d<T>();
+  for (Index c : {0, 6, 7, 8}) {
+    EXPECT_THROW(fe::refine(mixed, {c}, non_conforming), std::invalid_argument);
+    EXPECT_THROW(fe::refine(mixed, {c}, Conformity::conforming), std::invalid_argument);
+  }
+}
+
 TYPED_TEST(MeshRefineLocal, Hexahedra) {
   using T = TypeParam;
   const auto grid = fe::test::hex_grid<T>(2);

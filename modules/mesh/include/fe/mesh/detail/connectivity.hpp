@@ -86,6 +86,9 @@ struct Topology {
   /// For each slot of cell_entities[dim - 1] (a facet of a cell), the cells on the other side of the facet.
   std::vector<Index> neighbour_offsets;
   std::vector<CellEntity> neighbours;
+  /// For each facet (entity of dimension dim - 1), the position in the hanging facets of the record whose fine facet it
+  /// is, -1 if none; empty in a conforming mesh.
+  std::vector<Index> hanging_records;
   /// Colours of the edges and faces (dimensions 1 to dim - 1); the other dimensions are empty.
   std::array<std::vector<int>, 4> colors;
 

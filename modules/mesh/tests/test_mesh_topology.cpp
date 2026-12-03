@@ -101,6 +101,37 @@ Index boundary_facets(const fe::Mesh<T, Dim, SpaceDim>& mesh) {
 
 }  // namespace
 
+TYPED_TEST(MeshTopology, PrismsAndPyramids) {
+  using T = TypeParam;
+  const auto mesh = fe::test::mixed_3d<T>();
+  ASSERT_EQ(mesh.num_cells(), 9);
+  EXPECT_EQ(mesh.num_vertices(), 16);
+  EXPECT_EQ(mesh.num_entities(1), 36);
+  EXPECT_EQ(mesh.num_entities(2), 30);
+  Index boundary = 0, triangles = 0;
+  for (Index f = 0; f < mesh.num_entities(2); ++f) {
+    boundary += mesh.entity_cells(2, f).size() == 1;
+    triangles += mesh.entity_vertices(2, f).size() == 3;
+    EXPECT_LE(mesh.entity_cells(2, f).size(), 2);
+  }
+  EXPECT_EQ(boundary, 15);
+  EXPECT_EQ(triangles, 30 - 13);  // quadrangles: the 6 bases, 5 more hexahedron faces and 2 more prism faces
+  // The prism shares its face (v0, v1, v4, v3) with the pyramid on y = 1, its top with the tetrahedron.
+  const auto shared = [&mesh](Index a, Index b) {
+    int count = 0;
+    for (Index f : mesh.cell_entities(a, 2))
+      for (Index g : mesh.cell_entities(b, 2)) count += f == g;
+    return count;
+  };
+  EXPECT_EQ(shared(7, 3), 1);
+  EXPECT_EQ(shared(7, 8), 1);
+  EXPECT_EQ(shared(6, 1), 1);
+  EXPECT_EQ(shared(0, 2), 1);
+  EXPECT_EQ(shared(0, 1), 0);
+  EXPECT_EQ(mesh.cell_entities(7, 2).size(), 5);
+  EXPECT_EQ(mesh.cell_entities(0, 1).size(), 8);
+}
+
 TYPED_TEST(MeshTopology, GridOfQuadrangles) {
   using T = TypeParam;
   const fe::Mesh<T, 2> mesh = fe::test::quad_grid<T>(2, 2);

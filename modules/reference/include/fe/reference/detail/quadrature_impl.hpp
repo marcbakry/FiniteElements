@@ -38,7 +38,7 @@ inline int line_points(QuadratureFamily family, int order) noexcept {
 inline std::array<int, 3> rule_orders(Shape shape, const Orders& orders, QuadratureFamily family) {
   const int dim = dimension(shape);
   const std::string where = std::string("quadrature on the ") + name(shape) + ": ";
-  if (family == QuadratureFamily::gauss_lobatto && (shape == Shape::triangle || shape == Shape::tetrahedron))
+  if (family == QuadratureFamily::gauss_lobatto && !is_tensor(shape) && shape != Shape::point)
     invalid_argument(where + "Gauss-Lobatto rules only exist on the point, the line, the quadrangle and the hexahedron");
   if (orders.size() != 1 && orders.size() != dim) invalid_argument(where + "give one order, or one per direction");
   if (!orders.isotropic() && !is_tensor(shape))
@@ -204,6 +204,18 @@ struct QuadratureFactory {
         }
         return cached(key(shape, family, n), [&] { return tensor_rule(shape, family, f); });
       }
+      if constexpr (Dim == 3) {
+        if (shape == Shape::prism) {
+          const QuadratureRule<T, 2>& triangle = quadrature<T, 2>(Shape::triangle, p[0], family);
+          const QuadratureRule<T, 1>& line = quadrature<T, 1>(Shape::line, p[0], family);
+          return cached(key(shape, family, {triangle.orders()[0], line.size(), 0}),
+                        [&] { return prism_rule(triangle, line); });
+        }
+        if (shape == Shape::pyramid) {
+          const int n = p[0] / 2 + 1;
+          return cached(key(shape, family, {2 * n - 1, 0, 0}), [&] { return pyramid_rule(n); });
+        }
+      }
       const tables::SimplexRule* table = Dim == 2 ? tables::triangle(p[0]) : tables::tetrahedron(p[0]);
       if (table != nullptr)
         return cached(key(shape, family, {table->degree, 0, 0}), [&] { return table_rule(shape, *table); });
@@ -328,6 +340,52 @@ struct QuadratureFactory {
                                             f[2].weights[static_cast<std::size_t>(k)]);
           }
     }
+    return r;
+  }
+
+  /// Prism: product of a triangle rule (fastest) and a line rule in z. Symmetric if the triangle rule is.
+  static std::unique_ptr<Rule> prism_rule(const QuadratureRule<T, 2>& triangle, const QuadratureRule<T, 1>& line) {
+    std::unique_ptr<Rule> r = make();
+    r->shape_ = Shape::prism;
+    r->family_ = QuadratureFamily::gauss_legendre;
+    r->orders_ = std::min(triangle.orders()[0], line.orders()[0]);
+    r->symmetric_ = triangle.symmetric();
+    const int nt = triangle.size(), nl = line.size();
+    r->points_.resize(Dim, nt * nl);
+    r->weights_.resize(nt * nl);
+    int q = 0;
+    for (int k = 0; k < nl; ++k)
+      for (int i = 0; i < nt; ++i, ++q) {
+        r->points_(0, q) = triangle.points()(0, i);
+        r->points_(1, q) = triangle.points()(1, i);
+        r->points_(2, q) = line.points()(0, k);
+        r->weights_(q) = triangle.weights()(i) * line.weights()(k);
+      }
+    return r;
+  }
+
+  /// Pyramid: collapsed rule with n points per direction, exact up to 2n - 1. Gauss-Legendre in u and v,
+  /// Gauss-Jacobi for the weight (1 - w)^2 in w, and x = u (1 - w), y = v (1 - w), z = w. Not symmetric.
+  static std::unique_ptr<Rule> pyramid_rule(int n) {
+    std::unique_ptr<Rule> r = make();
+    r->shape_ = Shape::pyramid;
+    r->family_ = QuadratureFamily::gauss_legendre;
+    r->orders_ = 2 * n - 1;
+    r->symmetric_ = false;
+    const LongRule base = long_line_rule(QuadratureFamily::gauss_legendre, n);
+    const LongRule height = long_line_rule(QuadratureFamily::gauss_legendre, n, 2);
+    r->points_.resize(Dim, n * n * n);
+    r->weights_.resize(n * n * n);
+    int q = 0;
+    for (std::size_t k = 0; k < static_cast<std::size_t>(n); ++k)
+      for (std::size_t j = 0; j < static_cast<std::size_t>(n); ++j)
+        for (std::size_t i = 0; i < static_cast<std::size_t>(n); ++i, ++q) {
+          const long double w = height.points[k];
+          r->points_(0, q) = static_cast<T>(base.points[i] * (1 - w));
+          r->points_(1, q) = static_cast<T>(base.points[j] * (1 - w));
+          r->points_(2, q) = static_cast<T>(w);
+          r->weights_(q) = static_cast<T>(base.weights[i] * base.weights[j] * height.weights[k]);
+        }
     return r;
   }
 

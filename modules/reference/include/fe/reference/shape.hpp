@@ -6,8 +6,8 @@
 
 namespace fe {
 
-/// Shape of a reference element. Prisms and pyramids may be added later.
-enum class Shape : std::uint8_t { point, line, triangle, quadrangle, tetrahedron, hexahedron };
+/// Shape of a reference element.
+enum class Shape : std::uint8_t { point, line, triangle, quadrangle, tetrahedron, hexahedron, prism, pyramid };
 
 /// Dimension of a shape: 0 to 3.
 constexpr int dimension(Shape shape) noexcept {
@@ -36,6 +36,10 @@ constexpr int num_vertices(Shape shape) noexcept {
     case Shape::quadrangle:
     case Shape::tetrahedron:
       return 4;
+    case Shape::pyramid:
+      return 5;
+    case Shape::prism:
+      return 6;
     default:
       return 8;
   }
@@ -43,13 +47,13 @@ constexpr int num_vertices(Shape shape) noexcept {
 
 /// True for the point, the line, the triangle and the tetrahedron.
 constexpr bool is_simplex(Shape shape) noexcept {
-  return shape != Shape::quadrangle && shape != Shape::hexahedron;
+  return shape == Shape::point || shape == Shape::line || shape == Shape::triangle || shape == Shape::tetrahedron;
 }
 
 namespace detail {
 
 /// Number of shapes.
-constexpr int num_shapes = 6;
+constexpr int num_shapes = 8;
 
 /// True for the tensor-product shapes: line, quadrangle, hexahedron.
 constexpr bool is_tensor(Shape shape) noexcept {
@@ -69,6 +73,10 @@ constexpr const char* name(Shape shape) noexcept {
       return "quadrangle";
     case Shape::tetrahedron:
       return "tetrahedron";
+    case Shape::prism:
+      return "prism";
+    case Shape::pyramid:
+      return "pyramid";
     default:
       return "hexahedron";
   }

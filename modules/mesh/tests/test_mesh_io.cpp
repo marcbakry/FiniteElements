@@ -51,6 +51,73 @@ TEST(MeshFiles, NodePermutations) {
   EXPECT_EQ(fe::node_permutation(lagrange(Shape::quadrangle, fe::Orders{1, 2}), MeshFormat::vtu).size(), 6);
 }
 
+TEST(MeshFiles, NodePermutationsOfPrismsAndPyramids) {
+  for (const MeshFormat format : {MeshFormat::gmsh, MeshFormat::medit, MeshFormat::vtk, MeshFormat::vtu})
+    for (const Shape shape : {Shape::prism, Shape::pyramid})
+      for (int p = 1; p <= 4; ++p) {
+        // VTK 9.3 has no Lagrange pyramid.
+        if (shape == Shape::pyramid && p > 1 && (format == MeshFormat::vtk || format == MeshFormat::vtu)) {
+          EXPECT_NE(error_of([&] { fe::node_permutation(lagrange(shape, p), format); }), "");
+          continue;
+        }
+        const fe::Indices permutation = fe::node_permutation(lagrange(shape, p), format);
+        std::vector<int> sorted(permutation.begin(), permutation.end());
+        std::sort(sorted.begin(), sorted.end());
+        std::vector<int> identity(sorted.size());
+        std::iota(identity.begin(), identity.end(), 0);
+        EXPECT_EQ(sorted, identity);
+        // The vertices come first, in the order of module 0.
+        for (int v = 0; v < fe::num_vertices(shape); ++v) EXPECT_EQ(permutation[v], v);
+      }
+}
+
+TYPED_TEST(MeshFiles, PrismsAndPyramidsInEveryFormat) {
+  using T = TypeParam;
+  auto mixed = fe::test::mixed_3d<T>();
+  for (Index c = 0; c < mixed.num_cells(); ++c) mixed.colors(3)[c] = static_cast<int>(c + 1);
+  for (const char* name : {"mixed.msh", "mixed.vtk", "mixed.vtu"}) {
+    SCOPED_TRACE(name);
+    fe::write_mesh(mixed, output_file(name));
+    fe::test::expect_same_mesh(mixed, fe::read_mesh<T, 3>(output_file(name)), false);
+  }
+  // Medit gathers the cells by kind (tetrahedra, hexahedra, prisms, pyramids): the same cells in another order.
+  fe::write_mesh(mixed, output_file("mixed.mesh"));
+  const auto medit = fe::read_mesh<T, 3>(output_file("mixed.mesh"));
+  ASSERT_EQ(medit.num_cells(), mixed.num_cells());
+  const std::vector<Shape> shapes{Shape::tetrahedron, Shape::hexahedron, Shape::prism, Shape::pyramid,
+                                  Shape::pyramid,     Shape::pyramid,    Shape::pyramid, Shape::pyramid, Shape::pyramid};
+  const std::vector<int> colors{9, 7, 8, 1, 2, 3, 4, 5, 6};
+  for (Index c = 0; c < medit.num_cells(); ++c) {
+    EXPECT_EQ(medit.cell_shape(c), shapes[static_cast<std::size_t>(c)]) << "cell " << c;
+    const Index source = colors[static_cast<std::size_t>(c)] - 1;
+    EXPECT_EQ(medit.colors(3)[static_cast<std::size_t>(c)], colors[static_cast<std::size_t>(c)]);
+    EXPECT_NEAR(medit.measure(c), mixed.measure(source), fe::test::tolerance<T>(100)) << "cell " << c;
+    const fe::Matrix<T> x = medit.map(c, fe::reference_element<T, 3>(medit.cell_shape(c)).centroid());
+    const fe::Matrix<T> y = mixed.map(source, fe::reference_element<T, 3>(medit.cell_shape(c)).centroid());
+    EXPECT_LE((x - y).norm(), fe::test::tolerance<T>(100)) << "cell " << c;
+  }
+  for (int p = 2; p <= 4; ++p) {
+    const std::string order = std::to_string(p);
+    const auto prism = fe::test::one_cell<T, 3>(lagrange(Shape::prism, p));
+    const auto pyramid = fe::test::one_cell<T, 3>(lagrange(Shape::pyramid, p));
+    for (const char* extension : {".msh", ".mesh", ".vtk", ".vtu"}) {
+      SCOPED_TRACE(order + extension);
+      const std::string path = output_file("prism_" + order + extension);
+      fe::write_mesh(prism, path);
+      fe::test::expect_same_mesh(prism, fe::read_mesh<T, 3>(path), false);
+      const std::string other = output_file("pyramid_" + order + extension);
+      if (std::string(extension) == ".vtk" || std::string(extension) == ".vtu") {
+        // VTK 9.3 has no Lagrange pyramid, and no pyramid of lower order reproduces this one.
+        const std::string message = error_of([&] { fe::write_mesh(pyramid, other); });
+        EXPECT_NE(message.find("cannot store Lagrange pyramid of order " + order), std::string::npos) << message;
+        continue;
+      }
+      fe::write_mesh(pyramid, other);
+      fe::test::expect_same_mesh(pyramid, fe::read_mesh<T, 3>(other), false);
+    }
+  }
+}
+
 TYPED_TEST(MeshFiles, FormatFromTheExtension) {
   using T = TypeParam;
   const auto mesh = fe::test::quad_grid<T>(1, 1);

@@ -176,4 +176,53 @@ Mesh<T, 2, 3> octahedron() {
   return mesh;
 }
 
+/// Mixed mesh of order 1, oriented by orient(): the unit cube split into 6 pyramids around its centre (one per face,
+/// cells 0 to 5: x = 0, x = 1, y = 0, y = 1, z = 0, z = 1), the hexahedron [1, 2] x [0, 1]^2 (cell 6), the prism on
+/// the triangle (0, 1), (1, 1), (0.5, 2) between z = 0 and z = 1 (cell 7), and the tetrahedron on its top face with
+/// apex (0.5, 1.5, 2) (cell 8). Volumes: 1/6 per pyramid, 1, 1/2 and 1/6. 16 vertices, 36 edges, 30 faces, of which
+/// 15 are on the boundary.
+template <class T>
+Mesh<T, 3> mixed_3d() {
+  using P = Eigen::Vector3d;
+  std::vector<P> points;
+  const auto node = [&points](const P& x) {
+    for (std::size_t k = 0; k < points.size(); ++k)
+      if ((points[k] - x).norm() < 1e-12) return static_cast<Index>(k);
+    points.push_back(x);
+    return static_cast<Index>(points.size() - 1);
+  };
+  const auto corner = [](int v) { return P(v & 1, (v >> 1) & 1, (v >> 2) & 1); };
+  const std::array<std::array<int, 4>, 6> faces{
+      {{0, 2, 6, 4}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 5, 7, 6}}};
+  IndexMatrix pyramids(5, 6);
+  for (int f = 0; f < 6; ++f) {
+    for (int k = 0; k < 4; ++k) pyramids(k, f) = node(corner(faces[static_cast<std::size_t>(f)][static_cast<std::size_t>(k)]));
+    pyramids(4, f) = node(P(0.5, 0.5, 0.5));
+  }
+  // The other cells: images of the vertices of their reference element by x -> origin + A x.
+  const auto cell = [&node](Shape shape, const P& origin, const Eigen::Matrix3d& A) {
+    const ReferenceElement<double, 3>& reference = reference_element<double, 3>(shape);
+    IndexMatrix out(num_vertices(shape), 1);
+    for (int v = 0; v < num_vertices(shape); ++v) out(v, 0) = node(origin + A * reference.vertices().col(v));
+    return out;
+  };
+  Eigen::Matrix3d A = Eigen::Matrix3d::Identity();
+  const IndexMatrix hexahedron = cell(Shape::hexahedron, P(1, 0, 0), A);
+  A.col(1) = P(0.5, 1, 0);
+  const IndexMatrix prism = cell(Shape::prism, P(0, 1, 0), A);
+  A.col(0) = P(1, 0, 0);
+  A.col(1) = P(0.5, 1, 0);
+  A.col(2) = P(0.5, 0.5, 1);
+  const IndexMatrix tetrahedron = cell(Shape::tetrahedron, P(0, 1, 1), A);
+  PointMatrix<T, 3> nodes(3, static_cast<Eigen::Index>(points.size()));
+  for (std::size_t k = 0; k < points.size(); ++k) nodes.col(static_cast<Eigen::Index>(k)) = points[k].cast<T>();
+  Mesh<T, 3> mesh(std::move(nodes));
+  mesh.add_cells({Family::Lagrange, Shape::pyramid, 1, {}}, pyramids);
+  mesh.add_cells({Family::Lagrange, Shape::hexahedron, 1, {}}, hexahedron);
+  mesh.add_cells({Family::Lagrange, Shape::prism, 1, {}}, prism);
+  mesh.add_cells({Family::Lagrange, Shape::tetrahedron, 1, {}}, tetrahedron);
+  mesh.orient();
+  return mesh;
+}
+
 }  // namespace fe::test

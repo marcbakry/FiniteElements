@@ -1,10 +1,11 @@
 // Medit .mesh files (text): vertices and elements of orders 1 to 4 with their references (libMeshb keywords Edges,
-// TrianglesP2, QuadrilateralsQ3, HexahedraQ4, ...).
+// TrianglesP2, QuadrilateralsQ3, HexahedraQ4, PrismsP2, PyramidsP4, ...).
 //
 // Node order of the elements of order 2 or more: libMeshb fixes none, and a file may give the order of each kind with
 // an ordering keyword (TrianglesP2Ordering, ...), which lists for each node its Bezier indices, its coordinates times
-// the order: barycentric coordinates for triangles and tetrahedra (index k for vertex k), coordinates along the axes for
-// edges, quadrangles and hexahedra. A kind without ordering keyword has the default order of ViZiR 4 (medit_points),
+// the order: barycentric coordinates for triangles and tetrahedra (index k for vertex k), the barycentric coordinates
+// in the bottom triangle then the level for prisms, coordinates along the axes for edges, quadrangles, hexahedra and
+// pyramids (the apex at (0, 0, order), above vertex 0). A kind without ordering keyword has the default order of ViZiR 4 (medit_points),
 // which gmsh follows for the elements of order 2 it writes. The writer uses that order and writes the ordering keyword
 // of each kind of order 2 or more.
 
@@ -32,17 +33,20 @@ std::string lower(std::string_view word) {
   return out;
 }
 
-/// Shapes of the elements: shape, keyword stem, letter of the orders, Bezier indices per node in an ordering.
+/// Shapes of the elements: shape, keyword stem, letter of the orders, Bezier indices per node in an ordering, and how
+/// many of them are barycentric (they add up to the order; 0: coordinates along the axes).
 struct MeditShape {
   Shape shape;
   const char* stem;
   char letter;
   int indices;
+  int barycentric;
 };
 constexpr MeditShape medit_shapes[] = {
-    {Shape::line, "Edges", 'P', 1},          {Shape::triangle, "Triangles", 'P', 3},
-    {Shape::quadrangle, "Quadrilaterals", 'Q', 2}, {Shape::tetrahedron, "Tetrahedra", 'P', 4},
-    {Shape::hexahedron, "Hexahedra", 'Q', 3},
+    {Shape::line, "Edges", 'P', 1, 0},          {Shape::triangle, "Triangles", 'P', 3, 3},
+    {Shape::quadrangle, "Quadrilaterals", 'Q', 2, 0}, {Shape::tetrahedron, "Tetrahedra", 'P', 4, 4},
+    {Shape::hexahedron, "Hexahedra", 'Q', 3, 0}, {Shape::prism, "Prisms", 'P', 4, 3},
+    {Shape::pyramid, "Pyramids", 'P', 3, 0},
 };
 constexpr int num_medit_shapes = static_cast<int>(std::size(medit_shapes));
 
@@ -52,7 +56,7 @@ struct Kind {
   int order;
 
   const MeditShape& info() const { return medit_shapes[static_cast<std::size_t>(shape)]; }
-  bool simplex() const { return info().shape == Shape::triangle || info().shape == Shape::tetrahedron; }
+  int barycentric() const { return info().barycentric; }
   int index() const { return shape * max_order + order - 1; }
   /// Edges, EdgesP2, ..., Quadrilaterals, QuadrilateralsQ2, ...
   std::string keyword() const {
@@ -75,6 +79,10 @@ struct Kind {
         return (p + 1) * (p + 1);
       case Shape::tetrahedron:
         return (p + 1) * (p + 2) * (p + 3) / 6;
+      case Shape::prism:
+        return (p + 1) * (p + 1) * (p + 2) / 2;
+      case Shape::pyramid:
+        return (p + 1) * (p + 2) * (2 * p + 3) / 6;
       default:
         return (p + 1) * (p + 1) * (p + 1);
     }
@@ -90,19 +98,6 @@ std::optional<Kind> find_kind(const std::string& keyword, bool ordering) {
     }
   return std::nullopt;
 }
-
-/// Elements the framework does not read: keyword (in lower case), name, dimension, nodes.
-struct MeditOther {
-  const char* keyword;
-  const char* name;
-  int dim;
-  int nodes;
-};
-constexpr MeditOther medit_others[] = {
-    {"prisms", "Prisms", 3, 6},          {"prismsp2", "PrismsP2", 3, 18},     {"prismsp3", "PrismsP3", 3, 40},
-    {"prismsp4", "PrismsP4", 3, 75},     {"pyramids", "Pyramids", 3, 5},      {"pyramidsp2", "PyramidsP2", 3, 14},
-    {"pyramidsp3", "PyramidsP3", 3, 30}, {"pyramidsp4", "PyramidsP4", 3, 55},
-};
 
 bool is_identity(const std::vector<int>& order) {
   for (std::size_t i = 0; i < order.size(); ++i)
@@ -136,12 +131,8 @@ class MeditReader {
         elements(*kind);
       } else if (const std::optional<Kind> ordered = find_kind(keyword, true)) {
         ordering(*ordered);
-      } else if (const MeditOther* other = find_other(keyword)) {
-        const long long n = in_.integer();
-        for (long long k = 0; k < n * (other->nodes + 1); ++k) in_.integer();
-        data_.unsupported.push_back({other->dim, other->name, static_cast<Index>(n)});
       } else {
-        skip_numbers();  // corners, ridges, normals, orderings of prisms, ...: numbers up to the next keyword
+        skip_numbers();  // corners, ridges, normals, ...: numbers up to the next keyword
       }
     }
     reorder();
@@ -159,12 +150,6 @@ class MeditReader {
       }
       return in_.word();
     }
-  }
-
-  static const MeditOther* find_other(const std::string& keyword) {
-    for (const MeditOther& e : medit_others)
-      if (keyword == e.keyword) return &e;
-    return nullptr;
   }
 
   void skip_numbers() {
@@ -220,7 +205,7 @@ class MeditReader {
     const long long n = in_.integer();
     if (n != kind.nodes()) in_.fail(name + ": " + std::to_string(n) + " nodes instead of " + std::to_string(kind.nodes()));
     const int dim = fe::dimension(kind.info().shape);
-    const int first = kind.simplex() ? 1 : 0;  // barycentric coordinates: the first one goes with the vertex at 0
+    const int first = kind.barycentric() > 0 ? 1 : 0;  // barycentric coordinates: the first one goes with vertex 0
     std::vector<std::array<int, 3>> points;
     points.reserve(static_cast<std::size_t>(n));
     for (long long k = 0; k < n; ++k) {
@@ -231,9 +216,9 @@ class MeditReader {
         if (b < 0 || b > kind.order)
           in_.fail(name + ": Bezier index " + std::to_string(b) + " outside 0 to " + std::to_string(kind.order));
         indices[static_cast<std::size_t>(j)] = b;
-        sum += b;
+        if (j < kind.barycentric()) sum += b;
       }
-      if (kind.simplex() && sum != kind.order)
+      if (kind.barycentric() > 0 && sum != kind.order)
         in_.fail(name + ": Bezier indices adding up to " + std::to_string(sum) + " instead of " +
                  std::to_string(kind.order));
       std::array<int, 3> point{0, 0, 0};
@@ -284,12 +269,13 @@ void write_ordering(const Kind& kind, OutputFile& out) {
   const int dim = fe::dimension(kind.info().shape);
   out << "\n" << kind.ordering_keyword() << "\n" << points.size() << "\n";
   for (const std::array<int, 3>& point : points) {
-    if (kind.simplex()) {
+    if (kind.barycentric() > 0) {
       int first = kind.order;
-      for (int a = 0; a < dim; ++a) first -= point[static_cast<std::size_t>(a)];
+      for (int a = 0; a < kind.barycentric() - 1; ++a) first -= point[static_cast<std::size_t>(a)];
       out << first;
     }
-    for (int a = 0; a < dim; ++a) out << (a == 0 && !kind.simplex() ? "" : " ") << point[static_cast<std::size_t>(a)];
+    for (int a = 0; a < dim; ++a)
+      out << (a == 0 && kind.barycentric() == 0 ? "" : " ") << point[static_cast<std::size_t>(a)];
     out << '\n';
   }
 }

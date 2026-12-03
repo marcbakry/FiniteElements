@@ -181,6 +181,11 @@ TYPED_TEST(PolynomialTest, OrthonormalSize) {
   EXPECT_EQ(fe::orthonormal_size(Shape::tetrahedron, 3, PolynomialSpace::total_degree), 20);
   EXPECT_EQ(fe::orthonormal_size(Shape::hexahedron, {1, 2, 3}, PolynomialSpace::tensor), 24);
   EXPECT_EQ(fe::orthonormal_size(Shape::hexahedron, 2, PolynomialSpace::total_degree), 10);
+  EXPECT_EQ(fe::orthonormal_size(Shape::prism, 2, PolynomialSpace::tensor), 18);
+  EXPECT_EQ(fe::orthonormal_size(Shape::prism, 2, PolynomialSpace::total_degree), 10);
+  EXPECT_EQ(fe::orthonormal_size(Shape::pyramid, 2, PolynomialSpace::total_degree), 10);
+  const int pyramid[] = {1, 5, 14, 30, 55};
+  for (int p = 0; p <= 4; ++p) EXPECT_EQ(fe::orthonormal_size(Shape::pyramid, p, PolynomialSpace::tensor), pyramid[p]);
 }
 
 TYPED_TEST(PolynomialTest, OrthonormalOnEveryShape) {
@@ -195,9 +200,76 @@ TYPED_TEST(PolynomialTest, OrthonormalOnEveryShape) {
     check_orthonormal<T, 3>(Shape::tetrahedron, {p, p, p}, PolynomialSpace::total_degree, false);
     check_orthonormal<T, 3>(Shape::hexahedron, {p, p, p}, PolynomialSpace::total_degree, false);
   }
+  for (int p = 0; p <= 6; ++p)
+    for (PolynomialSpace space : {PolynomialSpace::total_degree, PolynomialSpace::tensor}) {
+      check_orthonormal<T, 3>(Shape::prism, {p, p, p}, space, false);
+      check_orthonormal<T, 3>(Shape::pyramid, {p, p, p}, space, false);
+    }
   check_orthonormal<T, 2>(Shape::quadrangle, {3, 5, 0}, PolynomialSpace::tensor, true);
   check_orthonormal<T, 3>(Shape::hexahedron, {2, 3, 1}, PolynomialSpace::tensor, true);
   check_orthonormal<T, 3>(Shape::hexahedron, {4, 4, 4}, PolynomialSpace::tensor, true);
+}
+
+/// Largest residual of the least-squares fit of the rows of `target` by the rows of `basis` (sampled functions).
+template <class T>
+T fit_residual(const fe::Matrix<T>& basis, const fe::Matrix<T>& target) {
+  const fe::Matrix<T> coefficients = basis.transpose().colPivHouseholderQr().solve(target.transpose());
+  return (basis.transpose() * coefficients - target.transpose()).cwiseAbs().maxCoeff();
+}
+
+TYPED_TEST(PolynomialTest, SpacesOnThePrismAndThePyramid) {
+  using T = TypeParam;
+  const auto& rule = fe::quadrature<T, 3>(Shape::pyramid, 12);
+  const auto& points = rule.points();
+  const Eigen::Index n = points.cols();
+  for (int p = 1; p <= 4; ++p) {
+    // On both shapes, P_p is contained in the tensor space.
+    for (Shape shape : {Shape::prism, Shape::pyramid}) {
+      fe::Matrix<T> tensor(fe::orthonormal_size(shape, p, PolynomialSpace::tensor), n);
+      fe::Matrix<T> total(fe::orthonormal_size(shape, p, PolynomialSpace::total_degree), n);
+      fe::orthonormal_polynomials<T, 3>(shape, p, PolynomialSpace::tensor, points, tensor);
+      fe::orthonormal_polynomials<T, 3>(shape, p, PolynomialSpace::total_degree, points, total);
+      EXPECT_LT(fit_residual<T>(tensor, total), 10 * loose_tolerance<T>()) << fe::detail::name(shape) << " p = " << p;
+    }
+  }
+  // Prism: x^p z^p is in the tensor space. Pyramid: x y / (1 - z) is in the tensor space of order 1.
+  fe::Matrix<T> prism(fe::orthonormal_size(Shape::prism, 3, PolynomialSpace::tensor), n), target(1, n);
+  fe::orthonormal_polynomials<T, 3>(Shape::prism, 3, PolynomialSpace::tensor, points, prism);
+  for (Eigen::Index q = 0; q < n; ++q) target(0, q) = points(0, q) * points(0, q) * points(0, q) * points(2, q) * points(2, q) * points(2, q);
+  EXPECT_LT(fit_residual<T>(prism, target), loose_tolerance<T>());
+  fe::Matrix<T> pyramid(5, n);
+  fe::orthonormal_polynomials<T, 3>(Shape::pyramid, 1, PolynomialSpace::tensor, points, pyramid);
+  for (Eigen::Index q = 0; q < n; ++q) target(0, q) = points(0, q) * points(1, q) / (1 - points(2, q));
+  EXPECT_LT(fit_residual<T>(pyramid, target), loose_tolerance<T>());
+  fe::Matrix<T> linear(4, n);
+  fe::orthonormal_polynomials<T, 3>(Shape::pyramid, 1, PolynomialSpace::total_degree, points, linear);
+  EXPECT_GT(fit_residual<T>(linear, target), T(1e-3));
+}
+
+TYPED_TEST(PolynomialTest, PyramidApex) {
+  using T = TypeParam;
+  const T tol = std::is_same_v<T, float> ? T(2e-2) : T(1e-5);
+  fe::PointMatrix<T, 3> apex(3, 1), near(3, 1);
+  apex << T(0), T(0), T(1);
+  near << T(0), T(0), T(1) - (std::is_same_v<T, float> ? T(1e-3) : T(1e-7));
+  for (int p = 0; p <= 4; ++p)
+    for (PolynomialSpace space : {PolynomialSpace::tensor, PolynomialSpace::total_degree}) {
+      const int size = fe::orthonormal_size(Shape::pyramid, p, space);
+      fe::Matrix<T> value(size, 1), value_near(size, 1), gradient(size, 3), gradient_near(size, 3), hessian(size, 9);
+      fe::orthonormal_polynomials<T, 3>(Shape::pyramid, p, space, apex, value);
+      fe::orthonormal_polynomials<T, 3>(Shape::pyramid, p, space, near, value_near);
+      fe::orthonormal_polynomials<T, 3>(Shape::pyramid, p, space, apex, gradient, 1);
+      fe::orthonormal_polynomials<T, 3>(Shape::pyramid, p, space, near, gradient_near, 1);
+      EXPECT_TRUE(value.allFinite());
+      EXPECT_TRUE(gradient.allFinite());
+      const T scale = T(1 + p * p * p);
+      EXPECT_LT((value - value_near).cwiseAbs().maxCoeff(), tol * scale) << "p = " << p;
+      EXPECT_LT((gradient - gradient_near).cwiseAbs().maxCoeff(), tol * scale * scale) << "p = " << p;
+      if (space == PolynomialSpace::tensor && p >= 1)
+        EXPECT_THROW((fe::orthonormal_polynomials<T, 3>(Shape::pyramid, p, space, apex, hessian, 2)), std::invalid_argument);
+      else
+        EXPECT_NO_THROW((fe::orthonormal_polynomials<T, 3>(Shape::pyramid, p, space, apex, hessian, 2)));
+    }
 }
 
 TYPED_TEST(PolynomialTest, InvalidArguments) {
@@ -206,6 +278,8 @@ TYPED_TEST(PolynomialTest, InvalidArguments) {
   EXPECT_THROW(fe::orthonormal_size(Shape::quadrangle, {1, 2}, PolynomialSpace::total_degree), std::invalid_argument);
   EXPECT_THROW(fe::orthonormal_size(Shape::line, {1, 2}, PolynomialSpace::tensor), std::invalid_argument);
   EXPECT_THROW(fe::orthonormal_size(Shape::tetrahedron, -1, PolynomialSpace::total_degree), std::invalid_argument);
+  EXPECT_THROW(fe::orthonormal_size(Shape::prism, {1, 1, 2}, PolynomialSpace::tensor), std::invalid_argument);
+  EXPECT_THROW(fe::orthonormal_size(Shape::pyramid, {1, 1, 2}, PolynomialSpace::tensor), std::invalid_argument);
   fe::PointMatrix<T, 2> x(2, 1);
   x << T(0.2), T(0.3);
   fe::Matrix<T> out(4, 1);

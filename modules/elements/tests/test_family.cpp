@@ -27,6 +27,13 @@ TEST(ElementKey, InvalidKeys) {
   EXPECT_THROW(fe::normalize({Family::Lagrange, Shape::triangle, 2, {fe::NodeFamily::gauss_lobatto}}), std::invalid_argument);
   EXPECT_THROW(fe::normalize({Family::RT, Shape::triangle, 2, {fe::NodeFamily::gauss}}), std::invalid_argument);
   EXPECT_THROW(fe::normalize({Family::Lagrange, Shape::line, 2, {fe::NodeFamily::gauss}}), std::invalid_argument);
+  // Prisms and pyramids have no vector family and a single order.
+  EXPECT_THROW(fe::normalize({Family::N1, Shape::pyramid, 1, {}}), std::invalid_argument);
+  EXPECT_THROW(fe::normalize({Family::Lagrange, Shape::pyramid, 2, {fe::NodeFamily::gauss_lobatto}}), std::invalid_argument);
+  EXPECT_THROW(fe::normalize({Family::RT, Shape::prism, 1, {}}), std::invalid_argument);
+  EXPECT_THROW(fe::normalize({Family::Lagrange, Shape::prism, {1, 1, 2}, {}}), std::invalid_argument);
+  EXPECT_THROW(fe::normalize({Family::Lagrange, Shape::prism, 2, {fe::NodeFamily::gauss_lobatto}}), std::invalid_argument);
+  EXPECT_THROW(fe::normalize({Family::DG_points, Shape::prism, 2, {fe::NodeFamily::gauss}}), std::invalid_argument);
 }
 
 TEST(Elements, WrongClassThrows) {

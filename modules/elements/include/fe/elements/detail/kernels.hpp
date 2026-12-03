@@ -45,6 +45,9 @@ struct KernelSpec {
     int degree = 0;
     long double scale = 0;
     std::array<long double, 4> offsets{};
+    // Silvester on the first simplex_dim coordinates only (0: all of them), times the 1D Lagrange factor on nodes[2]
+    // of index indices[f][3] in z (prism).
+    int simplex_dim = 0;
     // Tensor: 1D nodes per direction
     std::array<std::vector<long double>, 3> nodes;
     // Functions: multi-index (barycentric for Silvester, per direction for tensor) and output row
@@ -170,6 +173,8 @@ class GroupKernel final : public Kernel<T, Dim> {
       group.silvester = g.silvester;
       group.degree = g.degree;
       group.scale = static_cast<T>(g.scale);
+      group.simplex_dim = g.simplex_dim > 0 ? g.simplex_dim : Dim;
+      if (g.silvester && group.simplex_dim < Dim) group.lagrange[2] = Lagrange1D<T>(g.nodes[2]);
       for (int v = 0; v < 4; ++v) group.offsets[static_cast<std::size_t>(v)] = static_cast<T>(g.offsets[static_cast<std::size_t>(v)]);
       if (!g.silvester)
         for (int d = 0; d < Dim; ++d) group.lagrange[static_cast<std::size_t>(d)] = Lagrange1D<T>(g.nodes[static_cast<std::size_t>(d)]);
@@ -209,6 +214,7 @@ class GroupKernel final : public Kernel<T, Dim> {
     int degree = 0;
     T scale = T(0);
     std::array<T, 4> offsets{};
+    int simplex_dim = Dim;
     std::array<Lagrange1D<T>, 3> lagrange;
     std::vector<std::array<int, 4>> indices;
     std::vector<int> rows;
@@ -236,18 +242,34 @@ class GroupKernel final : public Kernel<T, Dim> {
   }
 
   /// Algorithm 2 of Smith-Pierce and Mazaheri: cumulative products of the Lagrange factors in each barycentric
-  /// coordinate, then products across the coordinates; derivatives by the product rule and the chain rule.
+  /// coordinate, then products across the coordinates; derivatives by the product rule and the chain rule. On the
+  /// prism, the barycentric coordinates are those of the triangle in (x, y), and each function is multiplied by its
+  /// 1D Lagrange factor in z.
   template <int O, class Write>
   static void silvester(const Group& g, const Point& x, const Write& write) {
-    constexpr int nv = Dim + 1;
+    const int sd = g.simplex_dim;
+    const int nv = sd + 1;
     const int K = g.degree;
     thread_local std::vector<T> P, D, E;  // nv x (K + 1): factor value and derivatives along s_v
     P.resize(static_cast<std::size_t>(nv * (K + 1)));
     D.resize(P.size());
     E.resize(P.size());
-    std::array<T, nv> lambda{};
+    thread_local std::vector<Jet1<T>> Z;  // 1D Lagrange factors in z (prism)
+    if (sd < Dim) {
+      const Lagrange1D<T>& basis = g.lagrange[2];
+      Z.resize(static_cast<std::size_t>(basis.size()));
+      if constexpr (O == 0) {
+        thread_local std::vector<T> values;
+        values.resize(Z.size());
+        basis.values(x(Dim - 1), values.data());
+        for (std::size_t i = 0; i < Z.size(); ++i) Z[i] = {values[i], T(0), T(0)};
+      } else {
+        basis.jets(x(Dim - 1), Z.data());
+      }
+    }
+    std::array<T, 4> lambda{};
     lambda[0] = T(1);
-    for (int i = 0; i < Dim; ++i) {
+    for (int i = 0; i < sd; ++i) {
       lambda[static_cast<std::size_t>(i + 1)] = x(i);
       lambda[0] -= x(i);
     }
@@ -266,11 +288,15 @@ class GroupKernel final : public Kernel<T, Dim> {
         if constexpr (O >= 2) e[m + 1] = e[m] * factor + 2 * d[m] * inverse;
       }
     }
-    // Chain rule: d s_v / d x_a = scale * d lambda_v / d x_a, with lambda_0 = 1 - sum x and lambda_{a+1} = x_a.
-    const auto ds = [&g](int v, int a) { return v == 0 ? -g.scale : (v == a + 1 ? g.scale : T(0)); };
+    // Chain rule: d s_v / d x_a = scale * d lambda_v / d x_a, with lambda_0 = 1 - sum x and lambda_{a+1} = x_a
+    // (a < sd).
+    const auto ds = [&g, sd](int v, int a) {
+      if (a >= sd) return T(0);
+      return v == 0 ? -g.scale : (v == a + 1 ? g.scale : T(0));
+    };
     for (std::size_t f = 0; f < g.rows.size(); ++f) {
       const std::array<int, 4>& j = g.indices[f];
-      std::array<T, nv> pv{}, dv{}, ev{};
+      std::array<T, 4> pv{}, dv{}, ev{};
       for (int v = 0; v < nv; ++v) {
         const std::size_t at = static_cast<std::size_t>(v * (K + 1) + j[static_cast<std::size_t>(v)]);
         pv[static_cast<std::size_t>(v)] = P[at];
@@ -281,7 +307,7 @@ class GroupKernel final : public Kernel<T, Dim> {
       s.v = T(1);
       for (int v = 0; v < nv; ++v) s.v *= pv[static_cast<std::size_t>(v)];
       if constexpr (O >= 1) {
-        std::array<T, nv> gs{};  // derivative along s_v
+        std::array<T, 4> gs{};  // derivative along s_v
         for (int v = 0; v < nv; ++v) {
           T prod = dv[static_cast<std::size_t>(v)];
           for (int w = 0; w < nv; ++w)
@@ -294,7 +320,7 @@ class GroupKernel final : public Kernel<T, Dim> {
           s.g[static_cast<std::size_t>(a)] = sum;
         }
         if constexpr (O >= 2) {
-          std::array<T, nv * nv> hs{};
+          std::array<T, 16> hs{};
           for (int v = 0; v < nv; ++v)
             for (int w = 0; w < nv; ++w) {
               T prod = v == w ? ev[static_cast<std::size_t>(v)] : dv[static_cast<std::size_t>(v)] * dv[static_cast<std::size_t>(w)];
@@ -309,6 +335,16 @@ class GroupKernel final : public Kernel<T, Dim> {
                 for (int w = 0; w < nv; ++w) sum += ds(v, a) * hs[static_cast<std::size_t>(nv * v + w)] * ds(w, b);
               s.h[static_cast<std::size_t>(Dim * a + b)] = sum;
             }
+        }
+      }
+      if constexpr (Dim == 3) {
+        if (sd < Dim) {
+          const Jet1<T>& z = Z[static_cast<std::size_t>(j[3])];
+          J<O> factor;
+          factor.v = z.v;
+          if constexpr (O >= 1) factor.g[2] = z.d1;
+          if constexpr (O >= 2) factor.h[8] = z.d2;
+          s = s * factor;
         }
       }
       write(f, s);

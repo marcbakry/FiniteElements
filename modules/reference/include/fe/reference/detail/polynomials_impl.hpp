@@ -104,6 +104,16 @@ void scaled_jacobi(int m, T alpha, T beta, const Jet<T, Dim, O>& U, const Jet<T,
   }
 }
 
+/// Jet of s^(-n) for s = 1 - z (3D), with s != 0.
+template <class T, int O>
+Jet<T, 3, O> inverse_power_jet(T s, int n) {
+  Jet<T, 3, O> r;
+  r.v = std::pow(s, T(-n));
+  if constexpr (O >= 1) r.g[2] = T(n) * r.v / s;
+  if constexpr (O >= 2) r.h[8] = T(n) * T(n + 1) * r.v / (s * s);
+  return r;
+}
+
 /// Writes a jet into row f of the output, at point q, with the layout of orthonormal_polynomials.
 template <class T, int Dim, int O>
 void write_jet(MatrixOut<T>& out, int f, Eigen::Index q, const Jet<T, Dim, O>& phi) {
@@ -170,6 +180,102 @@ void evaluate_orthonormal(Shape shape, const std::array<int, 3>& p, PolynomialSp
               write_jet<T, Dim, O>(out, f, q, scaled(c, qr * seq[2][k]));
             }
           }
+        }
+      }
+    } else if (shape == Shape::prism) {
+      if constexpr (Dim == 3) {
+        // Dubiner polynomials of (x, y) times sqrt(2k+1) P_k(2z - 1).
+        const int n = p[0];
+        const T xv = x(0, q), yv = x(1, q), zv = x(2, q);
+        thread_local std::vector<J> triangle;
+        triangle.resize(static_cast<std::size_t>((n + 1) * (n + 2) / 2));
+        const J S = affine_jet<T, Dim, O>(T(1) - yv, {T(0), T(-1), T(0)});
+        const J U = affine_jet<T, Dim, O>(T(2) * xv - (T(1) - yv), {T(2), T(1), T(0)});
+        const J t = affine_jet<T, Dim, O>(T(2) * yv - T(1), {T(0), T(2), T(0)});
+        const J tz = affine_jet<T, Dim, O>(T(2) * zv - T(1), {T(0), T(0), T(2)});
+        scaled_jacobi<T, Dim, O>(n, T(0), T(0), U, S, S * S, seq[0].data());
+        scaled_jacobi<T, Dim, O>(n, T(0), T(0), tz, one, one, seq[2].data());
+        for (int k = 0; k <= n; ++k) seq[2][k] = scaled(std::sqrt(T(2 * k + 1)), seq[2][k]);
+        for (int i = 0; i <= n; ++i) {
+          scaled_jacobi<T, Dim, O>(n - i, T(2 * i + 1), T(0), t, one, one, seq[1].data());
+          for (int j = 0; j <= n - i; ++j) {
+            const int d = i + j;
+            triangle[static_cast<std::size_t>(d * (d + 1) / 2 + j)] =
+                scaled(std::sqrt(T((2 * i + 1) * (i + j + 1))), seq[0][i] * seq[1][j]);
+          }
+        }
+        if (space == PolynomialSpace::tensor) {
+          const int nt = (n + 1) * (n + 2) / 2;
+          for (int k = 0; k <= n; ++k)
+            for (int f = 0; f < nt; ++f)
+              write_jet<T, Dim, O>(out, f + nt * k, q, triangle[static_cast<std::size_t>(f)] * seq[2][k]);
+        } else {
+          for (int d = 0; d <= n; ++d)
+            for (int k = 0; k <= d; ++k)
+              for (int j = 0; j <= d - k; ++j) {
+                const int dt = d - k;
+                const int f = d * (d + 1) * (d + 2) / 6 + k * (d + 1) - k * (k - 1) / 2 + j;
+                write_jet<T, Dim, O>(out, f, q, triangle[static_cast<std::size_t>(dt * (dt + 1) / 2 + j)] * seq[2][k]);
+              }
+        }
+      }
+    } else if (shape == Shape::pyramid) {
+      if constexpr (Dim == 3) {
+        // Collapsed coordinates a = x / s, b = y / s, c = z with s = 1 - z. A_i = P_i(2a - 1) s^i and
+        // B_j = P_j(2b - 1) s^j are polynomials. Total degree: A_i B_j P_k^(2i+2j+2,0)(2z - 1), i + j + k <= p.
+        // Tensor (rational space): A_i B_j s^(-min(i,j)) P_k^(2m+2,0)(2z - 1), m = max(i, j), k <= p - m.
+        const int n = p[0];
+        const T xv = x(0, q), yv = x(1, q), zv = x(2, q);
+        const T sv = T(1) - zv;
+        const J S = affine_jet<T, Dim, O>(sv, {T(0), T(0), T(-1)});
+        const J S2 = S * S;
+        const J Ux = affine_jet<T, Dim, O>(T(2) * xv - sv, {T(2), T(0), T(1)});
+        const J Uy = affine_jet<T, Dim, O>(T(2) * yv - sv, {T(0), T(2), T(1)});
+        const J t = affine_jet<T, Dim, O>(T(2) * zv - T(1), {T(0), T(0), T(2)});
+        scaled_jacobi<T, Dim, O>(n, T(0), T(0), Ux, S, S2, seq[0].data());
+        scaled_jacobi<T, Dim, O>(n, T(0), T(0), Uy, S, S2, seq[1].data());
+        if (space == PolynomialSpace::tensor) {
+          const bool apex = sv == T(0);
+          if constexpr (O == 2)
+            if (apex && n >= 1)
+              invalid_argument("orthonormal_polynomials: the second derivatives of the rational pyramid space are "
+                               "unbounded at the apex");
+          int f = 0;
+          for (int k = 0; k <= n; ++k)
+            for (int j = 0; j <= n - k; ++j)
+              for (int i = 0; i <= n - k; ++i, ++f) {
+                const int m = std::max(i, j), r = std::min(i, j);
+                const T c = std::sqrt(T((2 * i + 1) * (2 * j + 1) * (2 * k + 2 * m + 3)) / T(3));
+                if (apex && r > 0) {
+                  // Limit along the axis: zero, except the gradient of i = j = 1, which is
+                  // c P_k^(4,0)(1) (-2, -2, -1).
+                  J phi;
+                  if constexpr (O >= 1) {
+                    if (m == 1) {
+                      const T value = c * jacobi_value(k, T(4), T(0), T(1));
+                      phi.g = {T(-2) * value, T(-2) * value, -value};
+                    }
+                  }
+                  write_jet<T, Dim, O>(out, f, q, phi);
+                  continue;
+                }
+                scaled_jacobi<T, Dim, O>(k, T(2 * m + 2), T(0), t, one, one, seq[2].data());
+                J phi = seq[0][i] * seq[1][j] * seq[2][k];
+                if (r > 0) phi = phi * inverse_power_jet<T, O>(sv, r);
+                write_jet<T, Dim, O>(out, f, q, scaled(c, phi));
+              }
+        } else {
+          for (int i = 0; i <= n; ++i)
+            for (int j = 0; j <= n - i; ++j) {
+              const J ab = seq[0][i] * seq[1][j];
+              scaled_jacobi<T, Dim, O>(n - i - j, T(2 * i + 2 * j + 2), T(0), t, one, one, seq[2].data());
+              for (int k = 0; k <= n - i - j; ++k) {
+                const int d = i + j + k;
+                const T c = std::sqrt(T((2 * i + 1) * (2 * j + 1) * (2 * d + 3)) / T(3));
+                const int f = d * (d + 1) * (d + 2) / 6 + k * (d + 1) - k * (k - 1) / 2 + j;
+                write_jet<T, Dim, O>(out, f, q, scaled(c, ab * seq[2][k]));
+              }
+            }
         }
       }
     } else {

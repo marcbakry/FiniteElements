@@ -138,6 +138,20 @@ TYPED_TEST(MeshOrientation, ReversalKeepsTheGeometry) {
   check_reversal(std::move(line));
 }
 
+TYPED_TEST(MeshOrientation, PrismsAndPyramids) {
+  using T = TypeParam;
+  // mixed_3d lists its cells with both orientations and orients them: every determinant is then positive.
+  auto mesh = fe::test::mixed_3d<T>();
+  for (Index c = 0; c < mesh.num_cells(); ++c) EXPECT_GT(centroid_determinant(mesh, c), T(0)) << "cell " << c;
+  EXPECT_EQ(mesh.orient(), 0);
+  check_reversal(std::move(mesh));
+  for (int p = 1; p <= 3; ++p) {
+    SCOPED_TRACE("order " + std::to_string(p));
+    check_reversal(fe::test::one_cell<T, 3>({Family::Lagrange, Shape::prism, p, {}}));
+    check_reversal(fe::test::one_cell<T, 3>({Family::Lagrange, Shape::pyramid, p, {}}));
+  }
+}
+
 TYPED_TEST(MeshOrientation, ReversalKeepsTheColours) {
   using T = TypeParam;
   fe::Mesh<T, 2> mesh = fe::test::triangle_grid<T>(1, 1, 2);

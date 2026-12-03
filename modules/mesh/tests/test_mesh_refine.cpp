@@ -110,6 +110,58 @@ TYPED_TEST(MeshRefine, ChildrenKeepTheGeometry) {
   check_refinement(mixed, fe::refine(mixed));
 }
 
+/// Checks a refinement of prisms and pyramids (and other cells): the children keep the geometry of their parent, their
+/// measures add up to its measure, and the result is conforming (each boundary facet of the parent gives 4).
+template <class T>
+void check_prisms_and_pyramids(const fe::Mesh<T, 3>& mesh, const fe::Refinement<T, 3, 3>& r) {
+  const T tol = fe::test::tolerance<T>(4000);
+  const fe::PointMatrix<T, 3> xi = inner_points<T, 3>();  // inside every shape, tetrahedra included
+  std::vector<T> measures(static_cast<std::size_t>(mesh.num_cells()), T(0));
+  std::vector<int> children(static_cast<std::size_t>(mesh.num_cells()), 0);
+  for (Index c = 0; c < r.mesh.num_cells(); ++c) {
+    const Index parent = r.parent[static_cast<std::size_t>(c)];
+    ++children[static_cast<std::size_t>(parent)];
+    const auto& map = r.child[static_cast<std::size_t>(c)];
+    EXPECT_GT(map.jacobian.determinant(), T(0)) << "cell " << c;
+    const fe::PointMatrix<T, 3> in_parent = (map.jacobian * xi).colwise() + map.origin;
+    EXPECT_LE((r.mesh.map(c, xi) - mesh.map(parent, in_parent)).norm(), tol) << "cell " << c;
+    measures[static_cast<std::size_t>(parent)] += r.mesh.measure(c);
+  }
+  for (Index c = 0; c < mesh.num_cells(); ++c) {
+    const Shape shape = mesh.cell_shape(c);
+    EXPECT_EQ(children[static_cast<std::size_t>(c)], shape == Shape::pyramid ? 10 : 8) << "cell " << c;
+    EXPECT_TRUE(fe::test::near(measures[static_cast<std::size_t>(c)], mesh.measure(c), tol)) << "cell " << c;
+  }
+  for (Index f = 0; f < r.mesh.num_entities(2); ++f) EXPECT_LE(r.mesh.entity_cells(2, f).size(), 2);
+  EXPECT_EQ(boundary_facets(r.mesh), 4 * boundary_facets(mesh));
+}
+
+TYPED_TEST(MeshRefine, PrismsAndPyramids) {
+  using T = TypeParam;
+  for (int p = 1; p <= 2; ++p) {
+    SCOPED_TRACE("order " + std::to_string(p));
+    const auto prism = fe::test::one_cell<T, 3>(fe::test::lagrange(Shape::prism, p));
+    const auto r = fe::refine(prism);
+    check_prisms_and_pyramids(prism, r);
+    for (Index c = 0; c < r.mesh.num_cells(); ++c) EXPECT_TRUE(r.mesh.cell_key(c) == prism.cell_key(0));
+    const auto pyramid = fe::test::one_cell<T, 3>(fe::test::lagrange(Shape::pyramid, p));
+    const auto s = fe::refine(pyramid);
+    check_prisms_and_pyramids(pyramid, s);
+    // 6 pyramids (1/8 of the volume of the reference element each), then 4 tetrahedra (1/16 each).
+    for (Index c = 0; c < s.mesh.num_cells(); ++c) {
+      const auto& key = s.mesh.cell_key(c);
+      EXPECT_TRUE(key == (c < 6 ? pyramid.cell_key(0) : fe::normalize(fe::test::lagrange(Shape::tetrahedron, p))));
+      EXPECT_NEAR(s.child[static_cast<std::size_t>(c)].jacobian.determinant(), T(1) / T(8), fe::test::tolerance<T>());
+    }
+  }
+  const auto mixed = fe::test::mixed_3d<T>();
+  const auto r = fe::refine(mixed);
+  check_prisms_and_pyramids(mixed, r);
+  // New nodes: the middles of the 36 edges and of the 13 quadrangle faces, and the centre of the hexahedron.
+  EXPECT_EQ(r.mesh.num_nodes(), 16 + 36 + 13 + 1);
+  check_prisms_and_pyramids(r.mesh, fe::refine(r.mesh));
+}
+
 TYPED_TEST(MeshRefine, NewNodes) {
   using T = TypeParam;
   // Order 1: a node in the middle of each edge (and of each quadrangle face and hexahedron)

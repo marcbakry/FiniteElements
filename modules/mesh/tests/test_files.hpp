@@ -166,6 +166,16 @@ inline std::vector<ReferenceCell> vtk_reference(bool vtu) {
   return table;
 }
 
+/// The cells of the VTK files of wedges and pyramids, in the order of data/generate.py; colour = 100 + position: wedges
+/// of orders 1 and 2, Lagrange wedges of orders 2, 3, 4, the pyramid.
+inline std::vector<ReferenceCell> vtk_prism_pyramid_reference() {
+  const std::vector<ElementKey> keys{lagrange(Shape::prism, 1), lagrange(Shape::prism, 2), lagrange(Shape::prism, 2),
+                                     lagrange(Shape::prism, 3), lagrange(Shape::prism, 4), lagrange(Shape::pyramid, 1)};
+  std::vector<ReferenceCell> table;
+  for (const ElementKey& key : keys) table.push_back({100 + static_cast<int>(table.size()), key});
+  return table;
+}
+
 /// Reads a reference file for every dimension: cells, cell colours, and the colours of the nodes (point i of the
 /// file has colour i).
 template <class T>

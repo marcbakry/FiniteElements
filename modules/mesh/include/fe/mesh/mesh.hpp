@@ -146,6 +146,12 @@ class Mesh {
   /// True if no facet is hanging. Only non-conforming refinement creates hanging facets, so a mesh built from cells or
   /// read from a file is conforming.
   bool conforming() const noexcept { return connectivity_.hanging().empty(); }
+  /// Across a hanging facet, from a fine side: the map from facet `facet` of `cell` (its reference coordinates eta, in
+  /// the parametrization of module 0, entity_map<Dim - 1>(facet) of the cell's shape) into the reference coordinates of
+  /// the coarse cell, the first cell of neighbours(cell, facet) whose facet is not this one (the only one, except at a
+  /// junction of surface cells): xi = origin + jacobian * eta. Throws std::invalid_argument for a cell or a facet out of
+  /// range, and for a facet that is not the fine side of a hanging facet.
+  AffineMap<T, Dim, (Dim >= 1 ? Dim - 1 : 0)> hanging_map(Index cell, int facet) const;
 
   // --- geometry of one cell ---
   // The points are reference points of the cell, one per column (Dim x n). At arbitrary points, the basis of the
@@ -176,12 +182,14 @@ class Mesh {
 
   /// Length, area or volume (1 for a point), with a quadrature rule of module 0: of degree Dim (p - 1) on simplices of
   /// order p and Dim p - 1 per direction on tensor cells when Dim = SpaceDim, so that it is exact for det J; of degree
-  /// 2p + 2 otherwise (sqrt(det(J^T J)) is not a polynomial). The integrand is |det J|.
+  /// Dim p - 1 on prisms and pyramids (exact on prisms and on affine pyramids); of degree 2p + 2 otherwise
+  /// (sqrt(det(J^T J)) is not a polynomial). The integrand is |det J|.
   T measure(Index cell) const;
   /// Characteristic size.
   T size(Index cell, CellSize kind = CellSize::diameter) const;
   /// Quality of every cell (1 for the ideal cell): one value per cell. Throws std::invalid_argument for radius_ratio
-  /// unless every cell is a simplex.
+  /// unless every cell is a simplex, and for mean_ratio if a cell is a pyramid. The ideal prism is the right prism on
+  /// an equilateral triangle, as high as its edges.
   void quality(Quality indicator, Eigen::Ref<Vector<T>> out) const;
   Vector<T> quality(Quality indicator) const;
 
@@ -204,7 +212,8 @@ class Mesh {
 
   /// Reverses the orientation of one cell, or of every cell, without changing the geometry: the nodes, high-order
   /// nodes included, are permuted by a reflection of the reference element (simplices: vertices 1 and 2 swapped;
-  /// lines, quadrangles, hexahedra: x -> 1 - x). A point has no orientation.
+  /// lines, quadrangles, hexahedra: x -> 1 - x; prisms: vertices 1 and 2, 4 and 5 swapped; pyramids: vertices 1 and 3
+  /// swapped). A point has no orientation.
   void reverse_orientation(Index cell);
   void reverse_orientation();
   /// Orients the cells consistently and returns the number of reversed cells:

@@ -20,6 +20,7 @@ using test::error_of;
 using test::hex_grid;
 using test::kuhn_cube;
 using test::lift;
+using test::mixed_3d;
 using test::mixed_mesh;
 using test::octahedron;
 using test::one_cell;
@@ -193,6 +194,23 @@ TYPED_TEST(SpaceValuesL2, Dg) {
   expect_mapped(FunctionSpace(surface, Family::DG, 1), "DG 1 on a curved surface");
   const Mesh<T, 1, 3> helix = wire<T, 3>(4);
   expect_mapped(FunctionSpace(helix, Family::DG_points, 2), "DG_points 2 on a helix");
+}
+
+TYPED_TEST(SpaceValuesL2, PrismsAndPyramids) {
+  using T = TypeParam;
+  const Mesh<T, 3> mixed = shuffled(half_reversed(mixed_3d<T>()), 3);
+  const Mesh<T, 3> extruded =
+      shuffled(half_reversed(bent(extrude<3>(mixed_mesh<T>(2), Eigen::Matrix<T, 3, 1>(T(0), T(0), T(1)), 2, 2))), 4);
+  const Mesh<T, 3> pyramid = shuffled(one_cell<T, 3>({Family::Lagrange, Shape::pyramid, 2, {}}), 5);
+  SpaceOptions total;
+  total.element.space = PolynomialSpace::total_degree;
+  expect_mapped(FunctionSpace(mixed, Family::DG, 2), "DG 2 on mixed cells");
+  expect_mapped(FunctionSpace(mixed, Family::DG_points, 3), "DG_points 3 on mixed cells");
+  expect_mapped(FunctionSpace(mixed, Family::DG, 2, total), "DG 2 (P_2 on every cell) on mixed cells");
+  expect_mapped(FunctionSpace(extruded, Family::DG_points, 2, l2_piola()), "DG_points 2 with l2_piola on prisms");
+  expect_mapped(FunctionSpace(pyramid, Family::DG, 2), "DG 2 on a curved pyramid");
+  expect_integrals(mixed, "DG_points 0 on mixed cells");
+  expect_integrals(extruded, "DG_points 0 on curved prisms and hexahedra");
 }
 
 TYPED_TEST(SpaceValuesL2, BrokenSpaces) {

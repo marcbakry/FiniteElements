@@ -25,6 +25,7 @@ using test::facet_tangents;
 using test::hex_grid;
 using test::kuhn_cube;
 using test::lift;
+using test::mixed_3d;
 using test::mixed_mesh;
 using test::octahedron;
 using test::one_cell;
@@ -392,6 +393,40 @@ TYPED_TEST(SpaceFacets, SharedTables) {
       EXPECT_EQ(a.num_points(), line.size());
     }
   }
+}
+
+TYPED_TEST(SpaceFacets, PrismsAndPyramids) {
+  using T = TypeParam;
+  // The facet reinits take a triangle or a quadrangle rule from the shape of each facet.
+  const Mesh<T, 3> mixed = shuffled(half_reversed(mixed_3d<T>()), 11);
+  const Mesh<T, 3> extruded =
+      shuffled(half_reversed(bent(extrude<3>(mixed_mesh<T>(2), Eigen::Matrix<T, 3, 1>(T(0), T(0), T(1)), 2, 2))), 12);
+  const Mesh<T, 3> pyramid = shuffled(one_cell<T, 3>({Family::Lagrange, Shape::pyramid, 2, {}}), 3);
+  expect_shared(mixed, "mixed cells, half reversed");
+  expect_shared(extruded, "curved prisms and hexahedra, half reversed");
+  expect_same_values(FunctionSpace(mixed, Family::Lagrange, 3), "Lagrange 3 on mixed cells");
+  expect_same_values(FunctionSpace(extruded, Family::Lagrange, 2), "Lagrange 2 on curved prisms and hexahedra");
+  expect_same_values(FunctionSpace(pyramid, Family::DG, 2), "DG 2 on a curved pyramid");
+  expect_theorem(FunctionSpace(mixed, Family::Lagrange, 3), "Lagrange 3 on mixed cells");
+  expect_theorem(FunctionSpace(mixed, Family::DG_points, 2), "DG_points 2 on mixed cells");
+  expect_theorem(FunctionSpace(extruded, Family::Lagrange, 2), "Lagrange 2 on curved prisms and hexahedra");
+  expect_boundary(mixed, "mixed cells, half reversed");
+  expect_boundary(extruded, "curved prisms and hexahedra, half reversed");
+  expect_boundary(pyramid, "curved pyramid");
+  expect_continuous(FunctionSpace(mixed, Family::Lagrange, 4), "Lagrange 4 on mixed cells");
+  const Mesh<T, 3> turned = rotated(mixed_3d<T>(), 4);
+  expect_continuous(FunctionSpace(turned, Family::Lagrange, 4), "Lagrange 4 on turned mixed cells");
+  // A rule on another shape than the facet.
+  const FunctionSpace space(mixed, Family::Lagrange, 1);
+  CellValues values(space);
+  Index prism = 0;
+  while (mixed.cell_shape(prism) != Shape::prism) ++prism;
+  EXPECT_EQ(error_of([&] { values.reinit(prism, 0, quadrature<T, 2>(Shape::quadrangle, 2)); }),
+            "fe: CellValues::reinit: the rule is on a quadrangle and facet 0 of cell " + std::to_string(prism) +
+                " is a triangle");
+  EXPECT_EQ(error_of([&] { values.reinit(prism, 2, quadrature<T, 2>(Shape::triangle, 2)); }),
+            "fe: CellValues::reinit: the rule is on a triangle and facet 2 of cell " + std::to_string(prism) +
+                " is a quadrangle");
 }
 
 TYPED_TEST(SpaceFacets, Errors) {

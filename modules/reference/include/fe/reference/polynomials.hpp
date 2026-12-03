@@ -29,7 +29,8 @@ void gauss_lobatto_jacobi(int n, T alpha, T beta, Vector<T>& points, Vector<T>& 
 /// Polynomial spaces.
 enum class PolynomialSpace : std::uint8_t {
   total_degree,  ///< P_p, on every shape
-  tensor         ///< Q_p, one degree per direction: line, quadrangle, hexahedron
+  tensor         ///< Q_p, one degree per direction: line, quadrangle, hexahedron; the Lagrange space on the prism
+                 ///< (P_p of the triangle times P_p of the line) and on the pyramid (rational space, see below)
 };
 
 /// Number of orthonormal polynomials of a space on a shape. Throws std::invalid_argument for invalid degrees (see
@@ -37,13 +38,20 @@ enum class PolynomialSpace : std::uint8_t {
 int orthonormal_size(Shape shape, Orders degrees, PolynomialSpace space);
 
 /// Orthonormal polynomials on a reference element, at the points x: products of Legendre polynomials (line,
-/// quadrangle, hexahedron) or Dubiner polynomials (triangle, tetrahedron). They are normalised so that the mean
-/// value of phi_i phi_j over the element is delta_ij, hence phi_0 = 1.
+/// quadrangle, hexahedron), Dubiner polynomials (triangle, tetrahedron), Dubiner polynomials of (x, y) times Legendre
+/// polynomials of z (prism), or collapsed Jacobi products (pyramid). They are normalised so that the mean value of
+/// phi_i phi_j over the element is delta_ij, hence phi_0 = 1.
 ///
-/// Degrees: one per direction for the tensor space, a single one for the total-degree space; simplices only have
-/// the total-degree space. Ordering, with (i, j, k) the degrees in the successive (collapsed, on simplices)
-/// coordinates: tensor space with i varying fastest, then j, then k; total-degree space by increasing total degree,
-/// then by increasing j (2D), or by increasing k and then j (3D).
+/// Degrees: one per direction for the tensor space on the line, the quadrangle and the hexahedron, a single one
+/// otherwise; simplices only have the total-degree space. On the prism, the tensor space is P_p of the triangle
+/// times P_p of the line. On the pyramid, it is the rational space of Bergot, Cohen and Durufle: with a = x/(1-z),
+/// b = y/(1-z), the functions P_i(2a-1) P_j(2b-1) (1-z)^max(i,j) P_k^(2max(i,j)+2,0)(2z-1) for i, j <= p and
+/// k <= p - max(i,j). At the apex, its first derivatives are their limits along the axis x = y = 0, and its second
+/// derivatives throw std::invalid_argument (they are unbounded) for p >= 1.
+///
+/// Ordering, with (i, j, k) the degrees in the successive (collapsed, on simplices and pyramids) coordinates: tensor
+/// space with i varying fastest, then j, then k (on the prism, the triangle index of the Dubiner polynomial, then k);
+/// total-degree space by increasing total degree, then by increasing j (2D), or by increasing k and then j (3D).
 ///
 /// Output layout: derivative = 0, out is size x n; derivative = 1, size x (Dim*n), column Dim*q + a holds the
 /// derivative along x_a at point q; derivative = 2, size x (Dim*Dim*n), column Dim*Dim*q + Dim*a + b holds the

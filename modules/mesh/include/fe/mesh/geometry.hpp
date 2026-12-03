@@ -101,7 +101,7 @@ enum class Quality : std::uint8_t {
   scaled_jacobian,  ///< min det J / max |det J| over the nodes: every shape and order; <= 0 for an inverted or folded
                     ///< cell (on surfaces and lines, sqrt(det(J^T J)) >= 0 measures the distortion only)
   mean_ratio,       ///< Liu-Joe mean ratio of the simplex of the vertices (simplices), mean over the corner simplices
-                    ///< (quadrangles, hexahedra); negative for an inverted cell
+                    ///< (quadrangles, hexahedra, prisms); negative for an inverted cell; throws for pyramids
   edge_ratio,       ///< shortest edge / longest edge, straight distances between the vertices
   radius_ratio      ///< Dim * inradius / circumradius of the simplex of the vertices (simplices only; throws otherwise)
 };
