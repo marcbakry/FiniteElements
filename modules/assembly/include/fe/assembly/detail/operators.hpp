@@ -43,6 +43,8 @@ struct TermBuffers {
   Matrix<Scalar> product;           ///< the local block of one copy
   Matrix<Scalar> datum;             ///< a datum times the weights
   Matrix<T> real, imag;             ///< parts of a product of a real block and a complex one
+  Matrix<Scalar> at_points;         ///< products: the trial operator applied to the local columns, at the points
+  Matrix<Scalar> weighted;          ///< products: the same times the weights and K
 };
 
 /// out += a * y^T, a real (T) and y of type Scalar.
@@ -296,6 +298,91 @@ void add_bilinear_term(Operator test_op, const OperatorShape& ts, const CellValu
     }
   }
   add_product(out, bt, b.y, b);
+}
+
+/// at = bs^T in, bs real (T) and in of type Scalar.
+template <class Scalar, class T, class In>
+void transposed_product(const MatrixView<T>& bs, const In& in, Matrix<Scalar>& at, TermBuffers<Scalar, T>& b) {
+  if constexpr (std::is_same_v<Scalar, T>) {
+    at.noalias() = bs.transpose() * in;
+  } else {
+    b.real.noalias() = bs.transpose() * in.real();
+    b.imag.noalias() = bs.transpose() * in.imag();
+    at.resize(b.real.rows(), b.real.cols());
+    at.real() = b.real;
+    at.imag() = b.imag;
+  }
+}
+
+/// out += bt y, bt real (T) and y of type Scalar.
+template <class Scalar, class T, class Out>
+void add_left_product(Out&& out, const MatrixView<T>& bt, const Matrix<Scalar>& y, TermBuffers<Scalar, T>& b) {
+  if constexpr (std::is_same_v<Scalar, T>) {
+    out.noalias() += bt * y;
+  } else {
+    b.real.noalias() = bt * y.real();
+    b.imag.noalias() = bt * y.imag();
+    out.real() += b.real;
+    out.imag() += b.imag;
+  }
+}
+
+/// Adds to `out` (copies_t vt.size() rows) the product of the local block of the term of add_bilinear_term with `in`
+/// (copies_s vs.size() rows, as many columns as `out`), without forming the block: the trial operator applied to `in`
+/// at the points, times the weight and K at each point, then the test operator.
+template <class Scalar, class T, int Dt, int Ds, int SpaceDim, class In, class Out>
+void apply_bilinear_term(Operator test_op, const OperatorShape& ts, const CellValues<T, Dt, SpaceDim>& vt,
+                         int copies_t, Operator trial_op, const OperatorShape& ss,
+                         const CellValues<T, Ds, SpaceDim>& vs, int copies_s, const Material<Scalar, T, SpaceDim>& k,
+                         const TermGeometry<T, SpaceDim>& g, bool on_t, bool on_s, const In& in, Out&& out,
+                         TermBuffers<Scalar, T>& b) {
+  using Kind = typename Material<Scalar, T, SpaceDim>::Kind;
+  const int n = g.n;
+  FE_ASSERT(vt.num_points() == n && vs.num_points() == n);
+  FE_ASSERT(in.cols() == out.cols());
+  const VectorView<T> w = g.w();
+  const int a = ts.components;
+  const int bb = ss.components;
+  const bool scalar_k = k.kind == Kind::constant || (k.kind == Kind::function && k.rows(a, bb) == 1);
+  if (k.kind == Kind::function || k.kind == Kind::tensor) evaluate(k, g, k.rows(a, bb), b.k);
+  const auto factor = [&](int q) -> Scalar { return k.kind == Kind::constant ? w(q) * k.value : w(q) * b.k(0, q); };
+
+  // Both operators applied copy by copy, with a scalar K: the operators of one copy, applied to every copy.
+  if (ts.per_copy && ss.per_copy && copies_t == copies_s && ts.copy_components == ss.copy_components && scalar_k) {
+    const int c1 = ts.copy_components;
+    const MatrixView<T> bt = copy_block(vt, test_op, c1, b.copy_test, g, on_t);
+    const MatrixView<T> bs = copy_block(vs, trial_op, c1, b.copy_trial, g, on_s);
+    const Index st = vt.size();
+    const Index sv = vs.size();
+    for (int c = 0; c < copies_t; ++c) {
+      transposed_product(bs, in.middleRows(c * sv, sv), b.at_points, b);
+      for (int q = 0; q < n; ++q) b.at_points.middleRows(static_cast<Index>(c1) * q, c1) *= factor(q);
+      add_left_product(out.middleRows(c * st, st), bt, b.at_points, b);
+    }
+    return;
+  }
+
+  // In general: the trial operator at the points (component l at point q in row bb q + l), times the weight and K
+  // (a rows per point), then the test operator.
+  const MatrixView<T> bs = field_block(vs, trial_op, ss, copies_s, b.copy_trial, b.trial, g, on_s);
+  FE_ASSERT(bs.rows() == in.rows());
+  transposed_product(bs, in, b.at_points, b);
+  b.weighted.resize(static_cast<Index>(a) * n, in.cols());
+  for (int q = 0; q < n; ++q) {
+    const auto u = b.at_points.middleRows(static_cast<Index>(bb) * q, bb);
+    auto d = b.weighted.middleRows(static_cast<Index>(a) * q, a);
+    if (scalar_k) {
+      d = factor(q) * u;
+    } else if (k.kind == Kind::matrix) {
+      d.noalias() = (Scalar(w(q)) * k.matrix) * u;
+    } else {
+      const Eigen::Map<const Matrix<Scalar>> kq(b.k.col(q).data(), a, bb);
+      d.noalias() = (Scalar(w(q)) * kq) * u;
+    }
+  }
+  const MatrixView<T> bt = field_block(vt, test_op, ts, copies_t, b.copy_test, b.test, g, on_t);
+  FE_ASSERT(bt.rows() == out.rows());
+  add_left_product(out, bt, b.weighted, b);
 }
 
 /// Adds the integral of (A_test v)^T f to `out`, the local rows of the field (one column).

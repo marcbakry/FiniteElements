@@ -24,10 +24,6 @@ Index domain_cells(const Domain& domain) noexcept {
   }
 }
 
-inline std::string counted(Index n, const char* one, const char* many) {
-  return std::to_string(n) + " " + (n == 1 ? one : many);
-}
-
 /// The linear form of one term that an error function integrates, after every check of errors.hpp but that of the
 /// squares.
 template <class Scalar, class Space, class Domain, class F>

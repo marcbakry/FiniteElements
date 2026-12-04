@@ -49,5 +49,6 @@
 #include "fe/assembly/assemble.hpp"
 #include "fe/assembly/errors.hpp"
 #include "fe/assembly/forms.hpp"
+#include "fe/assembly/matrix_free.hpp"
 #include "fe/assembly/system.hpp"
 #endif

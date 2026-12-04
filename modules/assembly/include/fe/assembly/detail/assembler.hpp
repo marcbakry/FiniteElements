@@ -39,6 +39,11 @@ inline int thread_count(int threads, const char* where) {
   return threads;
 }
 
+/// n followed by the singular or the plural, for the messages.
+inline std::string counted(Index n, const char* one, const char* many) {
+  return std::to_string(n) + " " + (n == 1 ? one : many);
+}
+
 /// Assembles a bilinear form, a linear form on the same test space, or both in one pass (a or l may be null). The terms
 /// on the mesh of the spaces (operator terms and kernels) need both spaces on it, which the forms check; the operator
 /// terms on derived meshes may have their spaces on different meshes.
@@ -108,45 +113,48 @@ class Assembler {
       }
       return;
     }
-    // Rounds: each thread computes a contiguous chunk of items into its buffer, then the buffers are added in the
-    // order of the items, so the result does not depend on the timing of the threads.
-    const int p = threads_;
-    std::vector<std::unique_ptr<Workspace>> spaces;
-    for (int t = 0; t < p; ++t) spaces.push_back(std::make_unique<Workspace>(*this));
-    std::vector<Buffer> buffers(static_cast<std::size_t>(p));
-    const std::size_t chunk = 256;
-    for (std::size_t start = 0; start < n; start += chunk * static_cast<std::size_t>(p)) {
-      std::vector<std::exception_ptr> errors(static_cast<std::size_t>(p));
-      const auto work = [&](int t) {
-        try {
-          const std::size_t begin = std::min(n, start + chunk * static_cast<std::size_t>(t));
-          const std::size_t end = std::min(n, begin + chunk);
-          Workspace& ws = *spaces[static_cast<std::size_t>(t)];
+    std::vector<Buffer> buffers(static_cast<std::size_t>(threads_));
+    rounds(
+        [&](const Item& item, Workspace& ws, int t) {
+          compute(item, ws);
+          buffers[static_cast<std::size_t>(t)].record(item, ws, columns_);
+        },
+        [&](int t) {
           Buffer& buffer = buffers[static_cast<std::size_t>(t)];
-          for (std::size_t i = begin; i < end; ++i) {
-            compute(items_[i], ws);
-            buffer.record(items_[i], ws, columns_);
-          }
-        } catch (...) {
-          errors[static_cast<std::size_t>(t)] = std::current_exception();
-        }
-      };
-      std::vector<std::thread> pool;
-      try {
-        for (int t = 1; t < p; ++t) pool.emplace_back(work, t);
-      } catch (...) {
-        for (std::thread& thread : pool) thread.join();
-        throw;
+          buffer.replay(*this, A, B);
+          buffer.clear();
+        });
+  }
+
+  // --- The products of matrix_free.hpp ---
+
+  /// Adds the product of the matrix of the bilinear form with `columns` columns, item after item, without the matrix:
+  /// gather(cols, xlocal) puts the entries at the columns of an item into xlocal (cols.size() x columns), and
+  /// scatter(rows, values) adds its local product, rows.size() x columns entries by columns. The local products are
+  /// scattered in the order of the items for any number of threads.
+  template <class Gather, class Scatter>
+  void products(Index columns, Gather&& gather, Scatter&& scatter) const {
+    FE_ASSERT(a_ != nullptr && l_ == nullptr);
+    const std::size_t n = items_.size();
+    if (threads_ == 1 || n <= 1) {
+      Workspace ws(*this);
+      for (const Item& item : items_) {
+        product(item, gather, columns, ws);
+        scatter(ws.rows_view, static_cast<const Scalar*>(ws.ylocal.data()));
       }
-      work(0);
-      for (std::thread& thread : pool) thread.join();
-      for (const std::exception_ptr& error : errors)
-        if (error) std::rethrow_exception(error);
-      for (Buffer& buffer : buffers) {
-        buffer.replay(*this, A, B);
-        buffer.clear();
-      }
+      return;
     }
+    std::vector<ProductBuffer> buffers(static_cast<std::size_t>(threads_));
+    rounds(
+        [&](const Item& item, Workspace& ws, int t) {
+          product(item, gather, columns, ws);
+          buffers[static_cast<std::size_t>(t)].record(ws);
+        },
+        [&](int t) {
+          ProductBuffer& buffer = buffers[static_cast<std::size_t>(t)];
+          buffer.replay(scatter, columns);
+          buffer.clear();
+        });
   }
 
   // --- The error functions of errors.hpp ---
@@ -270,6 +278,7 @@ class Assembler {
     PointMatrix<T, Dim> xi_test;
     PointMatrix<T, TrialDim> xi_trial;
     Vector<Scalar> coefficients;  ///< the error functions: the coefficients of the field on a cell
+    Matrix<Scalar> xlocal, ylocal;  ///< the products: the entries at the columns of an item, and its local product
   };
 
   /// Local matrices and right sides of one thread, kept until the round ends.
@@ -313,6 +322,70 @@ class Assembler {
       items.clear();
     }
   };
+
+  /// Local products of one thread, kept until the round ends: the rows of each, and its values by columns.
+  struct ProductBuffer {
+    std::vector<Index> sizes;
+    std::vector<Index> dofs;
+    std::vector<Scalar> values;
+
+    void record(const Workspace& ws) {
+      sizes.push_back(ws.rows_view.size());
+      dofs.insert(dofs.end(), ws.rows_view.begin(), ws.rows_view.end());
+      values.insert(values.end(), ws.ylocal.data(), ws.ylocal.data() + ws.ylocal.size());
+    }
+    template <class Scatter>
+    void replay(Scatter& scatter, Index columns) const {
+      std::size_t dof = 0, value = 0;
+      for (const Index m : sizes) {
+        scatter(Span<Index>(dofs.data() + dof, m), values.data() + value);
+        dof += static_cast<std::size_t>(m);
+        value += static_cast<std::size_t>(m * columns);
+      }
+    }
+    void clear() {
+      sizes.clear();
+      dofs.clear();
+      values.clear();
+    }
+  };
+
+  /// The items in rounds over the threads: each thread calls work(item, ws, t) on a contiguous chunk of items with its
+  /// own workspace, then flush(t) is called for every thread in order once they have all finished, so that what the
+  /// threads keep is added in the order of the items, whatever their timing.
+  template <class Work, class Flush>
+  void rounds(Work&& work, Flush&& flush) const {
+    const std::size_t n = items_.size();
+    const int p = threads_;
+    std::vector<std::unique_ptr<Workspace>> spaces;
+    for (int t = 0; t < p; ++t) spaces.push_back(std::make_unique<Workspace>(*this));
+    const std::size_t chunk = 256;
+    for (std::size_t start = 0; start < n; start += chunk * static_cast<std::size_t>(p)) {
+      std::vector<std::exception_ptr> errors(static_cast<std::size_t>(p));
+      const auto task = [&](int t) {
+        try {
+          const std::size_t begin = std::min(n, start + chunk * static_cast<std::size_t>(t));
+          const std::size_t end = std::min(n, begin + chunk);
+          Workspace& ws = *spaces[static_cast<std::size_t>(t)];
+          for (std::size_t i = begin; i < end; ++i) work(items_[i], ws, t);
+        } catch (...) {
+          errors[static_cast<std::size_t>(t)] = std::current_exception();
+        }
+      };
+      std::vector<std::thread> pool;
+      try {
+        for (int t = 1; t < p; ++t) pool.emplace_back(task, t);
+      } catch (...) {
+        for (std::thread& thread : pool) thread.join();
+        throw;
+      }
+      task(0);
+      for (std::thread& thread : pool) thread.join();
+      for (const std::exception_ptr& error : errors)
+        if (error) std::rethrow_exception(error);
+      for (int t = 0; t < p; ++t) flush(t);
+    }
+  }
 
   template <class MatrixSink, class RhsSink>
   void emit(const Item& item, Span<Index> rows, Span<Index> cols, const Scalar* matrix, const Scalar* rhs,
@@ -589,16 +662,27 @@ class Assembler {
       place_space<E, TrialTraits>(*ws.s, *trial_, d.trial_on, derived, c, item.trial_cell, rule, ws, ws.xi_trial);
   }
 
-  /// The local matrix and right sides of an item, into ws.local, ws.rhs, ws.rows_view and ws.cols_view.
-  void compute(const Item& item, Workspace& ws) const {
-    const bool distinct = ws.s != nullptr && static_cast<const void*>(ws.s) != static_cast<const void*>(ws.t);
-    const TestValues* ta = nullptr;
-    const TrialValues* sa = nullptr;
+  /// An item placed by place(): the geometry of its points, its derived mesh (null on the mesh of the spaces), the
+  /// values across an interior facet, and whether the spaces live on the integration mesh (see copy_block).
+  struct Placed {
     TermGeometry<T, SpaceDim> g;
     const DomainInfo* domain = nullptr;
+    const TestValues* ta = nullptr;
+    const TrialValues* sa = nullptr;
+    bool on_t = true, on_s = true;
+  };
+
+  /// Places the values of the spaces on the points of an item, and its DOFs into ws.rows_view and ws.cols_view: the
+  /// part of compute and product before the terms.
+  Placed place(const Item& item, Workspace& ws) const {
+    const bool distinct = ws.s != nullptr && static_cast<const void*>(ws.s) != static_cast<const void*>(ws.t);
+    Placed p;
+    TermGeometry<T, SpaceDim>& g = p.g;
     if (item.region == Region::derived) {
-      domain = &domains_[static_cast<std::size_t>(item.domain)];
-      dispatch(domain->dim, [&](auto e) { place_derived<decltype(e)::value>(item, *domain, ws, g); });
+      p.domain = &domains_[static_cast<std::size_t>(item.domain)];
+      dispatch(p.domain->dim, [&](auto e) { place_derived<decltype(e)::value>(item, *p.domain, ws, g); });
+      p.on_t = p.domain->test_on;
+      p.on_s = p.domain->trial_on;
     } else if constexpr (Dim == TrialDim) {
       // The terms on the mesh of the spaces: both spaces live on it.
       const MeshType& mesh = TestTraits::mesh(*test_);
@@ -614,8 +698,8 @@ class Assembler {
         if (item.region == Region::interior) {
           ws.ta->reinit_across(item.cell, item.facet, rule);
           if (distinct) ws.sa->reinit_across(item.cell, item.facet, rule);
-          ta = ws.ta;
-          sa = ws.sa;
+          p.ta = ws.ta;
+          p.sa = ws.sa;
         }
       }
       const auto& first = TestTraits::field(*ws.t, 0);
@@ -625,38 +709,46 @@ class Assembler {
     } else {
       FE_ASSERT(false);  // a form between spaces on different meshes has terms on derived meshes only
     }
-    // The points and the normals of the mesh of the spaces, computed when a term needs them.
-    const auto geometry = [&](bool points, bool normals) {
-      if (domain != nullptr) return;
-      const auto& first = TestTraits::field(*ws.t, 0);
-      if (points && g.points == nullptr) g.points = first.points().data();
-      if (normals && g.normals == nullptr) g.normals = first.normals().data();
-    };
-    const bool on_t = domain == nullptr || domain->test_on;
-    const bool on_s = domain == nullptr || domain->trial_on;
-    // A term applies to the item if it is on its mesh and selects its colour.
-    const auto applies = [&](const TermDomain& d, const std::vector<int>& colors) {
-      if (item.region == Region::derived ? !d.derived || d.mesh != domain->mesh : d.derived) return false;
-      return selects(colors, item.color);
-    };
-    const auto needs_points = [](const auto& material) {
-      return material.kind == decltype(material.kind)::function || material.kind == decltype(material.kind)::tensor;
-    };
 
     // The DOFs of the rows and the columns.
     if (item.region == Region::interior) {
       ws.rows.assign(ws.t->dofs().begin(), ws.t->dofs().end());
-      ws.rows.insert(ws.rows.end(), ta->dofs().begin(), ta->dofs().end());
+      ws.rows.insert(ws.rows.end(), p.ta->dofs().begin(), p.ta->dofs().end());
       ws.rows_view = Span<Index>(ws.rows.data(), static_cast<Index>(ws.rows.size()));
       if (ws.s != nullptr) {
         ws.cols.assign(ws.s->dofs().begin(), ws.s->dofs().end());
-        ws.cols.insert(ws.cols.end(), sa->dofs().begin(), sa->dofs().end());
+        ws.cols.insert(ws.cols.end(), p.sa->dofs().begin(), p.sa->dofs().end());
         ws.cols_view = Span<Index>(ws.cols.data(), static_cast<Index>(ws.cols.size()));
       }
     } else {
       ws.rows_view = ws.t->dofs();
       if (ws.s != nullptr) ws.cols_view = ws.s->dofs();
     }
+    return p;
+  }
+
+  /// The points and the normals of the mesh of the spaces, set in p.g when a term needs them.
+  void geometry(Placed& p, const Workspace& ws, bool points, bool normals) const {
+    if (p.domain != nullptr) return;
+    const auto& first = TestTraits::field(*ws.t, 0);
+    if (points && p.g.points == nullptr) p.g.points = first.points().data();
+    if (normals && p.g.normals == nullptr) p.g.normals = first.normals().data();
+  }
+
+  /// True if a term applies to a placed item: it is on the mesh of the item and selects its colour.
+  static bool applies(const Item& item, const Placed& p, const TermDomain& d, const std::vector<int>& colors) {
+    if (item.region == Region::derived ? !d.derived || d.mesh != p.domain->mesh : d.derived) return false;
+    return selects(colors, item.color);
+  }
+
+  template <class M>
+  static bool needs_points(const M& material) {
+    return material.kind == M::Kind::function || material.kind == M::Kind::tensor;
+  }
+
+  /// The local matrix and right sides of an item, into ws.local, ws.rhs, ws.rows_view and ws.cols_view.
+  void compute(const Item& item, Workspace& ws) const {
+    Placed p = place(item, ws);
     const Index m = ws.rows_view.size();
     const Index n = ws.cols_view.size();
 
@@ -664,14 +756,14 @@ class Assembler {
       ws.local.setZero(m, n);
       if (item.region == Region::cells || item.region == Region::derived)
         for (const auto& term : a_->operator_terms_) {
-          if (!applies(term.domain, term.colors)) continue;
-          geometry(needs_points(term.k), needs_normal(term.test_op) || needs_normal(term.trial_op));
+          if (!applies(item, p, term.domain, term.colors)) continue;
+          geometry(p, ws, needs_points(term.k), needs_normal(term.test_op) || needs_normal(term.trial_op));
           const auto& vt = TestTraits::field(*ws.t, term.test_field);
           const auto& vs = TrialTraits::field(*ws.s, term.trial_field);
           const int ct = TestTraits::copies(*test_, term.test_field);
           const int cs = TrialTraits::copies(*trial_, term.trial_field);
-          add_bilinear_term(term.test_op, term.test_shape, vt, ct, term.trial_op, term.trial_shape, vs, cs, term.k, g,
-                            on_t, on_s,
+          add_bilinear_term(term.test_op, term.test_shape, vt, ct, term.trial_op, term.trial_shape, vs, cs, term.k,
+                            p.g, p.on_t, p.on_s,
                             ws.local.block(TestTraits::row(*ws.t, term.test_field),
                                            TrialTraits::row(*ws.s, term.trial_field), ct * vt.size(), cs * vs.size()),
                             ws.buffers);
@@ -679,7 +771,7 @@ class Assembler {
       for (const auto& term : a_->kernel_terms_) {
         if (term.region != item.region || !selects(term.colors, item.color)) continue;
         ws.kernel_local.setZero(m, n);
-        const typename Bilinear::Context c{*ws.t, *ws.s, item.cell, item.facet, item.color, ta, sa, item.across,
+        const typename Bilinear::Context c{*ws.t, *ws.s, item.cell, item.facet, item.color, p.ta, p.sa, item.across,
                                            item.facet_across};
         term.kernel(c, MatrixOut<Scalar>(ws.kernel_local));
         ws.local += ws.kernel_local;
@@ -689,22 +781,58 @@ class Assembler {
       ws.rhs.setZero(m, columns_);
       if (item.region == Region::cells || item.region == Region::derived)
         for (const auto& term : l_->operator_terms_) {
-          if (!applies(term.domain, term.colors)) continue;
-          geometry(needs_points(term.f), needs_normal(term.test_op));
+          if (!applies(item, p, term.domain, term.colors)) continue;
+          geometry(p, ws, needs_points(term.f), needs_normal(term.test_op));
           const auto& vt = TestTraits::field(*ws.t, term.test_field);
           const int ct = TestTraits::copies(*test_, term.test_field);
-          add_linear_term(term.test_op, term.test_shape, vt, ct, term.f, g, on_t,
+          add_linear_term(term.test_op, term.test_shape, vt, ct, term.f, p.g, p.on_t,
                           ws.rhs.block(TestTraits::row(*ws.t, term.test_field), term.column, ct * vt.size(), 1),
                           ws.buffers);
         }
       for (const auto& term : l_->kernel_terms_) {
         if (term.region != item.region || !selects(term.colors, item.color)) continue;
         ws.kernel_rhs.setZero(m, columns_);
-        const typename Linear::Context c{*ws.t, item.cell, item.facet, item.color, ta, item.across,
+        const typename Linear::Context c{*ws.t, item.cell, item.facet, item.color, p.ta, item.across,
                                          item.facet_across};
         term.kernel(c, MatrixOut<Scalar>(ws.kernel_rhs));
         ws.rhs += ws.kernel_rhs;
       }
+    }
+  }
+
+  /// The local product of an item of the bilinear form, into ws.ylocal (the rows of ws.rows_view, `columns` columns):
+  /// the operator terms applied at the points to the entries that gather puts at its columns (ws.xlocal), and the
+  /// local matrices of the kernels times those entries.
+  template <class Gather>
+  void product(const Item& item, Gather& gather, Index columns, Workspace& ws) const {
+    FE_ASSERT(item.matrix);
+    Placed p = place(item, ws);
+    const Index m = ws.rows_view.size();
+    const Index n = ws.cols_view.size();
+    ws.xlocal.resize(n, columns);
+    gather(ws.cols_view, ws.xlocal);
+    ws.ylocal.setZero(m, columns);
+    if (item.region == Region::cells || item.region == Region::derived)
+      for (const auto& term : a_->operator_terms_) {
+        if (!applies(item, p, term.domain, term.colors)) continue;
+        geometry(p, ws, needs_points(term.k), needs_normal(term.test_op) || needs_normal(term.trial_op));
+        const auto& vt = TestTraits::field(*ws.t, term.test_field);
+        const auto& vs = TrialTraits::field(*ws.s, term.trial_field);
+        const int ct = TestTraits::copies(*test_, term.test_field);
+        const int cs = TrialTraits::copies(*trial_, term.trial_field);
+        apply_bilinear_term(term.test_op, term.test_shape, vt, ct, term.trial_op, term.trial_shape, vs, cs, term.k,
+                            p.g, p.on_t, p.on_s,
+                            ws.xlocal.middleRows(TrialTraits::row(*ws.s, term.trial_field), cs * vs.size()),
+                            ws.ylocal.middleRows(TestTraits::row(*ws.t, term.test_field), ct * vt.size()),
+                            ws.buffers);
+      }
+    for (const auto& term : a_->kernel_terms_) {
+      if (term.region != item.region || !selects(term.colors, item.color)) continue;
+      ws.kernel_local.setZero(m, n);
+      const typename Bilinear::Context c{*ws.t, *ws.s, item.cell, item.facet, item.color, p.ta, p.sa, item.across,
+                                         item.facet_across};
+      term.kernel(c, MatrixOut<Scalar>(ws.kernel_local));
+      ws.ylocal.noalias() += ws.kernel_local * ws.xlocal;
     }
   }
 
