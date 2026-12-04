@@ -89,6 +89,16 @@ template <class Scalar, class Space, class Storage>
 void assemble(const BilinearForm<Scalar, Space, Space>& a, const AffineConstraints<Scalar>& constraints,
               ConstraintMethod method, Storage&& A, const AssemblyOptions& options = {});
 
+/// The right sides with constraints, without the matrix: the B that assemble(a, l, constraints, method, A, B) gives,
+/// with the same bits, for a solve without a matrix (fe/assembly/matrix_free.hpp). The local matrices of a are computed
+/// only when a value g of the constraints is not zero, for the lifting -A g and, with the elimination, for the diagonal
+/// d_i of the terms d_i g_i. B is sized and set to zero when it is empty, and added to otherwise. Throws as that
+/// overload.
+template <class Scalar, class Space>
+void assemble(const BilinearForm<Scalar, Space, Space>& a, const LinearForm<Scalar, Space>& l,
+              const AffineConstraints<Scalar>& constraints, ConstraintMethod method, Matrix<Scalar>& B,
+              const AssemblyOptions& options = {});
+
 }  // namespace fe
 
 #include "fe/assembly/detail/assembler.hpp"
@@ -243,6 +253,48 @@ void assemble(const BilinearForm<Scalar, Space, Space>& a, const AffineConstrain
   detail::NoSink none;
   engine.run(sink, none);
   sink.finish();
+}
+
+namespace detail {
+/// A storage that discards the entries of the matrix (the right sides with constraints, without the matrix).
+struct NoEntries {
+  template <class Scalar>
+  void add_entry(Index, Index, const Scalar&) {}
+};
+}  // namespace detail
+
+template <class Scalar, class Space>
+void assemble(const BilinearForm<Scalar, Space, Space>& a, const LinearForm<Scalar, Space>& l,
+              const AffineConstraints<Scalar>& constraints, ConstraintMethod method, Matrix<Scalar>& B,
+              const AssemblyOptions& options) {
+  const char* where = "assemble";
+  if (&a.test() != &l.test())
+    detail::invalid_argument(std::string(where) +
+                             ": the linear form is not on the test space of the bilinear form (the same object)");
+  using Traits = detail::SpaceTraits<Space>;
+  const detail::ConstraintMap<Scalar> map(constraints, method == ConstraintMethod::reduction, true, where);
+  detail::check_constrained_sizes(map.num_dofs(), Traits::num_dofs(a.test()), Traits::num_dofs(a.trial()), where);
+  // The passes of the overload with the matrix, whose entries are discarded: the right sides come in the same order,
+  // so they have the same bits. Without values g, the matrix adds nothing to the right sides, and the engine skips the
+  // local matrices (NoSink).
+  const bool lifting = map.values();
+  const bool together = a.degree() == l.degree();
+  const detail::Assembler<Scalar, Space, Space> engine(&a, together ? &l : nullptr, options.threads, where);
+  detail::prepare_dense(B, map.size(), l.columns(), "the right sides", where);
+  detail::ConstrainedRhs<Scalar> rhs{&B, &map};
+  detail::NoSink none;
+  detail::ConstrainedSink<Scalar, detail::NoEntries> sink(detail::NoEntries{}, map, &B);
+  if (together) {
+    if (lifting)
+      engine.run(sink, rhs);
+    else
+      engine.run(none, rhs);
+  } else {
+    if (lifting) engine.run(sink, none);
+    const detail::Assembler<Scalar, Space, Space> second(nullptr, &l, options.threads, where);
+    second.run(none, rhs);
+  }
+  if (lifting) sink.finish();
 }
 
 }  // namespace fe

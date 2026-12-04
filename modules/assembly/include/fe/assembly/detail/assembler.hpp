@@ -102,13 +102,16 @@ class Assembler {
   }
 
   /// Computes every local matrix and right side and adds them through the sinks (NoSink for a form not assembled).
+  /// With NoSink for the matrix, the local matrices are not computed, and the items without right sides are skipped.
   template <class MatrixSink, class RhsSink>
   void run(MatrixSink& A, RhsSink& B) const {
+    constexpr bool matrices = !std::is_same_v<MatrixSink, NoSink>;
     const std::size_t n = items_.size();
     if (threads_ == 1 || n <= 1) {
       Workspace ws(*this);
       for (const Item& item : items_) {
-        compute(item, ws);
+        if (!matrices && !item.rhs) continue;
+        compute(item, ws, matrices);
         emit(item, ws.rows_view, ws.cols_view, ws.local.data(), ws.rhs.data(), A, B);
       }
       return;
@@ -116,8 +119,9 @@ class Assembler {
     std::vector<Buffer> buffers(static_cast<std::size_t>(threads_));
     rounds(
         [&](const Item& item, Workspace& ws, int t) {
-          compute(item, ws);
-          buffers[static_cast<std::size_t>(t)].record(item, ws, columns_);
+          if (!matrices && !item.rhs) return;
+          compute(item, ws, matrices);
+          buffers[static_cast<std::size_t>(t)].record(item, ws, columns_, matrices);
         },
         [&](int t) {
           Buffer& buffer = buffers[static_cast<std::size_t>(t)];
@@ -293,13 +297,14 @@ class Assembler {
     std::vector<Index> dofs;
     std::vector<Scalar> values;
 
-    void record(const Item& item, const Workspace& ws, int columns) {
+    void record(const Item& item, const Workspace& ws, int columns, bool matrices) {
+      const bool matrix = item.matrix && matrices;
       const Index m = ws.rows_view.size();
-      const Index n = item.matrix ? ws.cols_view.size() : 0;
+      const Index n = matrix ? ws.cols_view.size() : 0;
       records.push_back(Record{dofs.size(), m, n, values.size()});
       dofs.insert(dofs.end(), ws.rows_view.begin(), ws.rows_view.end());
-      if (item.matrix) dofs.insert(dofs.end(), ws.cols_view.begin(), ws.cols_view.end());
-      if (item.matrix) values.insert(values.end(), ws.local.data(), ws.local.data() + m * n);
+      if (matrix) dofs.insert(dofs.end(), ws.cols_view.begin(), ws.cols_view.end());
+      if (matrix) values.insert(values.end(), ws.local.data(), ws.local.data() + m * n);
       if (item.rhs) values.insert(values.end(), ws.rhs.data(), ws.rhs.data() + m * columns);
       items.push_back(&item);
     }
@@ -311,7 +316,7 @@ class Assembler {
         const Span<Index> rows(dofs.data() + r.dofs, r.rows);
         const Span<Index> cols(dofs.data() + r.dofs + static_cast<std::size_t>(r.rows), r.cols);
         const Scalar* matrix = values.data() + r.values;
-        const Scalar* rhs = matrix + (item.matrix ? r.rows * r.cols : 0);
+        const Scalar* rhs = matrix + r.rows * r.cols;  // no columns when the matrix is not recorded
         e.emit(item, rows, cols, matrix, rhs, A, B);
       }
     }
@@ -746,13 +751,14 @@ class Assembler {
     return material.kind == M::Kind::function || material.kind == M::Kind::tensor;
   }
 
-  /// The local matrix and right sides of an item, into ws.local, ws.rhs, ws.rows_view and ws.cols_view.
-  void compute(const Item& item, Workspace& ws) const {
+  /// The local matrix and right sides of an item, into ws.local, ws.rhs, ws.rows_view and ws.cols_view; the matrix
+  /// only if `matrices`.
+  void compute(const Item& item, Workspace& ws, bool matrices = true) const {
     Placed p = place(item, ws);
     const Index m = ws.rows_view.size();
     const Index n = ws.cols_view.size();
 
-    if (item.matrix) {
+    if (item.matrix && matrices) {
       ws.local.setZero(m, n);
       if (item.region == Region::cells || item.region == Region::derived)
         for (const auto& term : a_->operator_terms_) {

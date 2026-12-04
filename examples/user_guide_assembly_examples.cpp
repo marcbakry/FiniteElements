@@ -996,6 +996,157 @@ void errors() {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Section 37.12: products without a matrix
+// ---------------------------------------------------------------------------------------------------------------------
+
+void matrix_free() {
+  cout << "\n--- 37.12 Products without a matrix ---\n";
+  // The Poisson problem of section 37.1, on the square cut into 16 x 16 pairs of triangles
+  const fe::Mesh<double, 2> mesh = square(16, fe::Shape::triangle);       // 512 triangles
+  const fe::FunctionSpace<double, 2> V(mesh, fe::Family::Lagrange, 3);  // 2401 DOFs
+  const auto exact = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> u) {
+    u.row(0) = x.row(0).array().cube() + x.row(1).array().square();
+  };
+  const auto source = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> s) { s.row(0) = -6 * x.row(0).array() - 2; };
+  auto a = fe::bilinear_form<double>(V, V, 4);
+  a.add(fe::Operator::grad, fe::Operator::grad, mesh);
+  auto l = fe::linear_form<double>(V, 4);
+  l.add(fe::Operator::value, mesh, source);
+  fe::AffineConstraints<double> constraints(V.num_dofs());
+  fe::constrain_trace(constraints, V, exact);
+  constraints.close();
+  const fe::Index n = static_cast<fe::Index>(constraints.free_dofs().size());  // 2209 free unknowns
+
+  // The conjugate gradient with a Jacobi preconditioner, without the matrix
+  fe::Matrix<double> rhs;  // C^T (L - A g), n x 1: the right side of the free unknowns
+  fe::assemble(a, l, constraints, fe::ConstraintMethod::reduction, rhs);
+  fe::Vector<double> d = fe::Vector<double>::Zero(n);
+  fe::diagonal(a, constraints, d);  // the diagonal of C^T A C
+  fe::Vector<double> x = fe::Vector<double>::Zero(n), r = rhs.col(0), z = r.cwiseQuotient(d), p = z, q(n);
+  double rz = r.dot(z);
+  int steps = 0;
+  while (r.norm() > 1e-12 * rhs.norm()) {
+    q.setZero();
+    fe::apply(a, constraints, p, q);  // q = C^T A C p
+    const double alpha = rz / p.dot(q);
+    x += alpha * p;
+    r -= alpha * q;
+    z = r.cwiseQuotient(d);
+    const double next = r.dot(z);
+    p = z + (next / rz) * p;
+    rz = next;
+    ++steps;
+  }
+  const fe::Vector<double> u = fe::expand(constraints, x);  // every unknown, the values g included
+  const double error = (u - fe::interpolate(V, exact)).cwiseAbs().maxCoeff();
+
+  // The same with the matrix, as in section 37.8: the right side and the diagonal have the same bits
+  Eigen::SparseMatrix<double> Ar;
+  fe::Matrix<double> Br;
+  fe::assemble(a, l, constraints, fe::ConstraintMethod::reduction, Ar, Br);
+  const Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> ldlt(Ar);
+  const fe::Vector<double> direct = ldlt.solve(Br.col(0));
+  const bool same_rhs = rhs == Br;
+  const bool same_diagonal = d == fe::Vector<double>(Ar.diagonal());
+  cout << "conjugate gradient: " << n << " free unknowns, " << steps << " iterations, error "
+       << scientific(error) << ", against the direct solve " << scientific((x - direct).cwiseAbs().maxCoeff())
+       << "; right side and diagonal of the assembly " << (same_rhs && same_diagonal ? "to the bit" : "with other bits")
+       << "\n";
+  check(n == 2209 && error < 1e-10 && (x - direct).cwiseAbs().maxCoeff() < 1e-10, "conjugate gradient");
+  check(same_rhs && same_diagonal, "right side and diagonal");
+
+  // A product needed once: the energy of u, and the residual of x
+  fe::Vector<double> Au = fe::Vector<double>::Zero(V.num_dofs());
+  fe::apply(a, u, Au);
+  const double energy = u.dot(Au);  // the integral of |grad u|^2: 9 / 5 + 4 / 3 = 47 / 15
+  fe::Vector<double> Ax = fe::Vector<double>::Zero(n);
+  fe::apply(a, constraints, x, Ax);
+  const double residual = (rhs.col(0) - Ax).norm() / rhs.norm();
+  cout << "energy " << energy << ", against 47 / 15 " << scientific(energy - 47.0 / 15) << "; residual "
+       << scientific(residual) << "\n";
+  check(std::abs(energy - 47.0 / 15) < 1e-10 && residual < 1e-11, "energy and residual");
+
+  // Several columns at once: the values of the cells are computed once for all of them
+  fe::Matrix<double> X(V.num_dofs(), 3);
+  X.col(0).setOnes();  // the constant 1, whose gradient is 0
+  X.col(1) = fe::interpolate(V, [](fe::PointsIn<double, 2> y, fe::MatrixOut<double> v) { v = y.row(0); });  // x
+  X.col(2) = u;
+  fe::Matrix<double> Y = fe::Matrix<double>::Zero(V.num_dofs(), 3);
+  fe::apply(a, X, Y);
+  Eigen::SparseMatrix<double> A;
+  fe::assemble(a, A);
+  const fe::Matrix<double> AX = A * X;
+  const double columns_gap = difference(Y, AX) / fe::Matrix<double>(A.cwiseAbs() * X.cwiseAbs()).maxCoeff();
+  cout << "three columns: against the sparse product " << scientific(columns_gap) << ", A 1 "
+       << scientific(Y.col(0).cwiseAbs().maxCoeff()) << "\n";
+  check(columns_gap < 1e-14 && Y.col(0).cwiseAbs().maxCoeff() < 1e-12, "several columns");
+
+  // The system of section 37.10 by blocks: [A B^T; B 0] times its solution, form by form
+  const fe::DerivedMesh<double, 1, 2> gamma = fe::boundary(mesh);
+  const fe::FunctionSpace<double, 1, 2> M(gamma.mesh, fe::Family::Lagrange, 3);  // the multiplier: 192 DOFs
+  fe::System<double, 2> system;
+  system.add(V);
+  system.add(M);
+  auto b = fe::bilinear_form<double>(M, V, 6);
+  b.add(fe::Operator::value, fe::Operator::value, gamma);
+  auto bt = fe::bilinear_form<double>(V, M, 6);
+  bt.add(fe::Operator::value, fe::Operator::value, gamma);
+  auto g = fe::linear_form<double>(M, 6);
+  g.add(fe::Operator::value, gamma, exact);
+  Eigen::SparseMatrix<double> S;
+  fe::Matrix<double> F;
+  fe::assemble(system, {a, b, bt}, {l, g}, S, F);
+  const Eigen::SparseLU<Eigen::SparseMatrix<double>> lu(S);
+  const fe::Vector<double> s = lu.solve(F.col(0));
+  fe::Vector<double> y = fe::Vector<double>::Zero(system.num_dofs());
+  fe::apply(a, s.segment(system.offset(0), system.size(0)), y.segment(system.offset(0), system.size(0)));   // A u
+  fe::apply(bt, s.segment(system.offset(1), system.size(1)), y.segment(system.offset(0), system.size(0)));  // B^T lambda
+  fe::apply(b, s.segment(system.offset(0), system.size(0)), y.segment(system.offset(1), system.size(1)));   // B u
+  const fe::Vector<double> Ss = S * s;
+  const double system_gap = difference(y, Ss) / fe::Vector<double>(S.cwiseAbs() * s.cwiseAbs()).maxCoeff();
+  const double to_load = difference(y, F) / F.cwiseAbs().maxCoeff();
+  cout << "system by blocks: " << system.num_dofs() << " unknowns, against the sparse product "
+       << scientific(system_gap) << ", against its right side " << scientific(to_load) << "\n";
+  check(system_gap < 1e-14 && to_load < 1e-10, "system by blocks");
+
+  // A complex form: the Helmholtz operator of section 37.7, on a complex vector
+  using C = std::complex<double>;
+  const double k = 3;
+  auto helmholtz = fe::bilinear_form<C>(V, V, 4);
+  helmholtz.add(fe::Operator::grad, fe::Operator::grad, mesh)
+      .add(fe::Operator::value, fe::Operator::value, mesh, [k](fe::PointsIn<double, 2> p, fe::MatrixOut<C> m) {
+        for (fe::Index i = 0; i < p.cols(); ++i) m(0, i) = -k * k * C(1, p(0, i) > 0.5 ? p(0, i) : 0.0);
+      });
+  fe::Vector<C> w(V.num_dofs());
+  w.real() = u;
+  w.imag() = X.col(1);
+  fe::Vector<C> W = fe::Vector<C>::Zero(V.num_dofs());
+  fe::apply(helmholtz, w, W);
+  Eigen::SparseMatrix<C> H;
+  fe::assemble(helmholtz, H);
+  const fe::Vector<C> Hw = H * w;
+  const double complex_gap = difference(W, Hw) / fe::Vector<double>(H.cwiseAbs() * w.cwiseAbs()).maxCoeff();
+  cout << "complex: against the sparse product " << scientific(complex_gap) << "\n";
+  check(complex_gap < 1e-14, "complex product");
+
+  // Every hardware thread: the same bits as one thread
+  fe::AssemblyOptions parallel;
+  parallel.threads = 0;
+  fe::Vector<double> Au_parallel = fe::Vector<double>::Zero(V.num_dofs());
+  fe::apply(a, u, Au_parallel, parallel);
+  cout << "every thread: " << (Au_parallel == Au ? "the same bits" : "other bits") << "\n";
+  check(Au_parallel == Au, "threads");
+
+  // Errors: the vector of every DOF given with the constraints
+  try {
+    fe::apply(a, constraints, u, Au);
+    check(false, "rows of X");
+  } catch (const std::invalid_argument& e) {
+    cout << "error: " << e.what() << "\n";
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -1012,6 +1163,7 @@ int main() {
     integration_meshes();
     systems();
     errors();
+    matrix_free();
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;

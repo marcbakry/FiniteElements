@@ -1,9 +1,14 @@
-// Tests of the products without a matrix (module 5, matrix-free phase 1): apply against the product with the assembled
-// matrix for every operator and family, kernels on cells and facets, derived meshes, products of spaces, blocks of
-// larger vectors, complex forms and threads, the diagonal against that of the assembled matrix, and the errors.
+// Tests of the products without a matrix (module 5, matrix-free phases 1 and 2): apply against the product with the
+// assembled matrix for every operator and family, kernels on cells and facets, derived meshes, products of spaces,
+// blocks of larger vectors, complex forms and threads, the diagonal against that of the assembled matrix, and the
+// errors; then, with constraints, apply and diagonal against module 4's reduce, the right sides without the matrix
+// against the assembly with constraints, a conjugate gradient against a direct solve, threads and errors.
 
 #include <gtest/gtest.h>
 
+#include <Eigen/SparseCholesky>
+
+#include <atomic>
 #include <cmath>
 #include <complex>
 #include <string>
@@ -11,6 +16,8 @@
 #include <vector>
 
 #include "fe/assembly/matrix_free.hpp"
+#include "fe/constraints/linear_system.hpp"
+#include "fe/constraints/space_constraints.hpp"
 #include "fe/mesh/operations.hpp"
 #include "fe/mesh/refinement.hpp"
 #include "assembly_problem.hpp"
@@ -580,6 +587,459 @@ TYPED_TEST(MatrixFreeReal, Errors) {
   Vector<T> dj = Vector<T>::Zero(3);
   text = error_of([&] { diagonal(j, dj); });
   EXPECT_TRUE(contains(text, "is a junction of 3 cells")) << text;
+}
+
+// --- Phase 2: the constraints ---
+
+/// Relations with forward masters (some of them constrained, which makes chains; some in the other field of a
+/// product), relations of one master, and Dirichlet lines, with values when `values` is true. Complex coefficients for
+/// complex S.
+template <class S>
+AffineConstraints<S> chained_constraints(Index n, bool values = true) {
+  AffineConstraints<S> c(n);
+  for (Index i = 0; i + 9 < n; ++i) {
+    const S g = values ? S(Real<S>(0.1 * double(i % 5 + 1))) : S(0);
+    if (i % 7 == 3)
+      c.constrain(i, {{i + 1, S(0.5) + unit<S>()}, {i + 5, S(-0.25)}}, g);
+    else if (i % 11 == 0)
+      c.constrain(i, {{i + 3, unit<S>()}}, S(0));
+  }
+  for (Index i = 6; i < n; i += 13) c.constrain(i, values ? S(Real<S>(0.3)) : S(0));
+  c.close();
+  return c;
+}
+
+const char* name(ConstraintMethod method) {
+  return method == ConstraintMethod::reduction ? "reduction" : "elimination";
+}
+
+/// max |Y - expected| / max(1, scale).
+template <class S>
+double error_over(const Matrix<S>& Y, const Matrix<S>& expected, double scale) {
+  EXPECT_EQ(Y.rows(), expected.rows());
+  EXPECT_EQ(Y.cols(), expected.cols());
+  if (Y.rows() != expected.rows() || Y.cols() != expected.cols()) return 1e30;
+  if (Y.size() == 0) return 0;
+  return double((Y - expected).cwiseAbs().maxCoeff()) / std::max(1.0, scale);
+}
+
+/// apply and diagonal with constraints against module 4's reduce applied to the assembled matrix, within the rounding
+/// of |C|^T |A| |C| |X|, C being the matrix of the constraints; the diagonal also against that of the matrix that the
+/// assembly with constraints builds, to the bit; and the same bits with 3 threads and with every hardware thread.
+template <class S, class Space>
+void expect_reduced(const BilinearForm<S, Space, Space>& form, const AffineConstraints<S>& c, const std::string& what) {
+  using T = Real<S>;
+  const Matrix<S> A = dense(form);
+  const Matrix<S> R = reduce(c, A);
+  const Index m = R.rows();
+  ASSERT_EQ(m, static_cast<Index>(c.free_dofs().size())) << what;
+  ASSERT_LT(m, A.rows()) << what;
+  const Matrix<S> C = expand(c, Matrix<S>::Identity(m, m)) - expand(c, Matrix<S>::Zero(m, m));
+  const Matrix<T> bound = C.cwiseAbs().transpose() * (A.cwiseAbs() * C.cwiseAbs());
+  const Matrix<S> X = entries<S>(m, 3, 1);
+  const Matrix<S> Y0 = entries<S>(m, 3, 2);
+  Matrix<S> Y = Y0;
+  apply(form, c, X, Y);
+  const double scale = double((bound * X.cwiseAbs()).maxCoeff());
+  EXPECT_LT(error_over<S>(Y, Matrix<S>(Y0 + R * X), scale), matrix_tolerance<S>()) << what;
+  Vector<S> y = Vector<S>::Zero(m);
+  apply(form, c, X.col(2), y);
+  EXPECT_LT(error_over<S>(y, Matrix<S>(R * X.col(2)), scale), matrix_tolerance<S>()) << what;
+
+  Matrix<S> assembled;
+  assemble(form, c, ConstraintMethod::reduction, assembled);
+  Vector<S> d = Vector<S>::Zero(m);
+  diagonal(form, c, d);
+  EXPECT_TRUE(d == assembled.diagonal()) << what;
+  EXPECT_LT(error_over<S>(d, Matrix<S>(R.diagonal()), double(bound.diagonal().maxCoeff())), matrix_tolerance<S>())
+      << what;
+  for (const int threads : {3, 0}) {
+    AssemblyOptions options;
+    options.threads = threads;
+    Matrix<S> Z = Y0;
+    apply(form, c, X, Z, options);
+    EXPECT_TRUE(Z == Y) << what << ", " << threads << " threads";
+    Vector<S> e = Vector<S>::Zero(m);
+    diagonal(form, c, e, options);
+    EXPECT_TRUE(e == d) << what << ", " << threads << " threads";
+  }
+}
+
+/// The right sides without the matrix against those of assemble(a, l, constraints, method, A, B), to the bit, and
+/// against module 4's reduce_rhs and eliminate applied to the assembled system, for both methods.
+template <class S, class Space>
+void expect_right_sides(const BilinearForm<S, Space, Space>& a, const LinearForm<S, Space>& l,
+                        const AffineConstraints<S>& c, const std::string& what) {
+  const Matrix<S> full = dense(a);
+  const Matrix<S> loads = dense(l);
+  for (const ConstraintMethod method : {ConstraintMethod::reduction, ConstraintMethod::elimination}) {
+    Matrix<S> A, B;
+    assemble(a, l, c, method, A, B);
+    Matrix<S> alone;
+    assemble(a, l, c, method, alone);
+    EXPECT_TRUE(alone == B) << what << ", " << name(method);
+    Matrix<S> reference;
+    if (method == ConstraintMethod::reduction) {
+      reference = reduce_rhs(c, full, loads);
+    } else {
+      Matrix<S> eliminated = full;
+      reference = loads;
+      eliminate(c, eliminated, reference);
+    }
+    EXPECT_LT(relative_difference(alone, reference), matrix_tolerance<S>()) << what << ", " << name(method);
+  }
+}
+
+/// The translation by (dx, 0) and the linear map x -> R x, as batch transforms.
+template <class T>
+auto shift_x(T dx) {
+  return [dx](PointsIn<T, 2> x, MatrixOut<T> y) {
+    y = x;
+    y.row(0).array() += dx;
+  };
+}
+template <class T>
+auto linear(const Matrix<T>& r) {
+  return [r](PointsIn<T, 2> x, MatrixOut<T> y) { y = r * x; };
+}
+
+TYPED_TEST(MatrixFree, ConstrainedProductsMatchModule4) {
+  using S = TypeParam;
+  // The form of the storage tests with chains of constraints whose masters combine DOFs of both fields.
+  const Problem<S> problem;
+  const Index n = problem.product.num_dofs();
+  const AffineConstraints<S> c = chained_constraints<S>(n);
+  ASSERT_GT(c.num_constrained(), 10);
+  expect_reduced(problem.a, c, "chains");
+  expect_right_sides(problem.a, problem.l, c, "chains");
+  // The values g are not used by the products: the same bits without them.
+  const AffineConstraints<S> homogeneous = chained_constraints<S>(n, false);
+  const Index m = static_cast<Index>(c.free_dofs().size());
+  const Matrix<S> X = entries<S>(m, 2, 3);
+  Matrix<S> Y = Matrix<S>::Zero(m, 2);
+  Matrix<S> Z = Matrix<S>::Zero(m, 2);
+  apply(problem.a, c, X, Y);
+  apply(problem.a, homogeneous, X, Z);
+  EXPECT_TRUE(Y == Z);
+  expect_right_sides(problem.a, problem.l, homogeneous, "chains without values");
+  // A free unknown is a free unknown: with no constraint, the products are those of apply without constraints.
+  AffineConstraints<S> none(n);
+  none.close();
+  const Matrix<S> W = entries<S>(n, 2, 4);
+  Matrix<S> U = Matrix<S>::Zero(n, 2);
+  Matrix<S> V = Matrix<S>::Zero(n, 2);
+  apply(problem.a, none, W, U);
+  apply(problem.a, W, V);
+  EXPECT_TRUE(U == V);
+}
+
+TYPED_TEST(MatrixFree, ConstraintsOfSpaces) {
+  using S = TypeParam;
+  using T = Real<S>;
+  constexpr int D = 2;
+  const S i = unit<S>();
+  const auto trace = [i](PointsIn<T, 2> x, MatrixOut<S> values) {
+    values.row(0) = (x.row(0).array() + T(2) * x.row(1).array()).template cast<S>() * (S(1) + i);
+  };
+  // Dirichlet on two sides and a periodic condition between the two others on [0, 3]^2: antiperiodic in the real
+  // types, Floquet-Bloch with a complex factor in the complex ones. The corners take the Dirichlet line, set last, and
+  // the masters on x = 0 next to them are constrained: chains.
+  Mesh<T, 2> square = quad_grid<T>(3, 3, 1);
+  colour_box<T>(square, {T(3), T(3)});
+  const FunctionSpace<T, 2> V(square, Family::Lagrange, 2);
+  AffineConstraints<S> periodic(V.num_dofs());
+  if constexpr (std::is_same_v<S, T>)
+    constrain_periodic(periodic, V, {2}, {1}, shift_x<T>(-3), S(-1));
+  else
+    constrain_periodic(periodic, V, {2}, {1}, shift_x<T>(-3), std::polar(T(1), T(0.7)));
+  constrain_trace(periodic, V, trace, {3, 4});
+  periodic.close();
+  auto a = bilinear_form<S>(V, V, 4);
+  a.add(Operator::grad, Operator::grad, square)
+      .add(Operator::value, Operator::value, square, S(-2) + i)
+      .add(Operator::value, Operator::grad, square, material_rows<S, D>(varying_matrix<S, D>(1, 2)));
+  auto l = linear_form<S>(V, 4);
+  l.add(Operator::value, square, material_rows<S, D>(varying_scalar<S, D>()));
+  expect_reduced(a, periodic, "periodic");
+  expect_right_sides(a, l, periodic, "periodic");
+
+  // A continuous space on a mesh with hanging nodes, which the space resolves, with Dirichlet on one side.
+  Mesh<T, 2> hanging = refine(quad_grid<T>(2, 2, 1), {0}, Conformity::non_conforming).mesh;
+  colour_box<T>(hanging, {T(2), T(2)});
+  const FunctionSpace<T, 2> H(hanging, Family::Lagrange, 2);
+  AffineConstraints<S> left(H.num_dofs());
+  constrain_trace(left, H, trace, {1});
+  left.close();
+  auto h = bilinear_form<S>(H, H, 4);
+  h.add(Operator::grad, Operator::grad, hanging, tensor(material_rows<S, D>(varying_matrix<S, D>(2, 2))))
+      .add(Operator::value, Operator::value, hanging, i);
+  auto lh = linear_form<S>(H, 4);
+  lh.add(Operator::value, hanging, S(1));
+  expect_reduced(h, left, "hanging nodes");
+  expect_right_sides(h, lh, left, "hanging nodes");
+
+  // No penetration with data on two curved sides of a vector field, whose consistent normals combine its two copies,
+  // and no slip on a third side.
+  Mesh<T, 2> curved = quad_grid<T>(3, 3, 2);
+  colour_box<T>(curved, {T(3), T(3)});
+  bend(curved);
+  const FunctionSpace<T, 2> q2(curved, Family::Lagrange, 2);
+  const ProductSpace<T, 2> u({{&q2, 2}}, Numbering::by_node);
+  AffineConstraints<S> slip(u.num_dofs());
+  constrain_normal_component(slip, u, 0, [i](PointsIn<T, 2> x, MatrixOut<S> g) {
+    g.row(0) = (T(0.1) * x.row(0).array() - T(0.2)).template cast<S>() * (S(1) - i);
+  }, {1, 3});
+  constrain_trace(slip, u, 0, all_copies, {2});
+  slip.close();
+  Matrix<S> voigt = Matrix<S>::Identity(3, 3);
+  voigt(0, 1) = voigt(1, 0) = S(0.5);
+  auto e = bilinear_form<S>(u, u, 4);
+  e.add(0, Operator::symmetric_gradient, 0, Operator::symmetric_gradient, curved, voigt)
+      .add(0, Operator::value, 0, Operator::value, curved, material_rows<S, D>(varying_scalar<S, D>()));
+  auto le = linear_form<S>(u, 4);
+  le.add(0, Operator::value, curved, material_rows<S, D>(varying_matrix<S, D>(2, 1)));
+  expect_reduced(e, slip, "no penetration");
+  expect_right_sides(e, le, slip, "no penetration");
+
+  // A quarter turn about the corner of [0, 2]^2 on a vector field with a pressure: the side y = 0 is the image of the
+  // side x = 0, the components turn with the points, and the factor is i between sectors in the complex types.
+  Mesh<T, 2> quarter = quad_grid<T>(2, 2, 1);
+  colour_box<T>(quarter, {T(2), T(2)});
+  const FunctionSpace<T, 2> v2(quarter, Family::Lagrange, 2);
+  const FunctionSpace<T, 2> v1(quarter, Family::Lagrange, 1);
+  const ProductSpace<T, 2> th({{&v2, 2}, {&v1, 1}});
+  Matrix<T> rotation(2, 2);
+  rotation << T(0), T(-1), T(1), T(0);
+  AffineConstraints<S> turn(th.num_dofs());
+  const S factor = std::is_same_v<S, T> ? S(1) : i;
+  constrain_periodic(turn, th, 0, {3}, {1}, linear<T>(rotation), rotation, factor);
+  turn.close();
+  auto s = bilinear_form<S>(th, th, 4);
+  s.add(0, Operator::grad, 0, Operator::grad, quarter, tensor(material_rows<S, D>(varying_matrix<S, D>(4, 4))))
+      .add(0, Operator::div, 1, Operator::value, quarter, S(-1))
+      .add(1, Operator::value, 0, Operator::div, quarter, S(1));
+  auto ls = linear_form<S>(th, 4);
+  ls.add(0, Operator::value, quarter, material_rows<S, D>(varying_matrix<S, D>(2, 1)));
+  expect_reduced(s, turn, "quarter turn");
+  expect_right_sides(s, ls, turn, "quarter turn");
+}
+
+TYPED_TEST(MatrixFree, RightSidesWithoutTheMatrix) {
+  using S = TypeParam;
+  const double tol = matrix_tolerance<S>();
+  const Problem<S> problem;
+  const Index n = problem.product.num_dofs();
+  const AffineConstraints<S> c = chained_constraints<S>(n);
+  // A kernel that counts the local matrices: they are computed for the lifting -A g only when a value is not zero,
+  // on one thread and on several.
+  std::atomic<int> calls{0};
+  auto a = bilinear_form<S>(problem.product, problem.product, 4);
+  a.add(0, Operator::grad, 0, Operator::grad, problem.mesh).add_cells([&calls](const auto&, MatrixOut<S> local) {
+    ++calls;
+    local(0, 0) += S(1);
+  });
+  for (const ConstraintMethod method : {ConstraintMethod::reduction, ConstraintMethod::elimination}) {
+    SCOPED_TRACE(name(method));
+    Matrix<S> A, B;
+    assemble(problem.a, problem.l, c, method, A, B);
+    // Added to a non-empty B.
+    Matrix<S> twice = B;
+    assemble(problem.a, problem.l, c, method, twice);
+    EXPECT_LT(relative_difference(twice, Matrix<S>(S(2) * B)), tol);
+    // Threads: the same bits.
+    AssemblyOptions options;
+    options.threads = 3;
+    Matrix<S> threaded;
+    assemble(problem.a, problem.l, c, method, threaded, options);
+    EXPECT_TRUE(threaded == B);
+    // A linear form of another degree: two passes, as for the overload with the matrix.
+    auto l2 = linear_form<S>(problem.product, 2, 2);
+    l2.add(1, Operator::value, problem.mesh, unit<S>(), {}, 1).add(0, Operator::value, problem.mesh,
+                                                                    material_rows<S, 2>(varying_matrix<S, 2>(2, 1)));
+    Matrix<S> A2, B2, alone2;
+    assemble(problem.a, l2, c, method, A2, B2);
+    assemble(problem.a, l2, c, method, alone2);
+    EXPECT_TRUE(alone2 == B2);
+    // The local matrices: computed with values, not without them.
+    const AffineConstraints<S> homogeneous = chained_constraints<S>(n, false);
+    for (const int count : {1, 3}) {
+      AssemblyOptions shared;
+      shared.threads = count;
+      Matrix<S> with, without;
+      calls = 0;
+      assemble(a, problem.l, c, method, with, shared);
+      EXPECT_GT(calls.load(), 0) << count << " threads";
+      calls = 0;
+      assemble(a, problem.l, homogeneous, method, without, shared);
+      EXPECT_EQ(calls.load(), 0) << count << " threads";
+      Matrix<S> A3, B3;
+      assemble(a, problem.l, homogeneous, method, A3, B3, shared);
+      EXPECT_TRUE(without == B3) << count << " threads";
+    }
+  }
+}
+
+TYPED_TEST(MatrixFreeReal, ConjugateGradientWithoutTheMatrix) {
+  using T = TypeParam;
+  // The Poisson problem of section 5 of the sample: -div grad u = f with u = exact on the boundary, by the conjugate
+  // gradient with a Jacobi preconditioner on the free unknowns, against a direct solve of the assembled system.
+  Mesh<T, 2> mesh = triangle_grid<T>(6, 6, 2);
+  bend(mesh);
+  const FunctionSpace<T, 2> V(mesh, Family::Lagrange, 2);
+  const auto exact = [](PointsIn<T, 2> x, MatrixOut<T> values) {
+    values.row(0) = (T(0.5) * x.row(0).array()).sin() + T(0.1) * x.row(1).array().square();
+  };
+  auto a = bilinear_form<T>(V, V, 4);
+  a.add(Operator::grad, Operator::grad, mesh, material_rows<T, 2>(varying_scalar<T, 2>()));
+  auto l = linear_form<T>(V, 4);
+  l.add(Operator::value, mesh, T(1));
+  AffineConstraints<T> constraints(V.num_dofs());
+  constrain_trace(constraints, V, exact);
+  constraints.close();
+  const Index n = static_cast<Index>(constraints.free_dofs().size());
+
+  Matrix<T> rhs;
+  assemble(a, l, constraints, ConstraintMethod::reduction, rhs);
+  Vector<T> d = Vector<T>::Zero(n);
+  diagonal(a, constraints, d);
+  const T stop = std::is_same_v<T, float> ? T(1e-5) : T(1e-12);
+  Vector<T> x = Vector<T>::Zero(n), r = rhs.col(0), z = r.cwiseQuotient(d), p = z, q(n);
+  T rz = r.dot(z);
+  int iterations = 0;
+  while (r.norm() > stop * rhs.norm() && iterations < 2000) {
+    q.setZero();
+    apply(a, constraints, p, q);
+    const T alpha = rz / p.dot(q);
+    x += alpha * p;
+    r -= alpha * q;
+    z = r.cwiseQuotient(d);
+    const T next = r.dot(z);
+    p = z + (next / rz) * p;
+    rz = next;
+    ++iterations;
+  }
+  EXPECT_LT(iterations, 2000);
+  Eigen::SparseMatrix<T> A;
+  Matrix<T> B;
+  assemble(a, l, constraints, ConstraintMethod::reduction, A, B);
+  const Eigen::SimplicialLDLT<Eigen::SparseMatrix<T>> solver(A);
+  ASSERT_EQ(solver.info(), Eigen::Success);
+  const Vector<T> direct = solver.solve(B.col(0));
+  const double tol = std::is_same_v<T, float> ? 1e-3 : 1e-9;
+  EXPECT_LT(relative_difference(x, direct), tol);
+  const Vector<T> u = expand(constraints, x);
+  const Vector<T> v = expand(constraints, direct);
+  EXPECT_LT(relative_difference(u, v), tol);
+}
+
+TYPED_TEST(MatrixFree, ConstrainedThreadsGiveTheSameBits) {
+  using S = TypeParam;
+  const Problem<S> problem(12);
+  const Index n = problem.product.num_dofs();
+  const AffineConstraints<S> c = chained_constraints<S>(n);
+  const Index m = static_cast<Index>(c.free_dofs().size());
+  const Matrix<S> X = entries<S>(m, 2, 5);
+  Matrix<S> Y = Matrix<S>::Zero(m, 2);
+  apply(problem.a, c, X, Y);
+  Vector<S> d = Vector<S>::Zero(m);
+  diagonal(problem.a, c, d);
+  for (const ConstraintMethod method : {ConstraintMethod::reduction, ConstraintMethod::elimination}) {
+    Matrix<S> B;
+    assemble(problem.a, problem.l, c, method, B);
+    for (const int threads : {2, 3, 7, 0}) {
+      AssemblyOptions options;
+      options.threads = threads;
+      Matrix<S> Bt;
+      assemble(problem.a, problem.l, c, method, Bt, options);
+      EXPECT_TRUE(Bt == B) << name(method) << ", " << threads << " threads";
+    }
+  }
+  for (const int threads : {2, 3, 7, 0}) {
+    AssemblyOptions options;
+    options.threads = threads;
+    Matrix<S> Z = Matrix<S>::Zero(m, 2);
+    apply(problem.a, c, X, Z, options);
+    EXPECT_TRUE(Z == Y) << threads << " threads";
+    Vector<S> e = Vector<S>::Zero(m);
+    diagonal(problem.a, c, e, options);
+    EXPECT_TRUE(e == d) << threads << " threads";
+  }
+}
+
+TYPED_TEST(MatrixFreeReal, ConstrainedErrors) {
+  using T = TypeParam;
+  const Problem<T> problem;
+  const Index n = problem.product.num_dofs();
+  const AffineConstraints<T> c = chained_constraints<T>(n);
+  const Index m = static_cast<Index>(c.free_dofs().size());
+  const std::string free_count = std::to_string(m) + " free unknowns";
+  const auto reduction = ConstraintMethod::reduction;
+  Matrix<T> Y = Matrix<T>::Constant(m, 2, T(7));
+  const Matrix<T> Y0 = Y;
+  Vector<T> d = Vector<T>::Zero(m);
+  Matrix<T> B;
+  // The constraints: closed, and with the unknowns of the spaces.
+  AffineConstraints<T> open(n);
+  open.constrain(0);
+  std::string text = error_of([&] { apply(problem.a, open, Matrix<T>::Ones(m, 2), Y); });
+  EXPECT_TRUE(contains(text, "apply: the constraints are not closed")) << text;
+  text = error_of([&] { diagonal(problem.a, open, d); });
+  EXPECT_TRUE(contains(text, "diagonal: the constraints are not closed")) << text;
+  text = error_of([&] { assemble(problem.a, problem.l, open, reduction, B); });
+  EXPECT_TRUE(contains(text, "assemble: the constraints are not closed")) << text;
+  AffineConstraints<T> small(n - 1);
+  small.close();
+  text = error_of([&] { apply(problem.a, small, Matrix<T>::Ones(n - 1, 2), Y); });
+  EXPECT_TRUE(contains(text, "apply: the constraints have " + std::to_string(n - 1) + " unknowns, and the spaces of "
+                             "the forms have " + std::to_string(n) + " and " + std::to_string(n) + " DOFs"))
+      << text;
+  text = error_of([&] { diagonal(problem.a, small, d); });
+  EXPECT_TRUE(contains(text, "diagonal: the constraints have " + std::to_string(n - 1) + " unknowns")) << text;
+  // X and Y: one row per free unknown, not per DOF.
+  text = error_of([&] { apply(problem.a, c, Matrix<T>::Ones(n, 2), Y); });
+  EXPECT_TRUE(contains(text, "apply: X has " + std::to_string(n) + " rows, and the constraints have " + free_count))
+      << text;
+  Matrix<T> full_y(n, 2);
+  text = error_of([&] { apply(problem.a, c, Matrix<T>::Ones(m, 2), full_y); });
+  EXPECT_TRUE(contains(text, "apply: Y has " + std::to_string(n) + " rows, and the constraints have " + free_count))
+      << text;
+  text = error_of([&] { apply(problem.a, c, Matrix<T>::Ones(m, 3), Y); });
+  EXPECT_TRUE(contains(text, "apply: X has 3 columns, and Y has 2")) << text;
+  text = error_of([&] { apply(problem.a, c, Y, Y); });
+  EXPECT_TRUE(contains(text, "apply: X and Y overlap")) << text;
+  AssemblyOptions negative;
+  negative.threads = -2;
+  text = error_of([&] { apply(problem.a, c, Matrix<T>::Ones(m, 2), Y, negative); });
+  EXPECT_TRUE(contains(text, "apply: the number of threads is negative (-2)")) << text;
+  EXPECT_TRUE(Y == Y0);
+  // The diagonal: one entry per free unknown, and the same space object.
+  Vector<T> e = Vector<T>::Zero(n);
+  text = error_of([&] { diagonal(problem.a, c, e); });
+  EXPECT_TRUE(
+      contains(text, "diagonal: d has " + std::to_string(n) + " entries, and the constraints have " + free_count))
+      << text;
+  const ProductSpace<T, 2> other({{&problem.p2, 2}, {&problem.dg, 1}}, Numbering::by_node);
+  auto between = bilinear_form<T>(problem.product, other, 4);
+  between.add(0, Operator::value, 0, Operator::value, problem.mesh);
+  text = error_of([&] { diagonal(between, c, d); });
+  EXPECT_TRUE(contains(text, "diagonal: the test and trial spaces are not the same object")) << text;
+  text = error_of([&] { diagonal(problem.a, c, d, negative); });
+  EXPECT_TRUE(contains(text, "diagonal: the number of threads is negative (-2)")) << text;
+  EXPECT_TRUE(d.isZero(0));
+  EXPECT_TRUE(e.isZero(0));
+  // The right sides alone: the size of B, and the linear form on the test space.
+  Matrix<T> wrong = Matrix<T>::Zero(n, 2);
+  text = error_of([&] { assemble(problem.a, problem.l, c, reduction, wrong); });
+  EXPECT_TRUE(contains(text, "the right sides is " + std::to_string(n) + " x 2, and the forms need " +
+                                 std::to_string(m)))
+      << text;
+  EXPECT_TRUE(wrong.isZero(0));
+  auto elsewhere = linear_form<T>(other, 4);
+  text = error_of([&] { assemble(problem.a, elsewhere, c, reduction, B); });
+  EXPECT_TRUE(contains(text, "assemble: the linear form is not on the test space of the bilinear form")) << text;
+  text = error_of([&] { assemble(problem.a, problem.l, c, reduction, B, negative); });
+  EXPECT_TRUE(contains(text, "assemble: the number of threads is negative (-2)")) << text;
+  EXPECT_EQ(B.size(), 0);
 }
 
 }  // namespace
