@@ -2,6 +2,7 @@
 /// \file
 /// Build configuration shared by all the modules.
 
+#include <complex>
 #include <stdexcept>
 #include <string>
 
@@ -19,6 +20,11 @@
 
 /// Calls MACRO(T) for each precompiled floating-point type.
 #define FE_FOR_EACH_SCALAR(MACRO) MACRO(float) MACRO(double)
+
+/// Calls MACRO(Scalar) for each precompiled complex type. Modules 0 to 3 (geometry, bases, CellValues) stay real; the
+/// matrices, the right sides and the constraints of modules 4 and 5 may also be complex, with the scalar
+/// std::complex<T> of a real T.
+#define FE_FOR_EACH_COMPLEX(MACRO) MACRO(std::complex<float>) MACRO(std::complex<double>)
 
 /// Calls MACRO(T, Dim) for each precompiled floating-point type and each dimension from 0 to 3.
 #define FE_FOR_EACH_SCALAR_AND_DIM(MACRO)                           \

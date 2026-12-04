@@ -34,6 +34,7 @@
 #include "fe/space/cell_values.hpp"
 #include "fe/space/function_space.hpp"
 #include "fe/space/operations.hpp"
+#include "fe/space/product_space.hpp"
 #endif
 
 // Module 4: affine constraints on linear systems
@@ -41,4 +42,11 @@
 #include "fe/constraints/affine_constraints.hpp"
 #include "fe/constraints/linear_system.hpp"
 #include "fe/constraints/space_constraints.hpp"
+#endif
+
+// Module 5: assembly of forms into matrices and right sides
+#if __has_include("fe/assembly/forms.hpp")
+#include "fe/assembly/assemble.hpp"
+#include "fe/assembly/forms.hpp"
+#include "fe/assembly/system.hpp"
 #endif

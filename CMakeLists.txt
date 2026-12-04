@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(FE
   VERSION 0.1.0
-  DESCRIPTION "Finite element framework: reference elements, quadrature, finite elements, meshes, function spaces and constraints"
+  DESCRIPTION "Finite element framework: reference elements, quadrature, finite elements, meshes, function spaces, constraints and assembly"
   LANGUAGES CXX)
 
 option(FE_PRECOMPILED "Precompile the float and double instantiations in the module libraries" ON)
@@ -14,6 +14,7 @@ option(FE_ENABLE_ELEMENTS "Build module 1: finite elements on the reference elem
 option(FE_ENABLE_MESH "Build module 2: meshes" ON)
 option(FE_ENABLE_SPACE "Build module 3: function spaces on meshes" ON)
 option(FE_ENABLE_CONSTRAINTS "Build module 4: affine constraints on linear systems" ON)
+option(FE_ENABLE_ASSEMBLY "Build module 5: assembly of forms into matrices and right sides" ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(GNUInstallDirs)
@@ -69,6 +70,14 @@ if(FE_ENABLE_CONSTRAINTS)
   endif()
   add_subdirectory(modules/constraints)
   target_link_libraries(fe INTERFACE fe::constraints)
+endif()
+
+if(FE_ENABLE_ASSEMBLY)
+  if(NOT FE_ENABLE_CONSTRAINTS)
+    message(FATAL_ERROR "FE_ENABLE_ASSEMBLY needs FE_ENABLE_CONSTRAINTS")
+  endif()
+  add_subdirectory(modules/assembly)
+  target_link_libraries(fe INTERFACE fe::assembly)
 endif()
 
 # Examples (they use every module)

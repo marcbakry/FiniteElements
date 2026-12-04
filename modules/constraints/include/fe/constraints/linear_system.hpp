@@ -4,14 +4,23 @@
 /// several right sides as its columns. With the constraints written x = C x_r + g (see AffineConstraints), two methods
 /// are available.
 ///
-/// - Reduction: reduce() and reduce_rhs() build the system of the free unknowns, C^T A C X_r = C^T (B - A g), and
-///   expand() rebuilds every unknown, X = C X_r + g. A and B are left unchanged. Multiplying by C^T adds the equation of
-///   a constrained unknown to the equations of its masters, which is what the variational form requires whether or
-///   not A is symmetric; for a Dirichlet line, which has no master, it drops the equation.
+/// - Reduction: reduce() and reduce_rhs() build the system of the free unknowns, C^H A C X_r = C^H (B - A g), and
+///   expand() rebuilds every unknown, X = C X_r + g. A and B are left unchanged. C^H is the conjugate transpose of C,
+///   which is C^T for real scalars. Multiplying by C^H adds the equation of a constrained unknown, times the conjugate
+///   of each coefficient, to the equations of its masters, which is what the variational form requires whether or not
+///   A is symmetric; for a Dirichlet line, which has no master, it drops the equation.
 /// - Elimination: eliminate() keeps the size and the numbering of the system and modifies A and B in place, and
 ///   distribute() completes the constrained unknowns of the solution.
 ///
-/// Both give the same solution. A symmetric A gives symmetric reduced and eliminated matrices.
+/// Both give the same solution. A symmetric A with real coefficients gives symmetric reduced and eliminated matrices,
+/// and a Hermitian A gives Hermitian ones whatever the coefficients.
+///
+/// Complex scalars (std::complex<float> or std::complex<double>, precompiled like float and double): the test functions
+/// of the constrained space are combined with the conjugates of the coefficients, as the Hermitian product of complex
+/// problems requires. For a Floquet-Bloch condition x_j = exp(i theta) x_k, this gives the equations of the
+/// quasi-periodic problem, and C^T would not: with C^T, the equation of the 1D periodic chain at x_0 would couple
+/// exp(i theta) x_{n-1}, instead of exp(-i theta) x_{n-1}, which is x_{-1}. The matrices assembled from real basis
+/// functions are the same for a sesquilinear and a bilinear form, so the rule holds for both.
 ///
 /// The dense matrices and vectors are Eigen::Ref behind detail::NoDeduction: T comes from the constraints, so a plain
 /// fe::Matrix<T> or fe::Vector<T> (or a block of one) can be passed, a vector being a matrix of one column.
@@ -40,7 +49,7 @@ using SparseOf = Eigen::SparseMatrix<typename Derived::Scalar, Derived::IsRowMaj
 
 // --- Method 1: reduction (A and B unchanged) ---
 
-/// C^T A C, the matrix of the free unknowns: num_free x num_free, free unknown r being constraints.free_dofs()[r].
+/// C^H A C, the matrix of the free unknowns: num_free x num_free, free unknown r being constraints.free_dofs()[r].
 /// Throws std::invalid_argument if the constraints are not closed or if A is not num_dofs() x num_dofs().
 template <class T>
 Matrix<T> reduce(const AffineConstraints<T>& constraints, detail::NoDeduction<Eigen::Ref<const Matrix<T>>> A);
@@ -49,13 +58,13 @@ Matrix<T> reduce(const AffineConstraints<T>& constraints, detail::NoDeduction<Ei
 /// innerIndexPtr() and valuePtr() are CSR or CSC arrays again.
 template <class T, class Derived>
 detail::SparseOf<Derived> reduce(const AffineConstraints<T>& constraints, const Eigen::SparseCompressedBase<Derived>& A);
-/// Triplets: the triplets of C^T A C, in the numbering of the free unknowns. Repeated entries stay repeated, as
+/// Triplets: the triplets of C^H A C, in the numbering of the free unknowns. Repeated entries stay repeated, as
 /// Eigen's setFromTriplets() sums them.
 template <class T, class I>
 std::vector<Eigen::Triplet<T, I>> reduce(const AffineConstraints<T>& constraints,
                                          const std::vector<Eigen::Triplet<T, I>>& A);
 
-/// C^T (B - A g), the right sides of the free unknowns, written into Br (num_free x B.cols(), which must not overlap
+/// C^H (B - A g), the right sides of the free unknowns, written into Br (num_free x B.cols(), which must not overlap
 /// B). A is the original matrix; it is read only where g is not zero. Throws std::invalid_argument if the constraints
 /// are not closed or for wrong sizes.
 template <class T>
@@ -93,13 +102,13 @@ Matrix<T> expand(const AffineConstraints<T>& constraints, detail::NoDeduction<Ei
 // --- Method 2: elimination in place (size and numbering kept) ---
 
 /// Modifies A (num_dofs() x num_dofs()) and the right sides B (num_dofs() x k, any k >= 0) in place. On the free rows
-/// and columns, A becomes C^T A C and B becomes C^T (B - A g), as in the reduction. The row and the column of each
+/// and columns, A becomes C^H A C and B becomes C^H (B - A g), as in the reduction. The row and the column of each
 /// constrained unknown i become zero except the diagonal, which keeps the value d_i = A_ii, or the mean of the absolute
-/// values of the non-zero diagonal entries of A if A_ii is zero (1 if there is none), and B_i becomes d_i g_i. After the
-/// solve, x_i = g_i, and distribute() adds the masters' contribution. The columns are cleared as well as the rows, so
-/// the free unknowns do not depend on d_i. For an eigenvalue problem, each constrained unknown adds an eigenvalue
-/// d_i(A) / d_i(M): use the reduction there. Throws std::invalid_argument if the constraints are not closed or for
-/// wrong sizes.
+/// values (moduli for complex scalars) of the non-zero diagonal entries of A if A_ii is zero (1 if there is none), and
+/// B_i becomes d_i g_i. After the solve, x_i = g_i, and distribute() adds the masters' contribution. The columns are
+/// cleared as well as the rows, so the free unknowns do not depend on d_i. For an eigenvalue problem, each constrained
+/// unknown adds an eigenvalue d_i(A) / d_i(M): use the reduction there. Throws std::invalid_argument if the constraints
+/// are not closed or for wrong sizes.
 template <class T>
 void eliminate(const AffineConstraints<T>& constraints, detail::NoDeduction<MatrixOut<T>> A,
                detail::NoDeduction<MatrixOut<T>> B);
@@ -147,8 +156,9 @@ Index merge_duplicates(Eigen::Map<Eigen::SparseMatrix<T, Options, I>> A, Op op =
 #include "fe/constraints/detail/linear_system_impl.hpp"
 #include "fe/constraints/detail/sparse_system_impl.hpp"
 
-// The sparse formats precompiled for float and double: Eigen::SparseMatrix and Eigen::Map of either storage order with
-// Eigen's default index type int, and triplets with int indices. The other index types are instantiated where used.
+// The sparse formats precompiled for float, double, std::complex<float> and std::complex<double>: Eigen::SparseMatrix
+// and Eigen::Map of either storage order with Eigen's default index type int, and triplets with int indices. The other
+// index types are instantiated where used.
 namespace fe {
 namespace detail {
 template <class T>
@@ -199,6 +209,7 @@ using CsrMap = Eigen::Map<CsrMatrix<T>>;
 namespace fe {
 #define FE_DECLARE_LINEAR_SYSTEM_SPARSE(T) FE_LINEAR_SYSTEM_SPARSE(extern, T)
 FE_FOR_EACH_SCALAR(FE_DECLARE_LINEAR_SYSTEM_SPARSE)
+FE_FOR_EACH_COMPLEX(FE_DECLARE_LINEAR_SYSTEM_SPARSE)
 #undef FE_DECLARE_LINEAR_SYSTEM_SPARSE
 #define FE_DECLARE_LINEAR_SYSTEM(T)                                                                                   \
   extern template Matrix<T> reduce<T>(const AffineConstraints<T>&, detail::NoDeduction<Eigen::Ref<const Matrix<T>>>); \
@@ -215,6 +226,7 @@ FE_FOR_EACH_SCALAR(FE_DECLARE_LINEAR_SYSTEM_SPARSE)
                                     detail::NoDeduction<MatrixOut<T>>);                                               \
   extern template void distribute<T>(const AffineConstraints<T>&, detail::NoDeduction<MatrixOut<T>>);
 FE_FOR_EACH_SCALAR(FE_DECLARE_LINEAR_SYSTEM)
+FE_FOR_EACH_COMPLEX(FE_DECLARE_LINEAR_SYSTEM)
 #undef FE_DECLARE_LINEAR_SYSTEM
 }  // namespace fe
 #endif

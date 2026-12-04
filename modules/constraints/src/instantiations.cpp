@@ -1,4 +1,5 @@
-// Precompiled float and double instantiations of module 4 (compiled when FE_PRECOMPILED is ON).
+// Precompiled instantiations of module 4 for float, double, std::complex<float> and std::complex<double> (compiled when
+// FE_PRECOMPILED is ON).
 #define FE_INSTANTIATION_UNIT
 
 #include "fe/constraints/affine_constraints.hpp"
@@ -20,10 +21,12 @@ namespace fe {
                              detail::NoDeduction<MatrixOut<T>>);                                               \
   template void distribute<T>(const AffineConstraints<T>&, detail::NoDeduction<MatrixOut<T>>);
 FE_FOR_EACH_SCALAR(FE_INSTANTIATE_CONSTRAINTS)
+FE_FOR_EACH_COMPLEX(FE_INSTANTIATE_CONSTRAINTS)
 #undef FE_INSTANTIATE_CONSTRAINTS
 
 #define FE_INSTANTIATE_LINEAR_SYSTEM_SPARSE(T) FE_LINEAR_SYSTEM_SPARSE(, T)
 FE_FOR_EACH_SCALAR(FE_INSTANTIATE_LINEAR_SYSTEM_SPARSE)
+FE_FOR_EACH_COMPLEX(FE_INSTANTIATE_LINEAR_SYSTEM_SPARSE)
 #undef FE_INSTANTIATE_LINEAR_SYSTEM_SPARSE
 
 }  // namespace fe

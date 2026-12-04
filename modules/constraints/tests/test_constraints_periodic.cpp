@@ -281,21 +281,23 @@ TYPED_TEST(ConstraintsPeriodic, RotationWithAFixedPoint) {
   for (Index j = 0; j < space.num_dofs(); ++j)
     if (points.col(j).norm() < T(1e-3)) origin = j;
   ASSERT_GE(origin, 0);
+  const Index first = 1;  // the space in a block of a larger system
   for (const T factor : {T(1), T(-1)}) {
-    AffineConstraints<T> constraints(space.num_dofs());
-    constrain_periodic(constraints, space, {3}, {1}, rotation, factor);
+    AffineConstraints<T> constraints(first + space.num_dofs());
+    constrain_periodic(constraints, space, {3}, {1}, rotation, factor, first);
     constraints.close();
     // factor = 1: x_0 = x_0 constrains nothing; factor = -1: x_0 = -x_0, so x_0 = 0.
     EXPECT_EQ(constraints.num_constrained(), factor == T(1) ? 4 : 5);
-    EXPECT_EQ(constraints.is_constrained(origin), factor != T(1));
+    EXPECT_EQ(constraints.is_constrained(first + origin), factor != T(1));
+    EXPECT_FALSE(constraints.is_constrained(0));
     const Matrix<T> values =
         expand(constraints, test::random_matrix<T>(static_cast<Index>(constraints.free_dofs().size()), 1, 5));
     for (const Index j : space.boundary_dofs({3})) {
       for (const Index k : space.boundary_dofs({1}))
         if (std::abs(points(0, j) - points(1, k)) < T(1e-3) && j != k)
-          EXPECT_NEAR(values(j, 0), factor * values(k, 0), test::tolerance<T>(10)) << "DOF " << j;
+          EXPECT_NEAR(values(first + j, 0), factor * values(first + k, 0), test::tolerance<T>(10)) << "DOF " << j;
     }
-    if (factor != T(1)) EXPECT_EQ(values(origin, 0), T(0));
+    if (factor != T(1)) EXPECT_EQ(values(first + origin, 0), T(0));
   }
 }
 
@@ -359,8 +361,11 @@ TYPED_TEST(ConstraintsPeriodic, ErrorsAndWarnings) {
   EXPECT_EQ(warnings.messages, std::vector<std::string>{"constrain_periodic: no facet has the colour 42"});
   EXPECT_TRUE(unchanged());
 
-  // An integer factor converts to the scalar type.
-  constrain_periodic(constraints, lagrange, {2}, {1}, shift, -1);
+  // A colour of the sources that no facet has: a warning, and the DOFs of the other colours are tied. An integer factor
+  // converts to the scalar type.
+  warnings.messages.clear();
+  constrain_periodic(constraints, lagrange, {2, 43}, {1}, shift, -1);
+  EXPECT_EQ(warnings.messages, std::vector<std::string>{"constrain_periodic: no facet has the colour 43"});
   constraints.close();
   EXPECT_EQ(constraints.num_constrained(), 2);
 }

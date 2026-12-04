@@ -3,8 +3,8 @@
 /// Implementation of the sparse functions of linear_system.hpp (included by it): Eigen::SparseMatrix, Eigen::Map of
 /// CSR or CSC arrays, and triplets. Every entry is processed on its own, so repeated entries need no merging, and the
 /// compressed arrays are read through their outer, inner and value arrays only, so their inner indices may come in any
-/// order. An entry (i, j, v) of A goes to C^T A C as v c_ip c_jq at (p, q), for p the image of i under C^T (i itself
-/// if free, its masters if constrained, nothing for a Dirichlet line) and q that of j.
+/// order. An entry (i, j, v) of A goes to C^H A C as conj(c_ip) v c_jq at (p, q), for p an image of i (i itself if
+/// free, its masters if constrained, nothing for a Dirichlet line) and q an image of j.
 
 #include <algorithm>
 #include <cstddef>
@@ -92,7 +92,7 @@ bool is_free(const ResolvedConstraints<T>& r, Index i) {
   return r.index[static_cast<std::size_t>(i)] >= 0;
 }
 
-/// Calls f(p, c) for the image of unknown i under C^T: i itself with c = 1 if it is free, its masters with their
+/// Calls f(p, c) for the images of unknown i under C: i itself with c = 1 if it is free, its masters with their
 /// coefficients if it is constrained, nothing for a constraint without master. With reduced_numbering, p is the
 /// position in the reduced system rather than the unknown.
 template <class T, class F>
@@ -110,22 +110,22 @@ void for_each_image(const ResolvedConstraints<T>& r, Index i, bool reduced_numbe
   }
 }
 
-/// Calls f(p, q, w) for the entries of C^T E C, E holding the single entry (i, j, value). Nothing for a zero value.
+/// Calls f(p, q, w) for the entries of C^H E C, E holding the single entry (i, j, value). Nothing for a zero value.
 template <class T, class F>
 void for_each_moved(const ResolvedConstraints<T>& r, Index i, Index j, T value, bool reduced_numbering, F&& f) {
   if (value == T(0)) return;
   for_each_image(r, i, reduced_numbering, [&](Index p, T ci) {
-    const T row_value = ci * value;
+    const T row_value = conjugate(ci) * value;  // the row side: C^H
     for_each_image(r, j, reduced_numbering, [&](Index q, T cj) { f(p, q, row_value * cj); });
   });
 }
 
-/// Appends the triplets of C^T E C, in the reduced numbering, for the single entry (i, j, value).
+/// Appends the triplets of C^H E C, in the reduced numbering, for the single entry (i, j, value).
 template <class T, class I>
 void push_reduced(const ResolvedConstraints<T>& r, Index i, Index j, T value, std::vector<Eigen::Triplet<T, I>>& out) {
-  const Index pi = r.index[static_cast<std::size_t>(i)], pj = r.index[static_cast<std::size_t>(j)];
-  if (pi >= 0 && pj >= 0) {
-    out.emplace_back(static_cast<I>(pi), static_cast<I>(pj), value);
+  const Index free_i = r.index[static_cast<std::size_t>(i)], free_j = r.index[static_cast<std::size_t>(j)];
+  if (free_i >= 0 && free_j >= 0) {
+    out.emplace_back(static_cast<I>(free_i), static_cast<I>(free_j), value);
     return;
   }
   for_each_moved(r, i, j, value, true,

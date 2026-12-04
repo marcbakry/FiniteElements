@@ -20,6 +20,14 @@ inline void check_shape(const char* function, const char* name, Eigen::Index row
                    (expected_cols < 0 ? std::string("k") : std::to_string(expected_cols)));
 }
 
+/// The complex conjugate of x; x itself for a real scalar. The rows of the constrained unknowns are added to the rows
+/// of their masters times the conjugates of the coefficients (C^H), their columns to the columns of their masters times
+/// the coefficients (C).
+template <class T>
+T conjugate(const T& x) {
+  return Eigen::numext::conj(x);
+}
+
 /// The lines that have masters (the others are x_i = g_i).
 template <class T>
 std::vector<std::size_t> lines_with_masters(const ResolvedConstraints<T>& r) {
@@ -52,7 +60,7 @@ Eigen::Index reduced(const ResolvedConstraints<T>& r, Index dof) {
   return static_cast<Eigen::Index>(r.index[static_cast<std::size_t>(dof)]);
 }
 
-/// C^T (B - A g) written into Br, given the lifting ag = A g (empty when every g_i is zero). Shared by every format of A.
+/// C^H (B - A g) written into Br, given the lifting ag = A g (empty when every g_i is zero). Shared by every format of A.
 template <class T>
 void reduce_rhs_core(const ResolvedConstraints<T>& r, const Vector<T>& ag, const Eigen::Ref<const Matrix<T>>& B,
                      MatrixOut<T> Br) {
@@ -69,15 +77,17 @@ void reduce_rhs_core(const ResolvedConstraints<T>& r, const Vector<T>& ag, const
     if (values) y.array() -= ag(r.dofs[k]);
     for (Index j = r.offsets[k]; j < r.offsets[k + 1]; ++j) {
       const std::size_t jj = static_cast<std::size_t>(j);
-      Br.row(reduced(r, r.masters[jj])) += r.coefficients[jj] * y;
+      Br.row(reduced(r, r.masters[jj])) += conjugate(r.coefficients[jj]) * y;
     }
   }
 }
 
 /// The diagonal d_k of each constrained line k: A_ii for its unknown i (diagonal_of(i), the sum of the duplicates),
-/// or, where it is zero, the mean of the absolute values of the non-zero entries of the diagonal of A (1 if none).
+/// or, where it is zero, the mean of the absolute values (moduli) of the non-zero entries of the diagonal of A (1 if
+/// none), a real number.
 template <class T, class DiagonalOf>
 std::vector<T> constrained_diagonal(const ResolvedConstraints<T>& r, Index n, DiagonalOf&& diagonal_of) {
+  using Real = typename Eigen::NumTraits<T>::Real;
   std::vector<T> diagonal(r.dofs.size());
   bool zero = false;
   for (std::size_t k = 0; k < r.dofs.size(); ++k) {
@@ -85,7 +95,7 @@ std::vector<T> constrained_diagonal(const ResolvedConstraints<T>& r, Index n, Di
     zero = zero || diagonal[k] == T(0);
   }
   if (zero) {
-    T sum = 0;
+    Real sum = 0;
     Index count = 0;
     for (Index i = 0; i < n; ++i) {
       const T a = diagonal_of(i);
@@ -94,7 +104,7 @@ std::vector<T> constrained_diagonal(const ResolvedConstraints<T>& r, Index n, Di
         ++count;
       }
     }
-    const T mean = count > 0 ? sum / static_cast<T>(count) : T(1);
+    const T mean = count > 0 ? T(sum / static_cast<Real>(count)) : T(1);
     for (T& d : diagonal)
       if (d == T(0)) d = mean;
   }
@@ -102,7 +112,7 @@ std::vector<T> constrained_diagonal(const ResolvedConstraints<T>& r, Index n, Di
 }
 
 /// The right sides of an eliminated system, in place, given the lifting ag = A g of the original A (empty when every
-/// g_i is zero): C^T (B - A g) on the free rows, d_i g_i on the constrained ones. Shared by every format of A.
+/// g_i is zero): C^H (B - A g) on the free rows, d_i g_i on the constrained ones. Shared by every format of A.
 template <class T>
 void eliminate_rhs(const ResolvedConstraints<T>& r, const Vector<T>& ag, const std::vector<T>& diagonal,
                    MatrixOut<T> B) {
@@ -116,7 +126,7 @@ void eliminate_rhs(const ResolvedConstraints<T>& r, const Vector<T>& ag, const s
     if (values) y.array() -= ag(r.dofs[k]);
     for (Index j = r.offsets[k]; j < r.offsets[k + 1]; ++j) {
       const std::size_t jj = static_cast<std::size_t>(j);
-      B.row(r.masters[jj]) += r.coefficients[jj] * y;
+      B.row(r.masters[jj]) += conjugate(r.coefficients[jj]) * y;
     }
   }
   for (std::size_t k = 0; k < r.dofs.size(); ++k) B.row(r.dofs[k]).setConstant(diagonal[k] * r.values[k]);
@@ -139,7 +149,7 @@ Matrix<T> reduce(const AffineConstraints<T>& constraints, detail::NoDeduction<Ei
       const std::size_t jj = static_cast<std::size_t>(j);
       Ar.col(detail::reduced(r, r.masters[jj])).noalias() += r.coefficients[jj] * A(r.free, r.dofs[k]);
     }
-  // Then their rows, C_S^T (A_SF + A_SS C_S), added to the rows of their masters.
+  // Then their rows, C_S^H (A_SF + A_SS C_S), added to the rows of their masters.
   Eigen::Matrix<T, 1, Eigen::Dynamic> row(nf);
   for (const std::size_t k : lines) {
     row = A(r.dofs[k], r.free);
@@ -151,7 +161,7 @@ Matrix<T> reduce(const AffineConstraints<T>& constraints, detail::NoDeduction<Ei
     }
     for (Index j = r.offsets[k]; j < r.offsets[k + 1]; ++j) {
       const std::size_t jj = static_cast<std::size_t>(j);
-      Ar.row(detail::reduced(r, r.masters[jj])).noalias() += r.coefficients[jj] * row;
+      Ar.row(detail::reduced(r, r.masters[jj])).noalias() += detail::conjugate(r.coefficients[jj]) * row;
     }
   }
   return Ar;
@@ -216,12 +226,12 @@ void eliminate(const AffineConstraints<T>& constraints, detail::NoDeduction<Matr
   // 1. The diagonal of the constrained rows, from the original diagonal.
   const std::vector<T> diagonal = detail::constrained_diagonal(r, n, [&](Index i) { return A(i, i); });
 
-  // 2. The right sides, from the original A: C^T (B - A g) on the free rows, d_i g_i on the constrained ones.
+  // 2. The right sides, from the original A: C^H (B - A g) on the free rows, d_i g_i on the constrained ones.
   if (B.cols() > 0)
     detail::eliminate_rhs(r, detail::has_values(r) ? detail::lifting<T>(r, A) : Vector<T>(), diagonal, B);
 
   // 3. The matrix: the columns of the constrained unknowns added to those of their masters (A C), then their rows to
-  //    the rows of their masters (C^T A C on the free rows and columns), then their rows and columns cleared.
+  //    the rows of their masters (C^H A C on the free rows and columns), then their rows and columns cleared.
   for (const std::size_t k : lines)
     for (Index j = r.offsets[k]; j < r.offsets[k + 1]; ++j) {
       const std::size_t jj = static_cast<std::size_t>(j);
@@ -230,7 +240,7 @@ void eliminate(const AffineConstraints<T>& constraints, detail::NoDeduction<Matr
   for (const std::size_t k : lines)
     for (Index j = r.offsets[k]; j < r.offsets[k + 1]; ++j) {
       const std::size_t jj = static_cast<std::size_t>(j);
-      A.row(r.masters[jj]) += r.coefficients[jj] * A.row(r.dofs[k]);
+      A.row(r.masters[jj]) += detail::conjugate(r.coefficients[jj]) * A.row(r.dofs[k]);
     }
   for (const Index s : r.dofs) {
     A.row(s).setZero();

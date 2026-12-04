@@ -5,12 +5,14 @@
 #include <fe/fe.hpp>
 
 #include <Eigen/Cholesky>
+#include <Eigen/Eigenvalues>
 #include <Eigen/LU>
 #include <Eigen/SparseCholesky>
 #include <Eigen/SparseLU>
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <iostream>
 #include <stdexcept>
@@ -788,6 +790,133 @@ void periodic_conditions() {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Section 35.10: complex scalars
+// ---------------------------------------------------------------------------------------------------------------------
+
+using Complex = std::complex<double>;
+
+/// The L2 error of -laplacian(u) + u = f on the unit square cut into k x k quadrangles, with Q2 elements, for
+/// u = exp(i (kx x + ky y)), so f = (kx^2 + ky^2 + 1) u: u is quasi-periodic in x, u(1, y) = exp(i kx) u(0, y), and
+/// equal to the exact solution on y = 0 and y = 1. Also the numbers of DOFs and of constrained DOFs, the largest
+/// departure of the reduced matrix from its adjoint, and the difference between the reduction and the elimination.
+struct WaveResult {
+  double error;
+  fe::Index dofs, constrained;
+  double hermitian, methods;
+};
+WaveResult quasi_periodic_wave(int k) {
+  fe::Mesh<double, 2> mesh = square(k);
+  colour_sides(mesh);  // 1: y = 0, 2: x = 1, 3: y = 1, 4: x = 0
+  const fe::FunctionSpace<double, 2> space(mesh, fe::Family::Lagrange, 2);
+  const fe::Index n = space.num_dofs();
+  const double kx = 2.0, ky = -1.3;
+  const auto exact = [kx, ky](double x, double y) { return std::polar(1.0, kx * x + ky * y); };
+
+  // The matrix of -laplacian(u) + u, real but stored as complex, and the complex load (section 26).
+  std::vector<Eigen::Triplet<Complex>> entries;
+  fe::Vector<Complex> b = fe::Vector<Complex>::Zero(n);
+  fe::CellValues<double, 2> values(space);
+  for (fe::Index c = 0; c < mesh.num_cells(); ++c) {
+    values.reinit(c, fe::quadrature<double, 2>(fe::Shape::quadrangle, 6));
+    const auto w = values.weights();
+    const auto x = values.points();
+    const auto phi = values.bf();
+    const auto grad = values.grad_bf();
+    const fe::Span<fe::Index> dofs = values.dofs();
+    for (int q = 0; q < values.num_points(); ++q)
+      for (int i = 0; i < values.size(); ++i) {
+        b(dofs[i]) += w(q) * (kx * kx + ky * ky + 1) * exact(x(0, q), x(1, q)) * phi[q](i, 0);
+        for (int j = 0; j < values.size(); ++j)
+          entries.emplace_back(static_cast<int>(dofs[i]), static_cast<int>(dofs[j]),
+                               w(q) * (grad[q].row(i).dot(grad[q].row(j)) + phi[q](i, 0) * phi[q](j, 0)));
+      }
+  }
+  Eigen::SparseMatrix<Complex> A(n, n);
+  A.setFromTriplets(entries.begin(), entries.end());
+
+  // The data of the Dirichlet condition: complex values, MatrixOut<Complex>.
+  const auto wave = [exact](fe::PointsIn<double, 2> x, fe::MatrixOut<Complex> u) {
+    for (Eigen::Index q = 0; q < x.cols(); ++q) u(0, q) = exact(x(0, q), x(1, q));
+  };
+  fe::AffineConstraints<Complex> constraints(n);
+  fe::constrain_periodic(constraints, space, {2}, {4}, shift_x, std::polar(1.0, kx));  // u(1, y) = exp(i kx) u(0, y)
+  fe::constrain_trace(constraints, space, wave, {1, 3});  // u = exp(i (kx x + ky y)) on y = 0 and y = 1, last
+  constraints.close();
+  const Eigen::SparseMatrix<Complex> Ar = fe::reduce(constraints, A);  // Hermitian positive definite
+  const Eigen::SimplicialLDLT<Eigen::SparseMatrix<Complex>> ldlt(Ar);
+  const fe::Vector<Complex> u = fe::expand(constraints, ldlt.solve(fe::reduce_rhs(constraints, A, b)));
+
+  // The same solution by the elimination.
+  Eigen::SparseMatrix<Complex> Ae = A;
+  fe::Vector<Complex> be = b;
+  fe::eliminate(constraints, Ae, be);
+  Eigen::SparseLU<Eigen::SparseMatrix<Complex>> lu(Ae);
+  fe::Vector<Complex> ue = lu.solve(be);
+  fe::distribute(constraints, ue);
+
+  double e = 0;
+  for (fe::Index c = 0; c < mesh.num_cells(); ++c) {
+    values.reinit(c, fe::quadrature<double, 2>(fe::Shape::quadrangle, 8));
+    const auto w = values.weights();
+    const auto x = values.points();
+    const auto phi = values.bf();
+    for (int q = 0; q < values.num_points(); ++q) {
+      Complex u_h = 0;
+      for (int i = 0; i < values.size(); ++i) u_h += u(values.dofs()[i]) * phi[q](i, 0);
+      e += w(q) * std::norm(u_h - exact(x(0, q), x(1, q)));
+    }
+  }
+  const Eigen::SparseMatrix<Complex> adjoint = Ar.adjoint();
+  const Eigen::SparseMatrix<Complex> difference = Ar - adjoint;
+  double hermitian = 0;
+  for (Eigen::Index p = 0; p < difference.nonZeros(); ++p)
+    hermitian = std::max(hermitian, std::abs(difference.valuePtr()[p]));
+  return {std::sqrt(e), n, constraints.num_constrained(), hermitian, (u - ue).cwiseAbs().maxCoeff()};
+}
+
+void complex_scalars() {
+  cout << "--- 35.10 complex scalars\n";
+  // 1. The Bloch waves of a chain of 12 P1 elements on [0, 1], with x_12 = exp(0.7 i) x_0.
+  {
+    const int n = 12;
+    const double h = 1.0 / n, theta = 0.7;
+    fe::Matrix<Complex> K = fe::Matrix<Complex>::Zero(n + 1, n + 1), M = fe::Matrix<Complex>::Zero(n + 1, n + 1);
+    for (int e = 0; e < n; ++e) {
+      const Eigen::Matrix2d stiffness = (Eigen::Matrix2d() << 1, -1, -1, 1).finished() / h;
+      const Eigen::Matrix2d mass = (Eigen::Matrix2d() << 2, 1, 1, 2).finished() * (h / 6);
+      K.block(e, e, 2, 2) += stiffness.cast<Complex>();
+      M.block(e, e, 2, 2) += mass.cast<Complex>();
+    }
+    fe::AffineConstraints<Complex> bloch(n + 1);
+    bloch.constrain(n, {{0, std::polar(1.0, theta)}});  // x_12 = exp(i theta) x_0
+    bloch.close();
+    const fe::Matrix<Complex> Kr = fe::reduce(bloch, K), Mr = fe::reduce(bloch, M);  // 12 x 12, Hermitian
+    const Complex corner = Kr(0, n - 1);  // -12 exp(-i theta): x_11 enters the equation of x_0 as x_-1
+    const Eigen::GeneralizedSelfAdjointEigenSolver<fe::Matrix<Complex>> waves(Kr, Mr);
+    const auto lambda = [h](double phi) { return 6 / (h * h) * (1 - std::cos(phi)) / (2 + std::cos(phi)); };
+    const double pi = 3.14159265358979323846;
+    cout << "Kr(0, 11) = (" << corner.real() << ", " << corner.imag() << "), the two lowest eigenvalues "
+         << waves.eigenvalues()(0) << " and " << waves.eigenvalues()(1) << "\n";
+    check(std::abs(corner + std::polar(12.0, -theta)) < 1e-12 && (Kr - Kr.adjoint()).cwiseAbs().maxCoeff() < 1e-12 &&
+              std::abs(waves.eigenvalues()(0) - lambda(theta / n)) < 1e-10 &&
+              std::abs(waves.eigenvalues()(1) - lambda((theta - 2 * pi) / n)) < 1e-10,
+          "the Bloch waves of the chain");
+  }
+  // 2. A wave that is quasi-periodic in x, with complex Dirichlet data on y = 0 and y = 1.
+  {
+    const WaveResult coarse = quasi_periodic_wave(8), fine = quasi_periodic_wave(16);
+    const double rate = std::log2(coarse.error / fine.error);
+    for (const WaveResult& r : {coarse, fine})
+      cout << r.dofs << " DOFs, " << r.constrained << " constrained, L2 error " << r.error << ", Hermitian within "
+           << r.hermitian << ", methods within " << r.methods << "\n";
+    cout << "rate " << rate << "\n";
+    check(coarse.dofs == 289 && coarse.constrained == 49 && std::abs(rate - 3) < 0.2 && fine.hermitian < 1e-12 &&
+              fine.methods < 1e-10,
+          "the quasi-periodic wave");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -800,6 +929,7 @@ int main() {
     sparse_matrices();
     space_constraints();
     periodic_conditions();
+    complex_scalars();
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;

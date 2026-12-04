@@ -4,6 +4,7 @@
 /// unknowns plus a value. Dirichlet conditions, periodic conditions and linear relations between unknowns all take
 /// this form.
 
+#include <complex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -69,6 +70,10 @@ struct ConstraintsAccess {
 /// constrained is replaced by its own line) and numbers the free unknowns. The functions of linear_system.hpp apply
 /// closed constraints to matrices and right sides. Adding a constraint after close() reopens the object. The class
 /// knows nothing about meshes or spaces: the constraints of a function space come from space_constraints.hpp.
+///
+/// T is the scalar of the coefficients, the values and the linear systems: float, double, std::complex<float> or
+/// std::complex<double>, all four precompiled. Complex constraints serve time-harmonic problems and Floquet-Bloch
+/// conditions (a complex factor between two sides); the spaces stay real (space_constraints.hpp).
 ///
 /// Move-only. Once closed, its const functions are thread-safe.
 template <class T>
@@ -142,7 +147,9 @@ class AffineConstraints {
 
 #if FE_EXTERN_TEMPLATES
 namespace fe {
-extern template class AffineConstraints<float>;
-extern template class AffineConstraints<double>;
+#define FE_DECLARE_AFFINE_CONSTRAINTS(T) extern template class AffineConstraints<T>;
+FE_FOR_EACH_SCALAR(FE_DECLARE_AFFINE_CONSTRAINTS)
+FE_FOR_EACH_COMPLEX(FE_DECLARE_AFFINE_CONSTRAINTS)
+#undef FE_DECLARE_AFFINE_CONSTRAINTS
 }  // namespace fe
 #endif
