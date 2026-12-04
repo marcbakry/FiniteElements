@@ -296,6 +296,11 @@ class LinearForm {
   };
   template <class F>
   LinearForm& add_kernel(detail::Region region, F&& kernel, const std::vector<int>& colors, const char* where);
+  /// add(test_field, ...), the messages prefixed by `where` and naming the space and the field by `role` ("test", or
+  /// nothing for the error functions of errors.hpp).
+  template <class Domain, class F>
+  LinearForm& add_term(int test_field, Operator test_op, const Domain& domain, F&& f, const std::vector<int>& colors,
+                       int column, const char* where, const char* role);
 
   const TestSpace* test_;
   int degree_;

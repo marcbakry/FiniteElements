@@ -864,6 +864,138 @@ void systems() {
   }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Section 37.11: errors
+// ---------------------------------------------------------------------------------------------------------------------
+
+void errors() {
+  cout << "\n--- 37.11 Errors ---\n";
+  constexpr double pi = 3.141592653589793;
+  using Row = Eigen::Array<double, 1, Eigen::Dynamic>;
+  // u = cos(pi x) cos(pi y), whose normal derivative vanishes on the boundary, and its interpolant in P2
+  fe::Mesh<double, 2> mesh = square(8, fe::Shape::triangle);
+  colour_sides(mesh);
+  const fe::FunctionSpace<double, 2> V(mesh, fe::Family::Lagrange, 2);  // 289 DOFs
+  const auto exact = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> u) {
+    u.row(0) = (pi * x.row(0).array()).cos() * (pi * x.row(1).array()).cos();
+  };
+  const auto gradient = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> g) {  // grad u: 2 rows
+    const Row cx = (pi * x.row(0).array()).cos(), cy = (pi * x.row(1).array()).cos();
+    const Row sx = (pi * x.row(0).array()).sin(), sy = (pi * x.row(1).array()).sin();
+    g.row(0) = -pi * sx * cy;
+    g.row(1) = -pi * cx * sy;
+  };
+  const fe::Vector<double> u = fe::interpolate(V, exact);
+
+  // The L2 error, the H1 seminorm and the H1 norm
+  const double l2 = fe::error_norm(V, u, fe::Operator::value, mesh, exact, 8);
+  const double h1 = fe::error_norm(V, u, fe::Operator::grad, mesh, gradient, 8);
+  const double full = std::hypot(l2, h1);
+  // A relative error: the norm of u is the error of the zero function
+  const double norm = fe::error_norm(V, fe::Vector<double>::Zero(V.num_dofs()), fe::Operator::value, mesh, exact, 8);
+  const double relative = l2 / norm;
+  // The norms of u_h and of its gradient: the datum 0, or a zero matrix for an operator of 2 components
+  const double size = fe::error_norm(V, u, fe::Operator::value, mesh, 0.0, 8);
+  const double energy = fe::error_norm(V, u, fe::Operator::grad, mesh, fe::Matrix<double>::Zero(2, 1), 8);
+  cout << "L2 " << scientific(l2) << ", H1 seminorm " << scientific(h1) << ", H1 norm " << scientific(full)
+       << ", relative L2 " << scientific(relative) << "; norm of u " << norm << ", of u_h " << size
+       << ", of grad u_h " << energy << "\n";
+  check(std::abs(norm - 0.5) < 1e-14, "norm of u");
+  check(std::abs(l2 / 5.47e-4 - 1) < 1e-2 && std::abs(h1 / 3.36e-2 - 1) < 1e-2, "interpolation errors");
+  check(std::abs(size - 0.5) < 1e-4 && std::abs(energy - pi / std::sqrt(2.0)) < 1e-2, "norms of u_h");
+
+  // Complex coefficients: w = exp(i pi x) cos(pi y), whose real part is u, from the interpolants of its two parts
+  using Complex = std::complex<double>;
+  const auto wave = [](fe::PointsIn<double, 2> x, fe::MatrixOut<Complex> w) {
+    for (fe::Index q = 0; q < x.cols(); ++q) w(0, q) = std::exp(Complex(0, pi * x(0, q))) * std::cos(pi * x(1, q));
+  };
+  const auto imaginary = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> s) {
+    s.row(0) = (pi * x.row(0).array()).sin() * (pi * x.row(1).array()).cos();
+  };
+  const fe::Vector<double> s = fe::interpolate(V, imaginary);
+  fe::Vector<Complex> w(V.num_dofs());
+  w.real() = u;
+  w.imag() = s;
+  const double complex_l2 = fe::error_norm(V, w, fe::Operator::value, mesh, wave, 8);
+  const double imaginary_l2 = fe::error_norm(V, s, fe::Operator::value, mesh, imaginary, 8);
+  cout << "complex: L2 " << scientific(complex_l2) << ", against the hypot of the errors of the two parts "
+       << scientific(complex_l2 / std::hypot(l2, imaginary_l2) - 1) << "\n";
+  check(std::abs(complex_l2 / std::hypot(l2, imaginary_l2) - 1) < 1e-12, "complex error");
+
+  // The fields of a product: the velocity (du/dy, -du/dx), with no divergence, in P2 x P2, and the pressure u in P1
+  const auto velocity = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> v) {
+    v.row(0) = -pi * (pi * x.row(0).array()).cos() * (pi * x.row(1).array()).sin();
+    v.row(1) = pi * (pi * x.row(0).array()).sin() * (pi * x.row(1).array()).cos();
+  };
+  const fe::FunctionSpace<double, 2> p1(mesh, fe::Family::Lagrange, 1);
+  const fe::ProductSpace<double, 2> th({{&V, 2}, {&p1, 1}});  // 659 DOFs
+  fe::Vector<double> x(th.num_dofs());
+  fe::interpolate(th, 0, velocity, x);
+  fe::interpolate(th, 1, exact, x);
+  const double velocity_l2 = fe::error_norm(th, x, 0, fe::Operator::value, mesh, velocity, 8);  // 2 rows
+  const double pressure_l2 = fe::error_norm(th, x, 1, fe::Operator::value, mesh, exact, 8);
+  const double divergence = fe::error_norm(th, x, 0, fe::Operator::div, mesh, 0.0, 8);  // the norm of div v_h
+  cout << "product: velocity " << scientific(velocity_l2) << ", pressure " << scientific(pressure_l2)
+       << ", divergence " << scientific(divergence) << "\n";
+  check(std::abs(velocity_l2 / 2.43e-3 - 1) < 1e-2 && std::abs(pressure_l2 / 1.56e-2 - 1) < 1e-2 &&
+            std::abs(divergence / 1.09e-1 - 1) < 1e-2,
+        "product errors");
+
+  // The H(div) norm of the interpolation error of grad u in RT1, from its two parts, with div grad u = -2 pi^2 u
+  const fe::FunctionSpace<double, 2> rt(mesh, fe::Family::RT, 1);
+  const fe::Vector<double> sigma = fe::interpolate(rt, gradient);
+  const auto laplacian = [exact](fe::PointsIn<double, 2> y, fe::MatrixOut<double> d) {
+    exact(y, d);
+    d *= -2 * pi * pi;
+  };
+  const double sigma_l2 = fe::error_norm(rt, sigma, fe::Operator::value, mesh, gradient, 8);
+  const double sigma_div = fe::error_norm(rt, sigma, fe::Operator::div, mesh, laplacian, 8);
+  const double hdiv = std::hypot(sigma_l2, sigma_div);
+  cout << "RT1: L2 " << scientific(sigma_l2) << ", divergence " << scientific(sigma_div) << ", H(div) "
+       << scientific(hdiv) << "\n";
+  check(std::abs(sigma_l2 / 1.41e-2 - 1) < 1e-2 && std::abs(sigma_div / 9.84e-2 - 1) < 1e-2, "RT errors");
+
+  // The trace of u_h on the boundary and on the side x = 1 (colour 2), and its normal derivative, 0 as that of u
+  const fe::DerivedMesh<double, 1, 2> gamma = fe::boundary(mesh);  // 32 segments, with the colours of the sides
+  const double trace = fe::error_norm(V, u, fe::Operator::value, gamma, exact, 8);
+  const double side = fe::error_norm(V, u, fe::Operator::value, gamma, exact, 8, {2});
+  const double flux = fe::error_norm(V, u, fe::Operator::normal_derivative, gamma, 0.0, 8);
+  // The same trace as a function of P2 on the boundary mesh
+  const fe::FunctionSpace<double, 1, 2> M(gamma.mesh, fe::Family::Lagrange, 2);  // 64 DOFs
+  const double on_gamma = fe::error_norm(M, fe::interpolate(M, exact), fe::Operator::value, gamma.mesh, exact, 8);
+  cout << "boundary: trace " << scientific(trace) << ", side x = 1 " << scientific(side) << ", normal derivative "
+       << scientific(flux) << ", P2 on the boundary mesh " << scientific(on_gamma) << "\n";
+  check(side < trace && std::abs(on_gamma / trace - 1) < 1e-12, "trace errors");
+  check(std::abs(trace / 4.91e-4 - 1) < 1e-2 && std::abs(flux / 9.81e-2 - 1) < 1e-2, "boundary errors");
+
+  // Adaptive refinement (section 23): refine the cells whose squares exceed a tenth of the largest one
+  fe::Vector<double> squares(mesh.num_cells());
+  fe::cell_errors(V, u, fe::Operator::grad, mesh, gradient, 8, squares);
+  std::vector<fe::Index> marked;
+  for (fe::Index c = 0; c < mesh.num_cells(); ++c)
+    if (squares(c) > 0.1 * squares.maxCoeff()) marked.push_back(c);
+  const fe::Refinement<double, 2, 2> finer = fe::refine(mesh, marked, fe::Conformity::conforming);
+  cout << "cells: sum of the squares against h1^2 " << scientific(squares.sum() / (h1 * h1) - 1) << ", "
+       << marked.size() << " of " << mesh.num_cells() << " marked, " << finer.mesh.num_cells() << " cells after\n";
+  check(std::abs(squares.sum() / (h1 * h1) - 1) < 1e-13, "sum of the squares");
+  check(marked.size() == 112 && finer.mesh.num_cells() == 492, "refinement");
+
+  // Threads: the same bits for any number
+  fe::AssemblyOptions parallel;
+  parallel.threads = 0;  // every hardware thread
+  const double h1_parallel = fe::error_norm(V, u, fe::Operator::grad, mesh, gradient, 8, {}, parallel);
+  cout << "every thread: the same H1 seminorm " << (h1_parallel == h1 ? "to the bit" : "with other bits") << "\n";
+  check(h1_parallel == h1, "threads");
+
+  // Errors: the coefficients of the product with the space V
+  try {
+    fe::error_norm(V, x, fe::Operator::value, mesh, exact, 8);
+    check(false, "size of x");
+  } catch (const std::invalid_argument& e) {
+    cout << "error: " << e.what() << "\n";
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -879,6 +1011,7 @@ int main() {
     constrained_eigen();
     integration_meshes();
     systems();
+    errors();
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;

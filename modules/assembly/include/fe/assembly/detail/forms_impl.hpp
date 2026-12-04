@@ -10,13 +10,18 @@
 namespace fe {
 namespace detail {
 
+/// "the test space" for the role "test" and the noun "space", or "the space" for an empty role.
+inline std::string role_noun(const char* role, const char* noun) {
+  return std::string("the ") + (*role == '\0' ? std::string() : std::string(role) + " ") + noun;
+}
+
 /// Throws std::invalid_argument, prefixed by `where`, if a field is out of range.
 template <class Space>
 void check_form_field(const Space& space, int field, const char* role, const char* where) {
   const int fields = SpaceTraits<Space>::num_fields(space);
   if (field < 0 || field >= fields)
-    invalid_argument(std::string(where) + ": the " + role + " field " + std::to_string(field) + " is out of range (" +
-                     std::to_string(fields) + " field" + (fields == 1 ? ")" : "s)"));
+    invalid_argument(std::string(where) + ": " + role_noun(role, "field") + " " + std::to_string(field) +
+                     " is out of range (" + std::to_string(fields) + " field" + (fields == 1 ? ")" : "s)"));
 }
 
 /// True if the space lives on the mesh object m.
@@ -42,12 +47,13 @@ void check_domain(const Domain& domain, const Space& space, const char* role, co
                     "forms: an integration mesh given as an fe::Mesh must be the mesh of the spaces; give the "
                     "fe::DerivedMesh of boundary() or entities() to integrate on a mesh derived from it");
       if (!on_mesh(space, domain))
-        invalid_argument(std::string(where) + ": the integration mesh is not the mesh of the " + role + " space");
+        invalid_argument(std::string(where) + ": the integration mesh is not the mesh of " + role_noun(role, "space"));
     } else {
       if (on_mesh(space, domain.mesh)) return;
       const auto& mesh = Traits::mesh(space);
       const Index cells = domain.mesh.num_cells();
-      const std::string start = std::string(where) + ": the " + role + " space is not on the integration mesh, ";
+      const std::string start =
+          std::string(where) + ": " + role_noun(role, "space") + " is not on the integration mesh, ";
       if (Traits::dim <= D::dim)
         invalid_argument(start + "which has cells of dimension " + std::to_string(D::dim) +
                          ", and cannot be on a mesh it derives from (the space has dimension " +
@@ -182,9 +188,17 @@ template <class Domain, class F>
 LinearForm<Scalar, TestSpace>& LinearForm<Scalar, TestSpace>::add(int test_field, Operator test_op,
                                                                   const Domain& domain, F&& f,
                                                                   const std::vector<int>& colors, int column) {
-  const char* where = "LinearForm::add";
-  detail::check_form_field(*test_, test_field, "test", where);
-  detail::check_domain(domain, *test_, "test", where);
+  return add_term(test_field, test_op, domain, std::forward<F>(f), colors, column, "LinearForm::add", "test");
+}
+
+template <class Scalar, class TestSpace>
+template <class Domain, class F>
+LinearForm<Scalar, TestSpace>& LinearForm<Scalar, TestSpace>::add_term(int test_field, Operator test_op,
+                                                                       const Domain& domain, F&& f,
+                                                                       const std::vector<int>& colors, int column,
+                                                                       const char* where, const char* role) {
+  detail::check_form_field(*test_, test_field, role, where);
+  detail::check_domain(domain, *test_, role, where);
   const detail::TermDomain on = detail::term_domain(domain);
   if (column < 0 || column >= columns_)
     detail::invalid_argument(std::string(where) + ": the column " + std::to_string(column) + " is out of range (" +

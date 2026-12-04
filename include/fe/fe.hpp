@@ -47,6 +47,7 @@
 // Module 5: assembly of forms into matrices and right sides
 #if __has_include("fe/assembly/forms.hpp")
 #include "fe/assembly/assemble.hpp"
+#include "fe/assembly/errors.hpp"
 #include "fe/assembly/forms.hpp"
 #include "fe/assembly/system.hpp"
 #endif

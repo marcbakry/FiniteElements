@@ -149,6 +149,58 @@ class Assembler {
     }
   }
 
+  // --- The error functions of errors.hpp ---
+
+  /// Adds to l the term of an error function: the operator op on field `field`, on the cells of `domain` with the given
+  /// colours, with the datum `exact`. The checks of LinearForm::add, the messages prefixed by `where`.
+  template <class Domain, class F>
+  static void add_error_term(Linear& l, int field, Operator op, const Domain& domain, F&& exact,
+                             const std::vector<int>& colors, const char* where) {
+    l.add_term(field, op, domain, std::forward<F>(exact), colors, 0, where, "");
+  }
+
+  /// For an engine of a linear form alone with one operator term (add_error_term): entry c of `out`, for each cell c of
+  /// the integration mesh that the term reaches, becomes the rule applied to |B x - f|^2 on that cell, B the operator
+  /// of the term on its field, f its datum and x the coefficients of the space. The other entries are left as they
+  /// are. The threads share the cells, each writing the entries of its own cells, so the entries do not depend on
+  /// them.
+  void error_squares(const Eigen::Ref<const Vector<Scalar>>& x, Eigen::Ref<Vector<T>> out) const {
+    FE_ASSERT(a_ == nullptr && l_ != nullptr && l_->operator_terms_.size() == 1 && l_->kernel_terms_.empty());
+    FE_ASSERT(x.size() == rows());
+    const std::size_t n = items_.size();
+    const auto work = [&](Workspace& ws, std::size_t begin, std::size_t end) {
+      for (std::size_t i = begin; i < end; ++i) out(items_[i].cell) = error_square(items_[i], x, ws);
+    };
+    const std::size_t p = std::min(n, static_cast<std::size_t>(threads_));
+    if (p <= 1) {
+      Workspace ws(*this);
+      work(ws, 0, n);
+      return;
+    }
+    // One contiguous range of cells per thread; the workspaces are made before any thread starts.
+    std::vector<std::unique_ptr<Workspace>> spaces;
+    for (std::size_t t = 0; t < p; ++t) spaces.push_back(std::make_unique<Workspace>(*this));
+    std::vector<std::exception_ptr> errors(p);
+    const auto task = [&](std::size_t t) {
+      try {
+        work(*spaces[t], n * t / p, n * (t + 1) / p);
+      } catch (...) {
+        errors[t] = std::current_exception();
+      }
+    };
+    std::vector<std::thread> pool;
+    try {
+      for (std::size_t t = 1; t < p; ++t) pool.emplace_back(task, t);
+    } catch (...) {
+      for (std::thread& thread : pool) thread.join();
+      throw;
+    }
+    task(0);
+    for (std::thread& thread : pool) thread.join();
+    for (const std::exception_ptr& error : errors)
+      if (error) std::rethrow_exception(error);
+  }
+
  private:
   struct Item {
     Region region;
@@ -217,6 +269,7 @@ class Assembler {
         jacobians;
     PointMatrix<T, Dim> xi_test;
     PointMatrix<T, TrialDim> xi_trial;
+    Vector<Scalar> coefficients;  ///< the error functions: the coefficients of the field on a cell
   };
 
   /// Local matrices and right sides of one thread, kept until the round ends.
@@ -653,6 +706,71 @@ class Assembler {
         ws.rhs += ws.kernel_rhs;
       }
     }
+  }
+
+  /// The square of the error of one item, for error_squares: the values placed as for compute, the operator of the term
+  /// applied to the coefficients of the cell, and the sum over the points of the weight times |B x - f|^2.
+  T error_square(const Item& item, const Eigen::Ref<const Vector<Scalar>>& x, Workspace& ws) const {
+    using Kind = typename Material<Scalar, T, SpaceDim>::Kind;
+    const auto& term = l_->operator_terms_.front();
+    TermGeometry<T, SpaceDim> g;
+    const DomainInfo* domain = nullptr;
+    if (item.region == Region::derived) {
+      domain = &domains_[static_cast<std::size_t>(item.domain)];
+      dispatch(domain->dim, [&](auto e) { place_derived<decltype(e)::value>(item, *domain, ws, g); });
+    } else {
+      FE_ASSERT(item.region == Region::cells);
+      const MeshType& mesh = TestTraits::mesh(*test_);
+      ws.t->reinit(item.cell, *cell_rules_[static_cast<std::size_t>(mesh.cell_shape(item.cell))]);
+      const auto& first = TestTraits::field(*ws.t, 0);
+      g.cell = item.cell;
+      g.n = first.num_points();
+      g.weights = first.weights().data();
+      if (term.f.kind == Kind::function) g.points = first.points().data();
+      if (needs_normal(term.test_op)) g.normals = first.normals().data();
+    }
+    // A u_h at the points: the block of the operator (rows: the functions of the field, copy after copy; column
+    // a q + k: component k at point q) transposed, times the coefficients of its functions.
+    const auto& v = TestTraits::field(*ws.t, term.test_field);
+    const int copies = TestTraits::copies(*test_, term.test_field);
+    TermBuffers<Scalar, T>& b = ws.buffers;
+    const MatrixView<T> block = field_block(v, term.test_op, term.test_shape, copies, b.copy_test, b.test, g,
+                                            domain == nullptr || domain->test_on);
+    const Span<Index> dofs = ws.t->dofs();
+    const Index first_row = TestTraits::row(*ws.t, term.test_field);
+    const Index size = block.rows();
+    FE_ASSERT(size == copies * v.size());
+    ws.coefficients.resize(size);
+    for (Index i = 0; i < size; ++i) ws.coefficients(i) = x(dofs[first_row + i]);
+    if constexpr (std::is_same_v<Scalar, T>) {
+      b.real.noalias() = block.transpose() * ws.coefficients;
+    } else {
+      b.real.noalias() = block.transpose() * ws.coefficients.real();
+      b.imag.noalias() = block.transpose() * ws.coefficients.imag();
+    }
+    // A u at the points, and the sum.
+    const int a = term.test_shape.components;
+    const int n = g.n;
+    if (term.f.kind == Kind::function) evaluate(term.f, g, a, b.k);
+    const VectorView<T> w = g.w();
+    T sum(0);
+    for (int q = 0; q < n; ++q) {
+      T point(0);
+      for (int k = 0; k < a; ++k) {
+        const Index j = static_cast<Index>(a) * q + k;
+        const Scalar exact = term.f.kind == Kind::constant ? term.f.value
+                             : term.f.kind == Kind::matrix ? term.f.matrix(k, 0)
+                                                           : b.k(k, q);
+        if constexpr (std::is_same_v<Scalar, T>) {
+          const T e = b.real(j, 0) - exact;
+          point += e * e;
+        } else {
+          point += std::norm(Scalar(b.real(j, 0), b.imag(j, 0)) - exact);
+        }
+      }
+      sum += w(q) * point;
+    }
+    return sum;
   }
 
   const Bilinear* a_;
