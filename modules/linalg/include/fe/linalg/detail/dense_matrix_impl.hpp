@@ -232,10 +232,7 @@ void DenseMatrix<S>::save(const std::filesystem::path& file) const {
   info.rows = rows_;
   info.cols = cols_;
   detail::write_header(out, info);
-  if (in_core())
-    detail::write_raw(out, data_.data(), detail::storage_bytes(rows_, cols_, sizeof(S)));
-  else
-    disk_->save(out, detail::panel_bytes);
+  detail::DenseAccess<S>::save(*this, out);
   detail::check_written(out, file, where);
 }
 
@@ -247,18 +244,78 @@ DenseMatrix<S> DenseMatrix<S>::load(const std::filesystem::path& file, const Mem
   detail::check_sizes(info.rows, info.cols, where);
   const std::uint64_t budget = detail::read_budget(memory, where);
   const std::uint64_t bytes = detail::storage_bytes(info.rows, info.cols, sizeof(S));
-  DenseMatrix result;
-  result.rows_ = info.rows;
-  result.cols_ = info.cols;
-  if (detail::no_entries(info.rows, info.cols) || !detail::goes_out_of_core(memory, bytes, budget, where)) {
-    result.data_.resize(info.rows, info.cols);
-    detail::read_raw(in, result.data_.data(), bytes);
-  } else {
-    result.disk_ = std::make_unique<detail::DiskMatrix>(info.rows, info.cols, sizeof(S), memory.folder);
-    result.disk_->load(in, detail::panel_bytes);
-  }
-  return result;
+  const bool disk =
+      !detail::no_entries(info.rows, info.cols) && detail::goes_out_of_core(memory, bytes, budget, where);
+  return detail::DenseAccess<S>::load(in, info.rows, info.cols, disk, memory.folder);
 }
+
+namespace detail {
+
+/// What the block matrices and decompositions need from a dense matrix besides its public members.
+template <class S>
+struct DenseAccess {
+  /// A rows x cols matrix of zeros, on disk in `folder` or in RAM, as the caller's build decided.
+  static DenseMatrix<S> zeros(Index rows, Index cols, bool disk, const std::filesystem::path& folder) {
+    DenseMatrix<S> result;
+    result.rows_ = rows;
+    result.cols_ = cols;
+    if (disk && !no_entries(rows, cols))
+      result.disk_ = std::make_unique<DiskMatrix>(rows, cols, sizeof(S), folder);
+    else
+      result.data_ = Matrix<S>::Zero(rows, cols);
+    return result;
+  }
+  /// Writes `block` at (row, col), whatever the residence.
+  static void write(DenseMatrix<S>& A, Index row, Index col, Eigen::Ref<const Matrix<S>> block) {
+    A.check_block(row, col, block.rows(), block.cols(), "DenseMatrix: write");
+    if (block.size() == 0) return;
+    if (A.in_core())
+      A.data_.block(row, col, block.rows(), block.cols()) = block;
+    else
+      A.disk_->write(row, col, block.rows(), block.cols(), block.data(), block.outerStride());
+  }
+  /// A copy of A, on disk in `folder` or in RAM, as the caller's build decided.
+  static DenseMatrix<S> copy(const DenseMatrix<S>& A, bool disk, const std::filesystem::path& folder) {
+    if (!disk && A.in_core()) {
+      DenseMatrix<S> result;
+      result.rows_ = A.rows_;
+      result.cols_ = A.cols_;
+      result.data_ = A.data_;
+      return result;
+    }
+    DenseMatrix<S> result = zeros(A.rows_, A.cols_, disk, folder);
+    const Index width = A.panel_columns();
+    Matrix<S> panel;
+    for (Index j = 0; j < A.cols_; j += width) {
+      const Index w = std::min(width, A.cols_ - j);
+      panel.resize(A.rows_, w);
+      A.read(0, j, panel);
+      write(result, 0, j, panel);
+    }
+    return result;
+  }
+  /// The bytes of the matrix in RAM (0 on disk).
+  static std::uint64_t memory(const DenseMatrix<S>& A) {
+    return A.in_core() ? storage_bytes(A.rows_, A.cols_, sizeof(S)) : 0;
+  }
+  /// The data of a matrix to a stream, column-major, and back into a matrix in RAM or on disk.
+  static void save(const DenseMatrix<S>& A, std::ostream& out) {
+    if (A.in_core())
+      write_raw(out, A.data_.data(), storage_bytes(A.rows_, A.cols_, sizeof(S)));
+    else
+      A.disk_->save(out, panel_bytes);
+  }
+  static DenseMatrix<S> load(std::istream& in, Index rows, Index cols, bool disk, const std::filesystem::path& folder) {
+    DenseMatrix<S> result = zeros(rows, cols, disk, folder);
+    if (result.in_core())
+      read_raw(in, result.data_.data(), storage_bytes(rows, cols, sizeof(S)));
+    else
+      result.disk_->load(in, panel_bytes);
+    return result;
+  }
+};
+
+}  // namespace detail
 
 template <class S>
 void add(detail::undeduced_t<S> alpha, const DenseMatrix<S>& B, DenseMatrix<S>& A, const MatrixOptions& options) {

@@ -37,7 +37,7 @@ class Factors {
 };
 
 /// The tag of the payload of a decomposition file: which factors follow.
-enum class FactorsTag : std::int64_t { dense = 0 };
+enum class FactorsTag : std::int64_t { dense = 0, block = 1 };
 
 template <class S>
 class DenseFactors final : public Factors<S> {
@@ -52,6 +52,25 @@ class DenseFactors final : public Factors<S> {
 
   void solve(MatrixOut<S> B, int threads) const override;
   void save(std::ostream& out) const override;
+
+  // The parts of a solve, which the block decompositions use on their blocks (B with size() rows, X with size()
+  // columns, in RAM).
+
+  /// B <- L^-1 P B (LU), L^-1 B (Cholesky, and LDL^T with its unit L).
+  void forward(MatrixOut<S> B, int threads) const;
+  /// LDL^T: B <- D^-1 B.
+  void divide_diagonal(MatrixOut<S> B, int threads) const;
+  /// B <- U^-1 B (LU), L^-H B (Cholesky), L^-T B (LDL^T, unit).
+  void backward(MatrixOut<S> B, int threads) const;
+  /// X <- X U^-1 (LU, without the interchanges), X L^-H (Cholesky), X L^-T D^-1 (LDL^T).
+  void right(MatrixOut<S> X, int threads) const;
+
+  Index size() const noexcept { return n_; }
+  Factorization kind() const noexcept { return kind_; }
+  /// LDL^T: D.
+  const Vector<S>& diagonal() const noexcept { return diagonal_; }
+  /// The bytes of the factors in RAM (the matrix, the resident panels, the pivots and D).
+  std::uint64_t memory() const;
 
  private:
   Index panels() const { return piece_count(n_, b_); }
@@ -231,49 +250,91 @@ void DenseFactors<S>::factor_ldlt(int threads) {
 
 template <class S>
 void DenseFactors<S>::solve(MatrixOut<S> B, int threads) const {
+  forward(B, threads);
+  if (kind_ == Factorization::ldlt) divide_diagonal(B, threads);
+  backward(B, threads);
+}
+
+template <class S>
+void DenseFactors<S>::forward(MatrixOut<S> B, int threads) const {
   Matrix<S> buffer;
-  const Index P = panels();
-  if (kind_ == Factorization::lu) {
-    for (Index K = 0; K < P; ++K) {  // L, with the interchanges of each panel first
-      const Index k0 = first(K), wk = width(K), below = n_ - k0 - wk;
+  for (Index K = 0; K < panels(); ++K) {
+    const Index k0 = first(K), wk = width(K), below = n_ - k0 - wk;
+    if (kind_ == Factorization::lu) {  // the interchanges of each panel first, then its unit L
       const ConstPanelMap L = read_panel(K, 0, buffer);
       apply_interchanges<S>(B, pivots_.data() + k0, wk, k0, 0);
       solve_left<Eigen::UnitLower, S>(L.block(k0, 0, wk, wk), B.middleRows(k0, wk), threads);
       subtract_product<S>(B.bottomRows(below), L.bottomRows(below), B.middleRows(k0, wk), threads);
+    } else {
+      const ConstPanelMap L = read_panel(K, k0, buffer);
+      if (kind_ == Factorization::cholesky)
+        solve_left<Eigen::Lower, S>(L.topRows(wk), B.middleRows(k0, wk), threads);
+      else
+        solve_left<Eigen::UnitLower, S>(L.topRows(wk), B.middleRows(k0, wk), threads);
+      subtract_product<S>(B.bottomRows(below), L.bottomRows(below), B.middleRows(k0, wk), threads);
     }
-    for (Index K = P - 1; K >= 0; --K) {  // U
-      const Index k0 = first(K), wk = width(K);
+  }
+}
+
+template <class S>
+void DenseFactors<S>::divide_diagonal(MatrixOut<S> B, int threads) const {
+  parallel_for(piece_count(n_, row_piece), threads, [&](Index p) {
+    const Index i = p * row_piece, h = std::min(row_piece, n_ - i);
+    B.middleRows(i, h) = diagonal_.segment(i, h).cwiseInverse().asDiagonal() * B.middleRows(i, h);
+  });
+}
+
+template <class S>
+void DenseFactors<S>::backward(MatrixOut<S> B, int threads) const {
+  Matrix<S> buffer;
+  for (Index K = panels() - 1; K >= 0; --K) {
+    const Index k0 = first(K), wk = width(K), below = n_ - k0 - wk;
+    if (kind_ == Factorization::lu) {  // U
       const ConstPanelMap U = read_panel(K, 0, buffer);
       solve_left<Eigen::Upper, S>(U.block(k0, 0, wk, wk), B.middleRows(k0, wk), threads);
       subtract_product<S>(B.topRows(k0), U.topRows(k0), B.middleRows(k0, wk), threads);
+    } else {  // L^H for Cholesky, L^T for LDL^T
+      const bool cholesky = kind_ == Factorization::cholesky;
+      const ConstPanelMap L = read_panel(K, k0, buffer);
+      subtract_adjoint_product<S>(B.middleRows(k0, wk), L.bottomRows(below), B.bottomRows(below), cholesky, threads);
+      if (cholesky)
+        solve_left_adjoint<false, S>(L.topRows(wk), B.middleRows(k0, wk), true, threads);
+      else
+        solve_left_adjoint<true, S>(L.topRows(wk), B.middleRows(k0, wk), false, threads);
     }
-    return;
   }
+}
+
+template <class S>
+void DenseFactors<S>::right(MatrixOut<S> X, int threads) const {
+  // The transposed problem: (X U^-1)^T = U^-T X^T, (X L^-H)^H = L^-1 X^H and (X L^-T D^-1)^T = D^-1 L^-1 X^T.
   const bool cholesky = kind_ == Factorization::cholesky;
-  for (Index K = 0; K < P; ++K) {  // L
-    const Index k0 = first(K), wk = width(K), below = n_ - k0 - wk;
-    const ConstPanelMap L = read_panel(K, k0, buffer);
-    if (cholesky)
-      solve_left<Eigen::Lower, S>(L.topRows(wk), B.middleRows(k0, wk), threads);
-    else
-      solve_left<Eigen::UnitLower, S>(L.topRows(wk), B.middleRows(k0, wk), threads);
-    subtract_product<S>(B.bottomRows(below), L.bottomRows(below), B.middleRows(k0, wk), threads);
+  Matrix<S> B = cholesky ? Matrix<S>(X.adjoint()) : Matrix<S>(X.transpose());
+  if (kind_ == Factorization::lu) {
+    Matrix<S> buffer;  // U^-T B by panels: B_K -= U[<K, K]^T B_<K, then B_K = U_KK^-T B_K
+    for (Index K = 0; K < panels(); ++K) {
+      const Index k0 = first(K), wk = width(K);
+      const ConstPanelMap U = read_panel(K, 0, buffer);
+      subtract_adjoint_product<S>(B.middleRows(k0, wk), U.topRows(k0), B.topRows(k0), false, threads);
+      solve_left_adjoint_of_upper<S>(U.block(k0, 0, wk, wk), B.middleRows(k0, wk), false, threads);
+    }
+  } else {
+    forward(B, threads);
+    if (!cholesky) divide_diagonal(B, threads);
   }
-  if (!cholesky) {  // D
-    parallel_for(piece_count(n_, row_piece), threads, [&](Index p) {
-      const Index i = p * row_piece, h = std::min(row_piece, n_ - i);
-      B.middleRows(i, h) = diagonal_.segment(i, h).cwiseInverse().asDiagonal() * B.middleRows(i, h);
-    });
-  }
-  for (Index K = P - 1; K >= 0; --K) {  // L^H for Cholesky, L^T for LDL^T
-    const Index k0 = first(K), wk = width(K), below = n_ - k0 - wk;
-    const ConstPanelMap L = read_panel(K, k0, buffer);
-    subtract_adjoint_product<S>(B.middleRows(k0, wk), L.bottomRows(below), B.bottomRows(below), cholesky, threads);
-    if (cholesky)
-      solve_left_adjoint<false, S>(L.topRows(wk), B.middleRows(k0, wk), true, threads);
-    else
-      solve_left_adjoint<true, S>(L.topRows(wk), B.middleRows(k0, wk), false, threads);
-  }
+  if (cholesky)
+    X = B.adjoint();
+  else
+    X = B.transpose();
+}
+
+template <class S>
+std::uint64_t DenseFactors<S>::memory() const {
+  std::uint64_t bytes = storage_bytes(data_.rows(), data_.cols(), sizeof(S)) +
+                        storage_bytes(static_cast<Index>(pivots_.size()), 1, sizeof(Index)) +
+                        storage_bytes(diagonal_.size(), 1, sizeof(S));
+  for (const Matrix<S>& panel : resident_) bytes += storage_bytes(panel.rows(), panel.cols(), sizeof(S));
+  return bytes;
 }
 
 template <class S>

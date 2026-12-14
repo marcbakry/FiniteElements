@@ -16,7 +16,9 @@ namespace fe {
 namespace detail {
 template <class S>
 class DenseFactors;
-}
+template <class S>
+struct DenseAccess;
+}  // namespace detail
 
 /// A dense matrix in RAM, or on disk when its build does not fit in the budget: stored column-major in a scratch file
 /// and worked on in panels of columns. Move-only; copy() makes an explicit copy.
@@ -71,6 +73,8 @@ class DenseMatrix {
  private:
   template <class>
   friend class detail::DenseFactors;
+  template <class>
+  friend struct detail::DenseAccess;
 
   /// Columns of the panels of the out-of-core products and copies: at most 64 MB.
   Index panel_columns() const;

@@ -6,7 +6,9 @@
 #include <filesystem>
 #include <memory>
 
+#include "fe/linalg/block_matrix.hpp"
 #include "fe/linalg/dense_matrix.hpp"
+#include "fe/linalg/detail/block_factors.hpp"
 #include "fe/linalg/detail/dense_factors.hpp"
 #include "fe/linalg/files.hpp"
 #include "fe/linalg/options.hpp"
@@ -18,8 +20,13 @@ namespace fe {
 /// - Dense: LU with partial pivoting over whole columns, Cholesky (L L^H) and LDL^T (L D L^T, without pivoting), by a
 ///   left-looking algorithm on panels of options.tile columns, the same in RAM and on disk. On disk, two panels of
 ///   n x tile entries must fit in the budget, and the first panels that fit in the rest of it stay in RAM.
-/// cholesky and ldlt read the lower triangle only. The results do not depend on the number of threads, and a matrix
-/// on disk gives the same bits as the same matrix in RAM with the same tile. Move-only.
+/// - Blocks: the right-looking block algorithm (detail/block_factors.hpp), each diagonal block factorised as a dense
+///   matrix (LU pivots inside it), without pivoting across blocks. The diagonal blocks must be square and not zero. The
+///   zero blocks that receive products become dense blocks, on disk when they do not fit with the blocks in RAM in the
+///   budget of options.memory; blocks of the user are built as dense blocks first.
+/// cholesky and ldlt read the lower triangle only (the lower blocks, and the lower triangle of the diagonal ones). The
+/// results do not depend on the number of threads, and a dense matrix on disk gives the same bits as the same matrix
+/// in RAM with the same tile. Move-only.
 template <class S>
 class Decomposition {
  public:
@@ -30,6 +37,9 @@ class Decomposition {
   /// (lu, ldlt) or a pivot that is not positive (cholesky), and when the panels of a matrix on disk do not fit in the
   /// budget of options.memory.
   explicit Decomposition(DenseMatrix<S>&& A, Factorization kind = Factorization::lu, const MatrixOptions& options = {});
+  /// The same for a block matrix, which must have square diagonal blocks (the same sizes for its row and column blocks);
+  /// a zero diagonal block throws std::runtime_error.
+  explicit Decomposition(BlockMatrix<S>&& A, Factorization kind = Factorization::lu, const MatrixOptions& options = {});
 
   Decomposition(Decomposition&&) noexcept = default;
   Decomposition& operator=(Decomposition&&) noexcept = default;
@@ -68,6 +78,7 @@ class Decomposition {
 namespace fe {
 #define FE_DECLARE_DECOMPOSITION(S)                \
   extern template class detail::DenseFactors<S>; \
+  extern template class detail::BlockFactors<S>; \
   extern template class Decomposition<S>;
 FE_FOR_EACH_SCALAR(FE_DECLARE_DECOMPOSITION)
 FE_FOR_EACH_COMPLEX(FE_DECLARE_DECOMPOSITION)

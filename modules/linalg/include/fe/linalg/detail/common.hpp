@@ -38,7 +38,8 @@ RealOf<S> pivot_magnitude(const S& value) {
   }
 }
 
-/// True if the memory of two dense views overlaps (inner stride 1, column-major).
+/// True if the memory of two dense views overlaps (inner stride 1, column-major). Two blocks of rows of the same
+/// matrix, which interleave in memory without sharing an entry, do not overlap.
 template <class A, class B>
 bool views_overlap(const A& a, const B& b) {
   if (a.size() == 0 || b.size() == 0) return false;
@@ -46,7 +47,18 @@ bool views_overlap(const A& a, const B& b) {
   const auto* a1 = reinterpret_cast<const char*>(a.data() + a.outerStride() * (a.cols() - 1) + a.rows());
   const auto* b0 = reinterpret_cast<const char*>(b.data());
   const auto* b1 = reinterpret_cast<const char*>(b.data() + b.outerStride() * (b.cols() - 1) + b.rows());
-  return a0 < b1 && b0 < a1;
+  if (!(a0 < b1 && b0 < a1)) return false;
+  // The same outer stride ld: b's first row is row r0 of a column of a. Without wrapping into the next column, the
+  // views share entries only if their rows meet.
+  if constexpr (std::is_same_v<typename A::Scalar, typename B::Scalar>) {
+    const std::ptrdiff_t ld = a.outerStride();
+    if (ld > 0 && ld == b.outerStride() && a.rows() <= ld) {
+      const std::ptrdiff_t d = b.data() - a.data();
+      const std::ptrdiff_t r0 = ((d % ld) + ld) % ld;
+      if (r0 + b.rows() <= ld) return r0 < a.rows() && 0 < r0 + b.rows();
+    }
+  }
+  return true;
 }
 
 /// "m x n", for the messages.

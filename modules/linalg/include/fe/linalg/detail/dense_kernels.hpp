@@ -121,6 +121,21 @@ void solve_left_adjoint(ConstDenseRef<S> T, DenseRef<S> X, bool conjugate, int t
   });
 }
 
+/// X = T^{-H} X (conjugate) or T^{-T} X with T upper triangular (not unit), by pieces of columns of X.
+template <class S>
+void solve_left_adjoint_of_upper(ConstDenseRef<S> T, DenseRef<S> X, bool conjugate, int threads) {
+  if (X.size() == 0) return;
+  threads = threads_for(double(X.size()) * double(T.rows()) / 2, threads);
+  parallel_for(piece_count(X.cols(), column_piece), threads, [&](Index p) {
+    const Index j = p * column_piece, w = std::min(column_piece, X.cols() - j);
+    auto piece = X.middleCols(j, w);
+    if (conjugate)
+      T.adjoint().template triangularView<Eigen::Lower>().solveInPlace(piece);
+    else
+      T.transpose().template triangularView<Eigen::Lower>().solveInPlace(piece);
+  });
+}
+
 /// X = X T^{-H} (conjugate) or X T^{-T} with T lower triangular (unit or not), by pieces of rows of X.
 template <bool Unit, class S>
 void solve_right_adjoint(ConstDenseRef<S> T, DenseRef<S> X, bool conjugate, int threads) {

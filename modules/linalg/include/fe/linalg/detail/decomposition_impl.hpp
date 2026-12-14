@@ -15,6 +15,12 @@ Decomposition<S>::Decomposition(DenseMatrix<S>&& A, Factorization kind, const Ma
 }
 
 template <class S>
+Decomposition<S>::Decomposition(BlockMatrix<S>&& A, Factorization kind, const MatrixOptions& options)
+    : kind_(kind), size_(A.rows()) {
+  factors_ = std::make_unique<detail::BlockFactors<S>>(std::move(A), kind, options);
+}
+
+template <class S>
 void Decomposition<S>::check(const char* where) const {
   if (!factors_) detail::invalid_argument(std::string(where) + ": the decomposition is empty (moved from)");
 }
@@ -60,6 +66,9 @@ Decomposition<S> Decomposition<S>::load(const std::filesystem::path& file, const
   switch (tag) {
     case detail::FactorsTag::dense:
       result.factors_ = std::make_unique<detail::DenseFactors<S>>(in, info, memory);
+      return result;
+    case detail::FactorsTag::block:
+      result.factors_ = std::make_unique<detail::BlockFactors<S>>(in, info, memory);
       return result;
   }
   detail::invalid_argument(std::string(where) + ": " + file.string() + " holds factors of an unknown format");

@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -241,6 +242,55 @@ void iterative(const std::filesystem::path&) {
         "GMRES");
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Section 39.5: block matrices
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// The coupling block of section 39.5, defined by the user: 0.01 cos(i + j).
+class Coupling final : public fe::MatrixGenerator<double> {
+ public:
+  fe::Index rows() const override { return 600; }
+  fe::Index cols() const override { return 200; }
+  void entries(fe::IndexList rows, fe::IndexList cols, fe::MatrixOut<double> out) const override {
+    for (Eigen::Index j = 0; j < cols.size(); ++j)
+      for (Eigen::Index i = 0; i < rows.size(); ++i) out(i, j) = 0.01 * std::cos(static_cast<double>(rows[i] + cols[j]));
+  }
+};
+
+void blocks(const std::filesystem::path& folder) {
+  cout << "--- 39.5 block matrices\n";
+  // Two unknowns, u (600 rows) and p (200 rows): [A_uu A_up; 0 A_pp], each block in its own format.
+  const auto kernel = [](fe::Index n, double length) {
+    fe::Matrix<double> m(n, n);
+    for (fe::Index j = 0; j < n; ++j)
+      for (fe::Index i = 0; i < n; ++i) m(i, j) = std::exp(-std::abs(static_cast<double>(i - j)) / length);
+    return m;
+  };
+  fe::BlockMatrix<double> K({600, 200}, {600, 200});            // row blocks and column blocks
+  K.put(0, 0, fe::DenseMatrix<double>(kernel(600, 50)));          // dense, in RAM
+  K.put(0, 1, std::make_shared<Coupling>());                      // defined by the user, kept as it is
+  fe::MemoryOptions disk;
+  disk.residence = fe::Residence::out_of_core;
+  disk.folder = folder;
+  fe::DenseMatrix<double> pp(200, 200, disk);                     // dense, on disk
+  pp.add(0, 0, kernel(200, 10));
+  K.put(1, 1, std::move(pp));                                     // block (1, 0) stays zero
+  cout << "formats: " << (K.format(0, 1) == fe::Format::user) << " " << (K.format(1, 0) == fe::Format::zero)
+       << ", block (1, 1) in core: " << K.dense(1, 1).in_core() << "\n";
+
+  const fe::Vector<double> ones = fe::Vector<double>::Ones(800);
+  fe::Vector<double> b(800);
+  K.multiply(1.0, ones, 0.0, b);  // b = K 1: the solution of K x = b is x = 1
+  fe::MatrixOptions options;
+  options.threads = 0;
+  const fe::Decomposition<double> lu(std::move(K), fe::Factorization::lu, options);  // the blocks become the factors
+  fe::Vector<double> x = b;
+  lu.solve(x);
+  const double error = (x - ones).cwiseAbs().maxCoeff();
+  cout << "block LU: error below 1e-10: " << (error < 1e-10) << "\n";
+  check(error < 1e-10, "block LU");
+}
+
 }  // namespace
 
 int main() {
@@ -251,6 +301,7 @@ int main() {
     dense(folder);
     decompositions(folder);
     iterative(folder);
+    blocks(folder);
     std::filesystem::remove_all(folder);
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
