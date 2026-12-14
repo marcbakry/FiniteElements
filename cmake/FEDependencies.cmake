@@ -17,6 +17,9 @@ else()
   FetchContent_MakeAvailable(Eigen3)
 endif()
 
+# The optional libraries of module linalg (oneTBB, BLAS and LAPACK): FE_USE_TBB and FE_USE_LAPACK.
+include("${CMAKE_CURRENT_LIST_DIR}/../modules/linalg/cmake/FELinalgDependencies.cmake")
+
 # GoogleTest 1.17.0
 if(FE_BUILD_TESTS)
   set(gtest_force_shared_crt ON CACHE BOOL "Use the shared C runtime with MSVC")

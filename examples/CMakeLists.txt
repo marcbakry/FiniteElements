@@ -62,3 +62,13 @@ if(FE_ENABLE_ASSEMBLY)
     add_test(NAME UserGuideConvergenceExamples COMMAND fe_user_guide_convergence_examples)
   endif()
 endif()
+
+# The section of the guide on module linalg (project 6): the program links module linalg alone
+if(FE_ENABLE_LINALG)
+  add_executable(fe_user_guide_linalg_examples user_guide_linalg_examples.cpp)
+  target_link_libraries(fe_user_guide_linalg_examples PRIVATE fe::linalg)
+  fe_set_warnings(fe_user_guide_linalg_examples PRIVATE)
+  if(FE_BUILD_TESTS)
+    add_test(NAME UserGuideLinalgExamples COMMAND fe_user_guide_linalg_examples)
+  endif()
+endif()

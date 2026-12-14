@@ -4,6 +4,10 @@
 # fe::fe links all the installed modules.
 include(CMakeFindDependencyMacro)
 find_dependency(Eigen3 5.0 NO_MODULE)
+# The threads of module linalg run on oneTBB when the framework was built with FE_USE_TBB.
+if(@FE_USE_TBB@)
+  find_dependency(TBB CONFIG)
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/FETargets.cmake")
 

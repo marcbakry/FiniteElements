@@ -52,3 +52,8 @@
 #include "fe/assembly/matrix_free.hpp"
 #include "fe/assembly/system.hpp"
 #endif
+
+// Module linalg (project 6): matrix formats and solvers
+#if __has_include("fe/linalg/linalg.hpp")
+#include "fe/linalg/linalg.hpp"
+#endif

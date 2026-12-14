@@ -32,7 +32,13 @@ function(fe_add_module name)
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
   target_compile_definitions(${target} PUBLIC "FE_PRECOMPILED=$<BOOL:${FE_PRECOMPILED}>")
-  target_link_libraries(${target} PUBLIC Eigen3::Eigen ${ARG_DEPENDS})
+  # FE_USE_LAPACK: Eigen's BLAS and LAPACK macros on every module, propagated to the programs that link them, so that
+  # every translation unit sees the same Eigen (cmake/FEDependencies.cmake).
+  if(FE_EIGEN_DEFINITIONS)
+    target_compile_definitions(${target} PUBLIC ${FE_EIGEN_DEFINITIONS})
+    target_include_directories(${target} SYSTEM PUBLIC ${FE_LAPACK_INCLUDE_DIRS})
+  endif()
+  target_link_libraries(${target} PUBLIC Eigen3::Eigen ${FE_LAPACK_LIBRARIES} ${ARG_DEPENDS})
   fe_set_warnings(${target} PRIVATE)
   install(TARGETS ${target} EXPORT FETargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
   install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
