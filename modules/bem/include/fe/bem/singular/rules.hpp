@@ -3,14 +3,15 @@
 /// The integration of the pairs of cells of a boundary element method, and of a cell seen from a point: the internal
 /// interface between the assembly of module bem and the rules of `modules/bem/src/singular/`.
 ///
-/// The rules never see a kernel. They return reference points and weights, and x - y computed without cancellation
-/// where the points are close; the assembly evaluates the geometry, the bases and the kernel at these points
+/// The rules never see a kernel. They return reference points and weights, and for the touching pairs x - y computed
+/// without cancellation; the assembly evaluates the geometry, the bases and the kernel at these points
 /// afterwards. They come from singint (M. Bakry, MIT licence), adapted to the framework:
 /// - touching pairs (identical cells, a common edge, a common vertex) get relative-coordinate rules of Sauter-Schwab
 ///   type, built for any pair of shapes and cached per configuration: the singular set is moved to the origin, the
 ///   domain is cut where the inner domain changes shape, and each piece is a cone from the origin with a Gauss-Jacobi
 ///   rule along its rays (power singularities) or a generalized Gauss rule (logarithms, on lines);
-/// - a point close to a cell gets a polar rule around its closest point: sinh and geometric pieces along the rays.
+/// - a point close to a cell, for the potentials, gets a polar rule around its closest point: sinh and geometric pieces
+///   along the rays.
 /// The pairs that do not touch are integrated by the assembly itself, with the rules of module 0.
 ///
 /// Everything here works in double, whatever the scalar of the mesh.
@@ -22,7 +23,6 @@
 #include <functional>
 #include <limits>
 #include <memory>
-#include <optional>
 #include <utility>
 #include <vector>
 
@@ -38,12 +38,6 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 /// How two cells touch.
 enum class Relation { separate, identical, common_vertex, common_edge, common_face };
 
-/// Where a closest point lies on the reference element.
-enum class Location { interior, facet, edge, vertex };
-
-/// What a point rule is.
-enum class Regime { self, near, far, negligible };
-
 /// The pairs (local vertex of the test cell, local vertex of the trial cell) that are the same point. Empty when the
 /// cells do not touch.
 struct Contact {
@@ -51,42 +45,20 @@ struct Contact {
   bool same_element = false;  ///< the test and the trial cells are the same cell
 };
 
-/// The numbers of points of the rules (names of singint).
-struct RuleParameters {
-  int n_s = 8;               ///< radial Gauss points per ray of the self point rules
-  int n_u = 8;               ///< Gauss points per angular piece of the polar rules
-  int n_g = 8;               ///< Gauss points per radial piece of the near point rules
-  int n_far = 12;            ///< points per direction of the far rules of the point rules, at c_far h
-  int n_far_min = 6;         ///< ... never fewer
-  int n_pair[3] = {7, 7, 7}; ///< points per direction of the touching rules: identical, common edge, common vertex
-  double l_u = 2.0;          ///< longest angular piece, in the asinh variable
-  double sigma = 4.0;        ///< growth factor of the radial pieces of the near rules
-  double c_far = 0.5;        ///< far when the distance is at least c_far times the size
-  double self_factor = 0.1;  ///< a point within self_factor tolerance h of a cell is on it
-  /// The cone pieces of the touching rules are bisected until their diameter is at most `spread` times their distance
-  /// to the origin (infinite: never). singint bisects with 1.5, which pays at 1e-9 and beyond; at the accuracies of
-  /// the boundary element methods the same accuracy costs 5 to 7 times fewer points without (implementation notes 13.3).
-  double spread = kInf;
-};
-
-/// What a rule needs to know about the kernel and the accuracy.
+/// What the touching rules need to know about the kernel and the accuracy.
 struct Settings {
-  double tol = 1e-6;
+  int n_pair[3] = {7, 7, 7};  ///< points per direction: identical cells, a common edge, a common vertex
   /// The kernel behaves like r^-alpha (power singularities), or like log r when log is set. A rule for alpha also suits
   /// the weaker singularities r^-(alpha - 1), ..., but a rule for a weaker one than that of the kernel misses a term of
-  /// relative size 1 / (n + 1)^2 along the rays. The touching rules use at most Zd - 1, Zd being the dimension of their
-  /// relative coordinates: the principal value of a strong singularity between identical cells.
+  /// relative size 1 / (n + 1)^2 along the rays. The rules use at most Zd - 1, Zd being the dimension of their relative
+  /// coordinates: the principal value of a strong singularity between identical cells.
   double alpha = 1;
   bool log = false;
-  RuleParameters p;
-  double lambda = kInf;  ///< length over which the kernel varies by O(1) (oscillation); infinite when not set
-  double ell = kInf;     ///< decay length: |K| <~ exp(-r / ell); infinite when the kernel does not decay
-  bool single = false;   ///< the geometry is in float
-  double log_piece = kInf;
-  double p_len() const { return 6.0 * lambda; }
-  double rho_eps() const { return std::isfinite(ell) ? ell * std::log(std::sqrt(2.0) / tol) : kInf; }
-  /// The far rules resolve the kernel's own variation only on small cells.
-  bool far_allowed(double h) const { return h <= 3.0 * std::min(lambda, ell); }
+  double ell = kInf;  ///< decay length: |K| <~ exp(-r / ell); infinite when the kernel does not decay
+  /// The cone pieces are bisected until their diameter is at most `spread` times their distance to the origin
+  /// (infinite: never). singint bisects with 1.5, which pays at 1e-9 and beyond; at the accuracies of the boundary
+  /// element methods the same accuracy costs 5 to 7 times fewer points without (implementation notes 13.3).
+  double spread = kInf;
 };
 
 /// The geometry of a cell: the map F and its Jacobians at reference points, in double. y is q x N and dF is q x (N D),
@@ -94,36 +66,16 @@ struct Settings {
 struct GeoView {
   Shape shape = Shape::triangle;
   int D = 0, N = 0;
-  bool single = false;
   bool affine = false;  ///< F is affine (constant Jacobian): differences are exact from DF
   int order = 1;        ///< degree of F along a segment in any direction (2 p on a quadrangle of order p)
   std::function<void(const MatX& u, MatX& y, MatX& dF)> eval;
-  /// F(u0 + du_k) - F(u0) without cancellation, q x N.
-  std::function<void(const VecX& u0, const MatX& du, MatX& dy)> diff;
   /// The largest distance between the images of the vertices and the midpoints of the edges.
   std::function<double()> size;
-  /// A ball that contains the cell.
-  std::function<void(VecX& center, double& radius)> ball;
   MatX y_at(const MatX& u) const {
     MatX y, dF;
     eval(u, y, dF);
     return y;
   }
-};
-
-/// A point rule: the integral over the cell of f(x, y) is about the sum of weight_k f(x, y_k).
-struct RuleD {
-  MatX u;                ///< q x D reference nodes
-  MatX du;               ///< q x D offsets from the centre of a polar rule
-  VecX w;                ///< reference weights
-  MatX y, dF, d;         ///< q x N, q x N D, and x - y (q x N) without cancellation
-  VecX r, J, weight;     ///< |x - y|, the measure |J_F| and the weights w |J_F|
-  VecX x;                ///< the target (F(u*) for a self target)
-  VecX u_star;           ///< the closest point of the cell, in reference coordinates
-  Regime regime = Regime::far;
-  Location location = Location::interior;
-  double delta = 0, h = 0, alpha = 1;
-  bool converged = true;
 };
 
 /// A piece of the rule of two touching cells, of at most about 65536 pairs of points: the double integral of f(x, y)
@@ -164,17 +116,22 @@ struct TouchingRule {
 std::shared_ptr<const TouchingRule> touching_rule(const GeoView& test, const GeoView& trial, const Contact& contact,
                                                   const Settings& s);
 
-/// The rule of a point x and a cell; x_hat is the reference point of x when it is known to lie on the cell.
-RuleD point_rule(const GeoView& g, const VecX& x, const std::optional<VecX>& x_hat, const Settings& s);
-
-/// The closest point of a cell to x, and the distance.
+/// The closest point of a cell to x, and its distance.
 struct Projection {
   VecX u;
   double dist = 0;
-  Location location = Location::interior;
-  bool converged = true;
 };
 Projection closest_point(const GeoView& g, const VecX& x);
+
+/// Nodes on the reference cell (D x q) and their weights.
+struct PointRule {
+  MatX u;
+  VecX w;
+};
+/// The rule of a cell for a point close to it, whose closest point on the cell is `foot`, at a positive distance: for
+/// kernels singular at the point, with n points per direction and piece. With n = 8, the double layer is accurate to
+/// 1e-7 at any distance from 0.3 to 1e-6 times the size of the cell.
+PointRule point_rule(const GeoView& g, const Projection& foot, int n);
 
 /// Frees the cached rules of the touching pairs (they are rebuilt when needed again, with new ids).
 void clear_rule_cache();

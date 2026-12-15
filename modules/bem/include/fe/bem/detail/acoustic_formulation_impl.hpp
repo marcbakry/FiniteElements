@@ -206,6 +206,67 @@ void AcousticFormulation<Model>::right_sides(Matrix<Complex>& B) const {
 }
 
 template <class Model>
+template <class Single, class Double>
+Potential<typename AcousticFormulation<Model>::Complex, Model> AcousticFormulation<Model>::radiated(
+    int medium, Single&& single, Double&& normal_derivative) const {
+  std::vector<Field> fields;
+  for (int j = 0; j < op_.num_trials(); ++j) fields.push_back(op_.trial(j));
+  Potential<Complex, Model> p(*model_, std::move(fields), 1, op_.quadrature());
+  for (int i = 0; i < model_->num_interfaces(); ++i) {
+    const Interface<T, SpaceDim>& f = model_->interface(i);
+    if (f.inside != medium && f.outside != medium) continue;
+    const Side side = f.inside == medium ? Side::inside : Side::outside;
+    const Unknowns& u = unknowns_[static_cast<std::size_t>(i)];
+    if (u.pressure >= 0) p.add(u.pressure, Operator::value, side, normal_derivative, Complex(-1));
+    if (u.derivative >= 0)
+      p.add(u.derivative, Operator::value, side, single, Complex(model_->medium(medium).density()) / u.density);
+  }
+  return p;
+}
+
+template <class Model>
+void AcousticFormulation<Model>::pressure(Eigen::Ref<const Matrix<std::complex<typename Model::Real>>> X,
+                                          PointsIn<typename Model::Real, Model::space_dim> points,
+                                          MatrixOut<std::complex<typename Model::Real>> values,
+                                          const EvaluationOptions& options) const {
+  const std::string where = "AcousticFormulation::pressure";
+  detail::check_fields_arguments(X, op_.cols(), sources_.size(), values, points.cols(), where);
+  values.setZero();
+  detail::for_each_medium(*model_, points, detail::worker_count(options.threads, where.c_str()),
+                          [&](int medium, const std::vector<Index>& positions, const PointMatrix<T, SpaceDim>& x) {
+                            Matrix<Complex> p = Matrix<Complex>::Zero(x.cols(), X.cols()),
+                                            incident(1 + SpaceDim, x.cols());
+                            evaluate(radiated(medium, helmholtz(), helmholtz(KernelPart::normal_y)), x, X, p, options);
+                            for (std::size_t c = 0; c < sources_.size(); ++c) {
+                              if (sources_[c]->medium() != medium) continue;
+                              incident.setZero();
+                              sources_[c]->incident(Complex(model_->medium(medium).wavenumber()), x, incident);
+                              p.col(static_cast<Index>(c)) += incident.row(0).transpose();
+                            }
+                            values(positions, Eigen::placeholders::all) = p;
+                          });
+}
+
+template <class Model>
+void AcousticFormulation<Model>::far_field(Eigen::Ref<const Matrix<std::complex<typename Model::Real>>> X,
+                                           PointsIn<typename Model::Real, Model::space_dim> directions,
+                                           MatrixOut<std::complex<typename Model::Real>> values,
+                                           const EvaluationOptions& options) const {
+  const std::string where = "AcousticFormulation::far_field";
+  detail::check_fields_arguments(X, op_.cols(), sources_.size(), values, directions.cols(), where);
+  const int medium = detail::MediaLocator<Model>(*model_, 1).unbounded();
+  if (!model_->medium(medium).has_field())
+    detail::invalid_argument(where + ": the medium " + std::to_string(medium) + " around the interfaces has no field");
+  using M = typename Model::MediumType;
+  const auto far = [](KernelPart part) {
+    return [part](const M& m) { return detail::FarHelmholtz<T, SpaceDim>(Complex(m.wavenumber()), part); };
+  };
+  const PointMatrix<T, SpaceDim> e = directions.colwise().normalized();
+  values.setZero();
+  evaluate(radiated(medium, far(KernelPart::value), far(KernelPart::normal_y)), e, X, values, options);
+}
+
+template <class Model>
 int AcousticFormulation<Model>::column(int source_id) const {
   return detail::source_column(sources_, source_id, "AcousticFormulation::column");
 }

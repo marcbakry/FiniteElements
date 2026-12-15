@@ -224,8 +224,6 @@ Projection closest_point(const GeoView& g, const VecX& x) {
   Projection out;
   out.u = clamp_into(rs, best.u);
   out.dist = std::sqrt(std::max(0.0, best.d2));
-  out.location = location_of(rs, out.u);
-  out.converged = best.converged;
   return out;
 }
 

@@ -1,5 +1,5 @@
 // Precompiled instantiations of module bem (compiled when FE_PRECOMPILED is ON): the media for the four scalars, the
-// built-in kernels for float and double in 2D and 3D, the operators and their assembly for the models with the built-in
+// built-in kernels for float and double in 2D and 3D, the operators, the potentials and their assembly for the models with the built-in
 // media, with real and complex scalars, the loop-star decompositions and the sources for float and double, and the
 // formulations for the built-in media.
 #define FE_INSTANTIATION_UNIT
@@ -40,6 +40,20 @@ FE_FOR_EACH_SCALAR(FE_INSTANTIATE_KERNELS)
                                                  BlockMatrix<S>&, const std::vector<Format>&, const MatrixOptions&);
 FE_FOR_EACH_BEM_OPERATOR(FE_INSTANTIATE_BEM_OPERATOR)
 #undef FE_INSTANTIATE_BEM_OPERATOR
+
+#define FE_INSTANTIATE_POTENTIAL(S, T, DIM, M)                                                                    \
+  template class Potential<S, BemModel<T, DIM, M>>;                                                               \
+  template void evaluate<S, BemModel<T, DIM, M>>(const Potential<S, BemModel<T, DIM, M>>&, PointsIn<T, DIM>,      \
+                                                 Eigen::Ref<const Matrix<S>>, MatrixOut<S>, const EvaluationOptions&);
+FE_FOR_EACH_BEM_OPERATOR(FE_INSTANTIATE_POTENTIAL)
+#undef FE_INSTANTIATE_POTENTIAL
+#define FE_INSTANTIATE_LOCATE(T, M)                                                                               \
+  template std::vector<int> locate_media<BemModel<T, 2, M>>(const BemModel<T, 2, M>&, PointsIn<T, 2>,             \
+                                                            const EvaluationOptions&);                            \
+  template std::vector<int> locate_media<BemModel<T, 3, M>>(const BemModel<T, 3, M>&, PointsIn<T, 3>,             \
+                                                            const EvaluationOptions&);
+FE_FOR_EACH_WAVE_MEDIUM(FE_INSTANTIATE_LOCATE)
+#undef FE_INSTANTIATE_LOCATE
 
 #define FE_INSTANTIATE_LOOP_STAR(T) template LoopStar<T> loop_star<T>(const FunctionSpace<T, 2, 3>&);
 FE_FOR_EACH_SCALAR(FE_INSTANTIATE_LOOP_STAR)

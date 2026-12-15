@@ -18,6 +18,7 @@
 #include "fe/bem/boundary_operator.hpp"
 #include "fe/bem/detail/assembly_impl.hpp"
 #include "fe/bem/detail/cell_geometry.hpp"
+#include "fe/bem/detail/locate.hpp"
 #include "fe/bem/model.hpp"
 #include "fe/reference/quadrature.hpp"
 #include "fe/space/cell_values.hpp"
@@ -28,15 +29,6 @@ namespace fe::detail {
 template <class T, int SpaceDim>
 int medium_on(const Interface<T, SpaceDim>& f, Side side) {
   return side == Side::inside ? f.inside : f.outside;
-}
-
-/// True if a mesh has an edge: a facet of a cell without neighbour.
-template <class T, int Dim, int SpaceDim>
-bool is_open(const Mesh<T, Dim, SpaceDim>& mesh) {
-  for (Index c = 0; c < mesh.num_cells(); ++c)
-    for (Index f = 0; f < mesh.cell_entities(c, Dim - 1).size(); ++f)
-      if (mesh.neighbours(c, static_cast<int>(f)).size() == 0) return true;
-  return false;
 }
 
 /// The basis of the functions that vanish on the edge of an open interface (their trace, or their flux): columns of the
@@ -204,5 +196,62 @@ template <class T, int Dim, int SpaceDim>
 int load_degree(const BemQuadrature& quadrature, const FunctionSpace<T, Dim, SpaceDim>& space) {
   return quadrature.near_degree + 2 * polynomial_degree(space);
 }
+
+/// Calls f(medium, positions, points) for each medium with a field that some points are in. The points on an interface
+/// go with the medium that they take their limit from (PointLocation).
+template <class Model, class F>
+void for_each_medium(const Model& model, PointsIn<typename Model::Real, Model::space_dim> points, int threads, F&& f) {
+  std::map<int, std::vector<Index>> in;
+  const std::vector<PointLocation> locations = MediaLocator<Model>(model, threads).at(points);
+  for (std::size_t j = 0; j < locations.size(); ++j) in[locations[j].medium].push_back(static_cast<Index>(j));
+  for (const auto& [medium, positions] : in)
+    if (model.medium(medium).has_field())
+      f(medium, positions,
+        PointMatrix<typename Model::Real, Model::space_dim>(points(Eigen::placeholders::all, positions)));
+}
+
+/// Throws std::invalid_argument unless there is one solution per source, and the values have one row per component of
+/// each point and one column per source.
+template <class Solutions, class Values>
+void check_fields_arguments(const Solutions& X, Index unknowns, std::size_t sources, const Values& values, Index rows,
+                            const std::string& where) {
+  if (X.rows() != unknowns || X.cols() != static_cast<Index>(sources))
+    invalid_argument(where + ": " + std::to_string(X.rows()) + " x " + std::to_string(X.cols()) + " solutions for " +
+                     std::to_string(unknowns) + " unknowns and " + std::to_string(sources) + " sources");
+  if (values.rows() != rows || values.cols() != X.cols())
+    invalid_argument(where + ": " + std::to_string(values.rows()) + " x " + std::to_string(values.cols()) +
+                     " values instead of " + std::to_string(rows) + " x " + std::to_string(X.cols()));
+}
+
+/// The far field of the Helmholtz kernel: for a unit vector e in the place of x,
+///   G(r e, y) = exp(i k r) / r^((SpaceDim - 1) / 2) (K(e, y) + O(1 / r)),
+/// K = exp(-i k e . y) / (4 pi) in 3D and exp(i pi / 4) / sqrt(8 pi k) exp(-i k e . y) in 2D; or its derivative along
+/// n_y (part normal_y).
+template <class T, int SpaceDim>
+class FarHelmholtz {
+ public:
+  using Scalar = std::complex<T>;
+  FarHelmholtz(Scalar wavenumber, KernelPart part) : k_(wavenumber), part_(part) {}
+  int rows() const noexcept { return 1; }
+  int cols() const noexcept { return 1; }
+  KernelInfo<T> info() const noexcept { return {Singularity::none, 0, false}; }
+  void operator()(const KernelPoints<T, SpaceDim>& p, MatrixOut<Scalar> values) const {
+    const Scalar minus_ik = Scalar(0, -1) * k_;
+    const Scalar c = SpaceDim == 3 ? Scalar(T(1 / (4 * constants::pi)))
+                                   : std::polar(T(1), T(constants::pi / 4)) / std::sqrt(T(8 * constants::pi) * k_);
+    const auto dots = [](const auto& a, const auto& b) {
+      return a.cwiseProduct(b).colwise().sum().template cast<Scalar>();
+    };
+    values.row(0) = c * (minus_ik * dots(p.x, p.y)).array().exp().matrix();
+    if (part_ == KernelPart::normal_y) values.row(0) = (minus_ik * values.row(0).cwiseProduct(dots(p.x, p.ny))).eval();
+  }
+  friend bool operator==(const FarHelmholtz& a, const FarHelmholtz& b) noexcept {
+    return a.k_ == b.k_ && a.part_ == b.part_;
+  }
+
+ private:
+  Scalar k_;
+  KernelPart part_;
+};
 
 }  // namespace fe::detail

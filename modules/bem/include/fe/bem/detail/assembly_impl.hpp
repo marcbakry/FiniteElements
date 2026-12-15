@@ -140,6 +140,9 @@ inline BemQuadrature raised(BemQuadrature rules, int p, int q) {
   return rules;
 }
 
+/// Two cells, or a point and a cell, are close below this times the size of the larger cell.
+constexpr double close_distance = 0.5;
+
 /// Work buffers of one task.
 template <class Scalar, class T, int SpaceDim>
 struct BemBuffers {
@@ -268,14 +271,7 @@ GroupAssembler<Scalar, Model>::GroupAssembler(const Field& test, const Field& tr
     : tspace_(*test.space), sspace_(*trial.space), tcopies_(test.copies), scopies_(trial.copies),
       quadrature_(raised(quadrature, polynomial_degree(tspace_), polynomial_degree(sspace_))), threads_(threads), tmesh_(tspace_.mesh()), smesh_(sspace_.mesh()),
       same_mesh_(&tmesh_ == &smesh_) {
-  singular::RuleParameters p;
-  for (std::size_t k = 0; k < 3; ++k) p.n_pair[k] = quadrature_.singular_order[k];
-  p.n_s = p.n_u = p.n_g = std::max(quadrature_.near_degree, 2);
-  p.n_far = quadrature_.near_degree / 2 + 1;
-  p.n_far_min = std::min(p.n_far, quadrature_.degree / 2 + 1);
-  settings_.p = p;
-  settings_.tol = negligible_tolerance;
-  settings_.single = std::is_same_v<T, float>;
+  for (std::size_t k = 0; k < 3; ++k) settings_.n_pair[k] = quadrature_.singular_order[k];
   // One rule for every kernel, weak or strong. In 3D, the strong ones (double layers, tractions, gradients) go like
   // 1 / r^2 between two cells that meet at an angle, and the rules of that exponent integrate 1 / r as well. In 2D, the
   // rules of the logarithm integrate 1 / r too, since the measure along the rays goes like r where two lines meet.
@@ -359,7 +355,7 @@ void GroupAssembler<Scalar, Model>::prepare() {
   const BemQuadrature& q = quadrature_;
   fill_cells(tspace_, tops_, q.degree, tdata_);
   fill_cells(sspace_, sops_, q.degree, sdata_);
-  if (q.near > settings_.p.c_far && !q.degree_rule) {
+  if (q.near > close_distance && !q.degree_rule) {
     fill_cells(tspace_, tops_, q.near_degree, tnear_);
     fill_cells(sspace_, sops_, q.near_degree, snear_);
   }
@@ -438,7 +434,7 @@ void GroupAssembler<Scalar, Model>::test_cell(Index ct, const Targets& targets, 
       contact = geometric_contact(tmesh_, ct, smesh_, cs, h);
     }
     const bool touching = contact.same_element || !contact.shared_vertices.empty();
-    const bool close = touching || distance < T(settings_.p.c_far) * h;
+    const bool close = touching || distance < T(close_distance) * h;
     if (!close && !q.degree_rule) {
       (distance >= T(q.near) * h ? far : near).push_back({cs, distance});
       continue;
@@ -702,7 +698,7 @@ void GroupAssembler<Scalar, Model>::subdivided_pair(Index ct, Index cs, Values& 
     // Every point of a part is within half its size of the sampled points: a lower bound of the distance.
     const T lower = distance - (st_size + ss_size) / 2;
     if (all_negligible(lower)) continue;
-    if (distance >= T(settings_.p.c_far) * part_size || item.depth >= max_depth) {
+    if (distance >= T(close_distance) * part_size || item.depth >= max_depth) {
       leaves.push_back({item.t, item.s, lower});
       continue;
     }

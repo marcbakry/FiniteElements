@@ -61,6 +61,39 @@ class DynamicGradient {
   bool dynamic_;
 };
 
+/// The far fields of a current of density u in a medium of wavenumber k, for a unit vector e in the place of x, with
+/// g = exp(-i k e . y) / (4 pi): the part of G u across e, (I - e e^T) g u, and that of grad G x u, i k g e x u.
+template <class T>
+class FarCurrent {
+ public:
+  using Scalar = std::complex<T>;
+  FarCurrent(Scalar wavenumber, bool curl) : k_(wavenumber), curl_(curl) {}
+  int rows() const noexcept { return 3; }
+  int cols() const noexcept { return 3; }
+  KernelInfo<T> info() const noexcept { return {Singularity::none, 0, false}; }
+  void operator()(const KernelPoints<T, 3>& p, MatrixOut<Scalar> values) const {
+    Matrix<Scalar> g = Matrix<Scalar>::Zero(1, p.x.cols());
+    FarHelmholtz<T, 3>(k_, KernelPart::value)(p, g);
+    if (curl_) g *= Scalar(0, 1) * k_;
+    for (Index j = 0; j < p.x.cols(); ++j) {
+      const Eigen::Matrix<T, 3, 1> e = p.x.col(j);
+      Eigen::Matrix<T, 3, 3> m;
+      if (curl_)
+        m << 0, -e(2), e(1), e(2), 0, -e(0), -e(1), e(0), 0;
+      else
+        m = Eigen::Matrix<T, 3, 3>::Identity() - e * e.transpose();
+      values.col(j) = g(0, j) * Eigen::Map<const Eigen::Matrix<T, 9, 1>>(m.data()).template cast<Scalar>();
+    }
+  }
+  friend bool operator==(const FarCurrent& a, const FarCurrent& b) noexcept {
+    return a.k_ == b.k_ && a.curl_ == b.curl_;
+  }
+
+ private:
+  Scalar k_;
+  bool curl_;
+};
+
 /// The size of the cells of a surface: the side of the square that has their mean area.
 template <class T>
 T mean_cell_size(const Mesh<T, 2, 3>& mesh) {
@@ -292,6 +325,85 @@ void MaxwellFormulation<Model>::right_sides(Matrix<Complex>& B) const {
             sign * load(f, side, *sources_[c], shared);
       }
     }
+}
+
+template <class Model>
+template <class F>
+Potential<typename MaxwellFormulation<Model>::Complex, Model> MaxwellFormulation<Model>::radiated(int medium,
+                                                                                                  int components,
+                                                                                                  F&& add) const {
+  std::vector<Field> fields;
+  for (int j = 0; j < op_.num_trials(); ++j) fields.push_back(op_.trial(j));
+  Potential<Complex, Model> p(*model_, std::move(fields), components, op_.quadrature());
+  for (int j = 0; j < op_.num_trials(); ++j) {
+    const Interface<T, 3>& f = model_->interface(unknowns_[static_cast<std::size_t>(j)].interface);
+    if (f.inside == medium || f.outside == medium) add(p, j, f.inside == medium ? Side::inside : Side::outside);
+  }
+  return p;
+}
+
+template <class Model>
+void MaxwellFormulation<Model>::fields(Eigen::Ref<const Matrix<std::complex<typename Model::Real>>> X,
+                                       PointsIn<typename Model::Real, 3> points,
+                                       MatrixOut<std::complex<typename Model::Real>> E,
+                                       MatrixOut<std::complex<typename Model::Real>> H,
+                                       const EvaluationOptions& options) const {
+  const std::string where = "MaxwellFormulation::fields";
+  detail::check_fields_arguments(X, op_.cols(), sources_.size(), E, 3 * points.cols(), where);
+  detail::check_fields_arguments(X, op_.cols(), sources_.size(), H, 3 * points.cols(), where);
+  E.setZero();
+  H.setZero();
+  const auto add_fields = [&](int medium, const std::vector<Index>& positions, const PointMatrix<T, 3>& x) {
+    const Complex ik = Complex(0, 1) * Complex(model_->medium(medium).wavenumber());
+    const Complex eta(model_->medium(medium).impedance());
+    // With the signs s of the currents (the oriented fields): E = E_inc - eta T (s J) + K (s M) and
+    // H = H_inc - T (s M) / eta - K (s J), where T u = i k integral of G u - grad (integral of G div u) / (i k) and
+    // K u = integral of grad_x G x u. E is in the components 0 to 2, H in 3 to 5.
+    const auto p = radiated(medium, 6, [&](Potential<Complex, Model>& sum, int j, Side side) {
+      const Unknown& u = unknowns_[static_cast<std::size_t>(j)];
+      const bool electric = u.current == Current::J;
+      const Complex z = electric ? eta : Complex(1) / eta;
+      const auto gradient = helmholtz(KernelPart::gradient_x);
+      sum.add(j, Operator::value, side, helmholtz(), -ik * z, Product::dot, electric ? 0 : 3);
+      if (u.has_divergence()) sum.add(j, Operator::div, side, gradient, z / ik, Product::dot, electric ? 0 : 3);
+      sum.add(j, Operator::value, side, gradient, Complex(electric ? T(-1) : T(1)), Product::cross, electric ? 3 : 0);
+    });
+    Matrix<Complex> both = Matrix<Complex>::Zero(6 * x.cols(), X.cols()), incident(6, x.cols());
+    evaluate(p, x, X, both, options);
+    for (std::size_t c = 0; c < sources_.size(); ++c) {
+      if (sources_[c]->medium() != medium) continue;
+      incident.setZero();
+      sources_[c]->incident(ik / Complex(0, 1), eta, x, incident);
+      both.col(static_cast<Index>(c)) += incident.reshaped();
+    }
+    for (std::size_t k = 0; k < positions.size(); ++k) {
+      E.middleRows(3 * positions[k], 3) = both.middleRows(6 * static_cast<Index>(k), 3);
+      H.middleRows(3 * positions[k], 3) = both.middleRows(6 * static_cast<Index>(k) + 3, 3);
+    }
+  };
+  detail::for_each_medium(*model_, points, detail::worker_count(options.threads, where.c_str()), add_fields);
+}
+
+template <class Model>
+void MaxwellFormulation<Model>::far_field(Eigen::Ref<const Matrix<std::complex<typename Model::Real>>> X,
+                                          PointsIn<typename Model::Real, 3> directions,
+                                          MatrixOut<std::complex<typename Model::Real>> values,
+                                          const EvaluationOptions& options) const {
+  const std::string where = "MaxwellFormulation::far_field";
+  detail::check_fields_arguments(X, op_.cols(), sources_.size(), values, 3 * directions.cols(), where);
+  const int medium = detail::MediaLocator<Model>(*model_, 1).unbounded();
+  if (!model_->medium(medium).has_field())
+    detail::invalid_argument(where + ": the medium " + std::to_string(medium) + " around the interfaces has no field");
+  const Complex k(model_->medium(medium).wavenumber()), eta(model_->medium(medium).impedance());
+  // E = -eta T (s J) + K (s M): far away, the gradient of T only removes the component along the direction.
+  const auto p = radiated(medium, 3, [&](Potential<Complex, Model>& sum, int j, Side side) {
+    const bool electric = unknowns_[static_cast<std::size_t>(j)].current == Current::J;
+    sum.add(j, Operator::value, side, detail::FarCurrent<T>(k, !electric),
+            electric ? Complex(0, -1) * k * eta : Complex(1));
+  });
+  const PointMatrix<T, 3> e = directions.colwise().normalized();
+  values.setZero();
+  evaluate(p, e, X, values, options);
 }
 
 template <class Model>

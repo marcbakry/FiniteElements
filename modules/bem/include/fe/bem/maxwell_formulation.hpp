@@ -8,8 +8,8 @@
 #include <memory>
 #include <vector>
 
-#include "fe/bem/acoustic_formulation.hpp"
 #include "fe/bem/boundary_operator.hpp"
+#include "fe/bem/potential.hpp"
 #include "fe/bem/sources.hpp"
 
 namespace fe {
@@ -63,6 +63,20 @@ class MaxwellFormulation {
   /// The column of a source, by its id. Throws std::invalid_argument for an unknown id.
   int column(int source_id) const;
 
+  /// The total fields at points, from the solutions X (one column per source): the incident fields of the source in its
+  /// medium, plus what the currents radiate, in the medium of each point (locate_media). Writes 3 rows per point (the
+  /// components of point j at 3 j, 3 j + 1 and 3 j + 2) and one column per source; 0 in the media without field. At a
+  /// point on an interface, the limit from its outside medium, or from the inside one if the outside one has no field.
+  void fields(Eigen::Ref<const Matrix<std::complex<typename Model::Real>>> X, PointsIn<typename Model::Real, 3> points,
+              MatrixOut<std::complex<typename Model::Real>> E, MatrixOut<std::complex<typename Model::Real>> H,
+              const EvaluationOptions& options = {}) const;
+  /// The far field E_far of the radiated electric field in the given directions e, in the medium that extends to
+  /// infinity: E(r e) = E_incident + exp(i k r) / r E_far(e) as r tends to infinity; H_far = e ^ E_far / eta. Writes 3
+  /// rows per direction and one column per source. Throws std::invalid_argument when this medium has no field.
+  void far_field(Eigen::Ref<const Matrix<std::complex<typename Model::Real>>> X,
+                 PointsIn<typename Model::Real, 3> directions, MatrixOut<std::complex<typename Model::Real>> values,
+                 const EvaluationOptions& options = {}) const;
+
  private:
   using Space = FunctionSpace<T, 2, 3>;
   using Field = BoundaryField<T, 3>;
@@ -88,6 +102,9 @@ class MaxwellFormulation {
   /// Makes the spaces and the bases, and returns the fields of the operator.
   std::vector<Field> make_fields(const MaxwellOptions& options);
   void add_terms(int test, int trial);
+  /// A potential of the currents, and f(field, side) called for each field on an interface of the medium.
+  template <class F>
+  Potential<Complex, Model> radiated(int medium, int components, F&& add) const;
   /// The integrals of E (for the parts of J) or H (M) of a source against the functions of unknown f, seen from a side
   /// of its interface; `shared` keeps those of the RT functions from one part of a current to the next.
   Vector<Complex> load(int f, Side side, const ElectromagneticSource<T>& source, Vector<Complex>& shared) const;

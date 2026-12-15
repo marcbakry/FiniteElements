@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "fe/bem/boundary_operator.hpp"
+#include "fe/bem/potential.hpp"
 #include "fe/bem/sources.hpp"
 
 namespace fe {
@@ -55,6 +56,21 @@ class AcousticFormulation {
   /// The column of a source, by its id. Throws std::invalid_argument for an unknown id.
   int column(int source_id) const;
 
+  /// The total pressure at points, from the solutions X (one column per source): the incident waves of the source in
+  /// its medium, plus what the interfaces radiate, in the medium of each point (locate_media). Writes one row per point
+  /// and one column per source; 0 in the media without field. At a point on an interface, the limit from its outside
+  /// medium, or from the inside one if the outside one has no field.
+  void pressure(Eigen::Ref<const Matrix<std::complex<typename Model::Real>>> X,
+                PointsIn<typename Model::Real, Model::space_dim> points,
+                MatrixOut<std::complex<typename Model::Real>> values, const EvaluationOptions& options = {}) const;
+  /// The far field p_far of the radiated pressure in the given directions e, in the medium that extends to infinity:
+  /// p(r e) = p_incident + exp(i k r) / r p_far(e) in 3D, exp(i k r) / sqrt(r) p_far(e) in 2D, as r tends to infinity.
+  /// Writes one row per direction and one column per source. Throws std::invalid_argument when this medium has no
+  /// field.
+  void far_field(Eigen::Ref<const Matrix<std::complex<typename Model::Real>>> X,
+                 PointsIn<typename Model::Real, Model::space_dim> directions,
+                 MatrixOut<std::complex<typename Model::Real>> values, const EvaluationOptions& options = {}) const;
+
  private:
   using Space = FunctionSpace<T, SpaceDim - 1, SpaceDim>;
   using Field = BoundaryField<T, SpaceDim>;
@@ -77,6 +93,9 @@ class AcousticFormulation {
   std::vector<Field> make_fields(const AcousticOptions& options);
   void make_equations(const AcousticOptions& options);
   void add_terms(const Equation& equation);
+  /// What the interfaces of a medium radiate into it, V q - K p, for the kernels G and dG/dn_y of two families.
+  template <class Single, class Double>
+  Potential<Complex, Model> radiated(int medium, Single&& single, Double&& normal_derivative) const;
 
   const Model* model_;
   std::vector<const AcousticSource<T, Model::space_dim>*> sources_;
@@ -90,11 +109,6 @@ class AcousticFormulation {
 }  // namespace fe
 
 #include "fe/bem/detail/acoustic_formulation_impl.hpp"
-
-/// Calls MACRO(T, Medium) for the media of the precompiled formulations.
-#define FE_FOR_EACH_WAVE_MEDIUM(MACRO) \
-  MACRO(float, Medium<float>)          \
-  MACRO(float, Medium<std::complex<float>>) MACRO(double, Medium<double>) MACRO(double, Medium<std::complex<double>>)
 
 #if FE_EXTERN_TEMPLATES
 namespace fe {

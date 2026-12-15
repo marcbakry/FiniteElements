@@ -8,7 +8,6 @@ fe_add_module(bem
     src/loop_star.cpp
     src/singular/galerkin.cpp
     src/singular/point_rule.cpp
-    src/singular/polar.cpp
     src/singular/polytope.cpp
     src/singular/projection.cpp
     src/singular/quadrature.cpp

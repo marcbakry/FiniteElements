@@ -81,12 +81,10 @@ inline const RefShape& ref_shape(Shape s) {
   }
 }
 
-// Number of constraints tight at u (within tol), and the point moved into the closed element.
-int tight_count(const RefShape& rs, const VecX& u, double tol = 1e-12);
+// The point moved into the closed element.
 VecX clamp_into(const RefShape& rs, const VecX& u);
 // Largest t in [0, 1] with u + t du in the element (u inside).
 double max_step(const RefShape& rs, const VecX& u, const VecX& du);
-Location location_of(const RefShape& rs, const VecX& u, double tol = 1e-12);
 
 // Affine symmetries of the reference element: sigma(u) = S u + t, sigma(V_i) = V_perm[i].
 struct Symmetry {
@@ -103,51 +101,6 @@ inline MatX jac_row(const MatX& dF, Index k, int N, int D) {
     for (int i = 0; i < N; ++i) J(i, j) = dF(k, i + N * j);
   return J;
 }
-
-// ---------------------------------------------------------------------------------------------
-// polar.cpp: rules in metric coordinates xi = L (u - u*) around the origin
-// ---------------------------------------------------------------------------------------------
-struct Radial {                 // nodes on [0, R] for integral of g(rho) rho^pow d rho
-  bool self = true;             // self: g ~ rho^-alpha (Gauss-Jacobi); near: g ~ (delta^2 + rho^2)^(-alpha/2)
-  int n = 10;
-  double alpha = 1;
-  int pow = 1;                  // dimension - 1
-  double delta = 0;             // near: distance of the target
-  double sigma = 4;
-  double p_len = kInf;          // longest piece (oscillating kernels)
-  bool log = false;             // self: g ~ p(rho) + q(rho) log rho instead (generalized Gauss rule, 2n nodes)
-  double first = kInf;          // self, log: longest first piece; geometric pieces follow
-  void nodes(double R, std::vector<double>& rho, std::vector<double>& w) const;
-};
-
-struct Angular {
-  int n_u = 12;
-  double l_u = 2.0;
-  bool cut_at_foot = false;     // alpha > 1
-  double p_len = kInf;          // oscillation: cut where the ray length grows by p_len
-  double rho_max = kInf;        // truncation radius (decaying kernels)
-};
-
-// Polar rule around the origin over a convex polygon (counterclockwise) that contains it.
-void polar2d(const std::vector<Eigen::Vector2d>& poly, const Angular& ang, const Radial& rad,
-             std::vector<Eigen::Vector2d>& pts, std::vector<double>& w);
-
-// ---------------------------------------------------------------------------------------------
-// point_rule.cpp
-// ---------------------------------------------------------------------------------------------
-// L with L^T L = A^T A at u (upper triangular); false when degenerate (then regularised)
-bool metric_factor(const GeoView& g, const VecX& u, MatX& L);
-// Far rule (n points per direction) on the reference element
-void far_nodes(const RefShape& rs, int n, MatX& U, VecX& W);
-// Points per direction of the far rule at distance delta from an element of size h.
-int far_order(const RuleParameters& p, double delta, double h);
-// Self (delta = 0) or near polar rule around u*: reference nodes U, their offsets dU = U - u* before
-// rounding (x - y is computed from them), and du weights.
-bool polar_nodes(const GeoView& g, const VecX& u_star, bool self, double delta, const Settings& s, MatX& U, VecX& W,
-                 MatX& dU);
-// Geometry at the nodes, weights, and x - y (relative to u_center when given, from the offsets R.du:
-// no cancellation).
-void finish_rule(const GeoView& g, RuleD& R, const VecX* u_center);
 
 // ---------------------------------------------------------------------------------------------
 // polytope.cpp: small polytopes in dimension <= 6 (Galerkin relative coordinates)

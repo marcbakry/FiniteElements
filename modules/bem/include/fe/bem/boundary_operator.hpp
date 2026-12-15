@@ -168,14 +168,8 @@ class BoundaryOperator {
   const std::vector<detail::LocalTerm<Scalar>>& local_terms() const noexcept { return local_; }
 
  private:
-  void check_fields(const std::vector<Field>& fields, const char* role) const;
   void set_offsets();
   int interface_of(const Field& f) const { return model_->find(f.space->mesh()); }
-  /// The number of components of an operator on a copy of a field; throws for an operator that the space lacks.
-  int components(const Field& f, Operator op, const char* where) const;
-  /// The entries of M for a kernel of kr x kc and the operators of a x b components.
-  static std::vector<detail::ProductEntry> product_entries(Product product, int kr, int kc, int a, int b,
-                                                           const char* where);
 
   const Model* model_ = nullptr;
   BemQuadrature quadrature_;

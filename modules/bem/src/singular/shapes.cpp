@@ -170,13 +170,6 @@ const std::vector<Symmetry>& symmetries(int dim, bool simplex) {
   }
 }
 
-int tight_count(const RefShape& rs, const VecX& u, double tol) {
-  int c = 0;
-  for (Index j = 0; j < rs.A.rows(); ++j)
-    if (rs.A.row(j).dot(u) >= rs.b(j) - tol) ++c;
-  return c;
-}
-
 VecX clamp_into(const RefShape& rs, const VecX& u) {
   VecX v = u;
   if (rs.D == 0) return v;
@@ -197,15 +190,6 @@ double max_step(const RefShape& rs, const VecX& u, const VecX& du) {
     if (a > 0) t = std::min(t, std::max(0.0, (rs.b(j) - rs.A.row(j).dot(u)) / a));
   }
   return t;
-}
-
-Location location_of(const RefShape& rs, const VecX& u, double tol) {
-  const int c = tight_count(rs, u, tol);
-  const int face_dim = rs.D - c;  // simplices and boxes are simple polytopes
-  if (c == 0) return Location::interior;
-  if (face_dim <= 0) return Location::vertex;
-  if (face_dim == 1) return Location::edge;
-  return Location::facet;
 }
 
 double measure_of(const MatX& J) {

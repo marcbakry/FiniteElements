@@ -573,6 +573,91 @@ void ready_made_maxwell(const fe::Mesh<T, 2, 3>& sphere) {
         "PMCHWT with and without loop-star");
 }
 
+void fields_around(const fe::Mesh<T, 2, 3>& sphere) {
+  cout << "--- 40.9 fields\n";
+  // The rigid sphere of section 40.8 in a plane wave: 0 is the water, 1 the rigid ball.
+  const fe::BemModel<T, 3> model({fe::Medium<C>::acoustic(0, 500, 1500, 1000), fe::Medium<C>::rigid(1)}, {{&sphere, 1, 0}});
+  const fe::AcousticPlaneWave<T, 3> wave(1, 0, {0, 0, 1});
+  fe::AcousticOptions acoustic_options;
+  acoustic_options.order = 2;
+  const fe::AcousticFormulation acoustics(model, {&wave}, acoustic_options);
+  fe::MatrixOptions options;
+  options.threads = 0;
+  fe::DenseMatrix<C> A;
+  fe::assemble(acoustics.op(), A, options);
+  fe::Matrix<C> x;
+  acoustics.right_sides(x);
+  const fe::Decomposition<C> lu(std::move(A), fe::Factorization::lu, options);
+  lu.solve(x, options.threads);
+
+  // In front of the ball, behind it, inside it, and on its surface.
+  fe::PointMatrix<T, 3> points(3, 4);
+  points.col(0) << 0, 0, -1.5;
+  points.col(1) << 0, 0, 3;
+  points.col(2) << 0, 0, 0.5;
+  points.col(3) << 0, 0, -1;
+  fe::EvaluationOptions evaluation;
+  evaluation.threads = 0;
+  fe::Matrix<C> p(points.cols(), 1);  // one row per point, one column per source
+  acoustics.pressure(x, points, p, evaluation);
+  cout << "|p| = " << text(std::abs(p(0))) << " in front, exact 1.12571; " << text(std::abs(p(1)))
+       << " behind, exact 1.11137; " << text(std::abs(p(2))) << " inside; " << text(std::abs(p(3)))
+       << " on the surface, exact 1.68624\n";
+  check(std::abs(std::abs(p(0)) / 1.1257137 - 1) < 2e-3 && std::abs(std::abs(p(1)) / 1.1113736 - 1) < 2e-3 &&
+            p(2) == C(0) && std::abs(std::abs(p(3)) / 1.6862449 - 1) < 5e-3,
+        "pressure around a rigid sphere");
+  fe::PointMatrix<T, 3> directions(3, 2);
+  directions << 0, 0, 0, 0, -1, 1;
+  fe::Matrix<C> far(2, 1);
+  acoustics.far_field(x, directions, far, evaluation);
+  cout << "|p_far| = " << text(std::abs(far(0))) << " backwards, exact 0.428816; " << text(std::abs(far(1)))
+       << " forwards, exact 0.585977\n";
+  check(std::abs(std::abs(far(0)) / 0.42881590 - 1) < 1e-2 && std::abs(std::abs(far(1)) / 0.58597726 - 1) < 1e-2,
+        "far field of a rigid sphere");
+
+  const std::vector<int> media = fe::locate_media(model, points);
+  cout << "media " << media[0] << " " << media[1] << " " << media[2] << " " << media[3] << "\n";
+  check(media == std::vector<int>({0, 0, 1, -1}), "media around a sphere");
+
+  // The same by hand: p = p_inc - K p, with the potential of the double layer in the water.
+  const auto& p2 = *acoustics.op().trial(0).space;
+  auto scattered = fe::potential<C>(model, {{&p2}}, 1);
+  scattered.add(0, fe::Operator::value, fe::Side::outside, fe::helmholtz(fe::KernelPart::normal_y), C(-1));
+  fe::Matrix<C> values = (C(0, 1) * model.medium(0).wavenumber() * points.row(2).cast<C>()).array().exp().matrix().transpose();
+  fe::evaluate(scattered, points, x, values, evaluation);  // added to the incident wave
+  cout << "|p| = " << text(std::abs(values(0))) << ", " << text(std::abs(values(1))) << " by hand, "
+       << text(std::abs(values(2)), "%.0e") << " inside\n";
+  check((values - p).topRows(2).norm() < 1e-12 && std::abs(values(2)) < 1e-3, "representation formula by hand");
+}
+
+void fields_in_glass(const fe::Mesh<T, 2, 3>& sphere) {
+  // The sphere of lossy glass of section 40.8 in a plane wave of amplitude 1.
+  const T frequency = 299792458 / (2 * pi);
+  const fe::BemModel<T, 3> model({fe::Medium<C>::electromagnetic(0, frequency, 1),
+                                  fe::Medium<C>::electromagnetic(1, frequency, C(2.25, 0.3))},
+                                 {{&sphere, 1, 0}});
+  const fe::ElectromagneticPlaneWave<T> wave(1, 0, {0, 0, 1}, {1, 0, 0});
+  const fe::MaxwellFormulation maxwell(model, {&wave});
+  fe::MatrixOptions options;
+  options.threads = 0;
+  fe::DenseMatrix<C> Z;
+  fe::assemble(maxwell.op(), Z, options);
+  fe::Matrix<C> x;
+  maxwell.right_sides(x);
+  const fe::Decomposition<C> lu(std::move(Z), fe::Factorization::lu, options);
+  lu.solve(x, options.threads);
+  const fe::PointMatrix<T, 3> centre = Eigen::Vector3d(0, 0, 0);
+  fe::Matrix<C> E(3, 1), H(3, 1);  // 3 rows per point, one column per source
+  maxwell.fields(x, centre, E, H);
+  // The optical theorem: the extinction from the far field in the direction of the wave.
+  fe::Matrix<C> far(3, 1);
+  maxwell.far_field(x, fe::PointMatrix<T, 3>(Eigen::Vector3d(0, 0, 1)), far);
+  const double extinction = 4 * pi * far(0).imag();  // times |E|^2 / k = 1
+  cout << "|E| = " << text(E.norm()) << " at the centre, exact 0.897587; extinction " << text(extinction)
+       << ", exact 1.52206\n";
+  check(std::abs(E.norm() / 0.89758662 - 1) < 1e-2 && std::abs(extinction / 1.5220607 - 1) < 1e-2, "fields in glass");
+}
+
 }  // namespace
 
 int main() {
@@ -590,6 +675,8 @@ int main() {
     low_frequency(sphere);
     ready_made_acoustics(sphere);
     ready_made_maxwell(sphere);
+    fields_around(sphere);
+    fields_in_glass(sphere);
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;

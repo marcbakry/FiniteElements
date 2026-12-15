@@ -49,21 +49,43 @@ class LayeredBody {
 
   /// The pressure and its radial derivative on interface i in the direction of x, seen from outside (or inside).
   std::pair<C, C> trace(int i, const Point& x, bool outside = true) const {
-    const auto region = static_cast<std::size_t>(i) + (outside ? 1 : 0);
-    const double cosine = direction_.dot(x.normalized());
-    C p = 0, dp = 0;
+    return at(static_cast<std::size_t>(i) + (outside ? 1 : 0), radii_[static_cast<std::size_t>(i)], x);
+  }
+  /// The total pressure at a point, the source included; 0 in a rigid or soft core.
+  C pressure(const Point& x) const {
+    std::size_t region = 0;
+    while (region < radii_.size() && x.norm() > radii_[region]) ++region;
+    return region == 0 && core_ != Core::fluid ? C(0) : at(region, x.norm(), x).first;
+  }
+  /// The far field of the waves that leave the body: exp(-i k r) times r (3D) or sqrt(r) (2D) times them.
+  C far_field(const Point& x) const {
+    const C k = regions_.back().k;
+    C p = 0;
     for (std::size_t l = 0; l < waves_.size(); ++l) {
-      const auto [f, df, h, dh] = radial(static_cast<int>(l), regions_[region].k, radii_[static_cast<std::size_t>(i)]);
-      const double angular = SpaceDim == 3 ? std::legendre(static_cast<unsigned>(l), cosine)
-                                           : std::cos(double(l) * std::acos(std::min(1.0, std::max(-1.0, cosine))));
-      const auto& [a, b] = waves_[l][region];
-      p += angular * (a * f + b * h);
-      dp += angular * (a * df + b * dh);
+      const C outgoing = SpaceDim == 3 ? std::pow(C(0, -1), double(l) + 1) / k
+                                       : std::sqrt(2.0 / (3.14159265358979323846 * k)) *
+                                             std::polar(1.0, -(double(l) / 2 + 0.25) * 3.14159265358979323846);
+      p += waves_[l].back().second * outgoing * angular(l, x);
     }
-    return {p, dp};
+    return p;
   }
 
  private:
+  double angular(std::size_t l, const Point& x) const {
+    const double cosine = std::min(1.0, std::max(-1.0, direction_.dot(x.normalized())));
+    return SpaceDim == 3 ? std::legendre(static_cast<unsigned>(l), cosine) : std::cos(double(l) * std::acos(cosine));
+  }
+  /// The pressure and its radial derivative in a region at the distance r, in the direction of x.
+  std::pair<C, C> at(std::size_t region, double r, const Point& x) const {
+    C p = 0, dp = 0;
+    for (std::size_t l = 0; l < waves_.size(); ++l) {
+      const auto [f, df, h, dh] = radial(static_cast<int>(l), regions_[region].k, r);
+      const auto& [a, b] = waves_[l][region];
+      p += angular(l, x) * (a * f + (b == C(0) ? C(0) : b * h));
+      dp += angular(l, x) * (a * df + (b == C(0) ? C(0) : b * dh));
+    }
+    return {p, dp};
+  }
   struct Radial {
     C f, df, h, dh;
   };

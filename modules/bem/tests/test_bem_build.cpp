@@ -69,7 +69,7 @@ TEST(BemBuild, UnitSegment) {
 TEST(BemBuild, TouchingDifferences) {
   const auto worst_error = [](const Mesh<double, 2, 3>& mesh) {
     detail::singular::Settings settings;
-    settings.p.n_pair[0] = settings.p.n_pair[1] = settings.p.n_pair[2] = 5;
+    settings.n_pair[0] = settings.n_pair[1] = settings.n_pair[2] = 5;
     double worst = 0;
     Index rows = 0;
     for (Index c = 0; c < mesh.num_cells(); ++c) {
