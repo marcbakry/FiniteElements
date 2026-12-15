@@ -328,9 +328,40 @@ struct CanonRule {
   VecX w;
 };
 
+// The rule along the rays, on s in [0, 1], with the weights of s^(Zd - 1) times the kernel. One piece: Gauss-Jacobi for
+// s^(Zd - 1 - alpha) (the kernel goes like s^-alpha) or a rule exact for p(s) + q(s) log s (a logarithm). A kernel that
+// decays over a fraction of the cells gets `pieces` > 1 geometric pieces [0, 2^(1 - pieces)], ..., [1/2, 1]: the first
+// one keeps the singular rule, scaled, and the others get Gauss-Legendre rules, so that the exponential is resolved
+// on each piece at a cost that grows like the logarithm of the decay times the size of the cells.
+struct RadialRule {
+  std::vector<double> s, w;
+};
+
+RadialRule radial_rule(int n, double alpha, bool log, int Zd, int pieces) {
+  RadialRule out;
+  const double first = std::ldexp(1.0, 1 - pieces);
+  const Rule1D& singular = log ? log01(n) : gauss01(n, 0.0, double(Zd) - 1.0 - alpha);
+  for (int i = 0; i < singular.size(); ++i) {
+    const double t = singular.x[static_cast<std::size_t>(i)], s = first * t;
+    out.s.push_back(s);
+    out.w.push_back(log ? first * singular.w[static_cast<std::size_t>(i)] * std::pow(s, double(Zd) - 1.0)
+                        : std::pow(first, double(Zd) - alpha) * singular.w[static_cast<std::size_t>(i)] * std::pow(s, alpha));
+  }
+  const Rule1D& regular = gauss01(n);
+  for (double lo = first; lo < 1.0; lo *= 2) {
+    const double hi = 2 * lo;
+    for (int i = 0; i < regular.size(); ++i) {
+      const double s = lo + (hi - lo) * regular.x[static_cast<std::size_t>(i)];
+      out.s.push_back(s);
+      out.w.push_back((hi - lo) * regular.w[static_cast<std::size_t>(i)] * std::pow(s, double(Zd) - 1.0));
+    }
+  }
+  return out;
+}
+
 // Shared pointers, so that clear_rule_cache can run while a rule is in use.
 struct CanonCache {
-  std::map<std::tuple<int, bool, int, bool, int, int, double, bool, double>, std::shared_ptr<const CanonRule>> rules;
+  std::map<std::tuple<int, bool, int, bool, int, int, double, bool, double, int>, std::shared_ptr<const CanonRule>> rules;
   std::mutex mutex, build_mutex;
 };
 
@@ -340,9 +371,9 @@ CanonCache& canon_cache() {
 }
 
 std::shared_ptr<const CanonRule> canon_rule(const RefShape& r1, const RefShape& r2, int k, int n, double alpha,
-                                            bool log, double spread) {
+                                            bool log, double spread, int pieces) {
   CanonCache& cache = canon_cache();
-  const auto key = std::make_tuple(r1.D, r1.simplex, r2.D, r2.simplex, k, n, log ? 0.0 : alpha, log, spread);
+  const auto key = std::make_tuple(r1.D, r1.simplex, r2.D, r2.simplex, k, n, log ? 0.0 : alpha, log, spread, pieces);
   auto find = [&]() -> std::shared_ptr<const CanonRule> {
     std::lock_guard<std::mutex> lock(cache.mutex);
     auto it = cache.rules.find(key);
@@ -355,17 +386,16 @@ std::shared_ptr<const CanonRule> canon_rule(const RefShape& r1, const RefShape& 
   if (auto c = find()) return c;
   const Config& cf = config_of(r1, r2, k, spread);
   const int Zd = cf.Zd, p = cf.p, q = cf.q;
-  // Along the rays: s^(Zd - 1) times the kernel, r^-alpha ~ s^-alpha (Gauss-Jacobi for s^(Zd - 1 - alpha)) or
-  // log r ~ log s (a rule exact for p(s) + q(s) log s, with n nodes rounded up to even).
-  const Rule1D& gs = log ? log01(n) : gauss01(n, 0.0, double(Zd) - 1.0 - alpha);
+  // Along the rays: s^(Zd - 1) times the kernel, r^-alpha ~ s^-alpha or log r ~ log s.
+  const RadialRule gs = radial_rule(n, alpha, log, Zd, pieces);
   std::vector<double> us, vs, ws;  // flat, one node after the other
   VecX w(k), u(k + p), v(k + q);
   for (const Cell& c : cf.cells) {
     const RuleND& rt = reference_rule(c.piece.simplex, Zd - 1, n);
     const RuleND& ri = reference_rule(c.inner_simplex, k, n);
-    for (int i = 0; i < gs.size(); ++i) {
-      const double s = gs.x[static_cast<std::size_t>(i)];
-      const double ws_ = gs.w[static_cast<std::size_t>(i)] * std::pow(s, log ? double(Zd) - 1.0 : alpha) * c.det;
+    for (std::size_t i = 0; i < gs.s.size(); ++i) {
+      const double s = gs.s[i];
+      const double ws_ = gs.w[i] * c.det;
       for (Index j = 0; j < rt.x.rows(); ++j) {
         VecX g = c.piece.g0;
         if (Zd > 1) g += c.piece.G * rt.x.row(j).transpose();
@@ -498,7 +528,7 @@ std::shared_ptr<const TouchingRule> place(const CanonRule& cr, const RefShape& r
 
 // The placed rules, per configuration: the canonical rule, the two symmetries and the points along the segments.
 struct PlacedCache {
-  using Key = std::tuple<int, bool, int, bool, int, int, double, bool, double, const Symmetry*, const Symmetry*, int>;
+  using Key = std::tuple<int, bool, int, bool, int, int, double, bool, double, const Symmetry*, const Symmetry*, int, int>;
   std::map<Key, std::shared_ptr<const TouchingRule>> rules;
   std::shared_mutex mutex;
 };
@@ -539,15 +569,18 @@ std::shared_ptr<const TouchingRule> touching_rule(const GeoView& g1, const GeoVi
 
   // The integrand DF o along the segments from the shared face has degree order - 1: ceil(order / 2) Gauss points.
   const int m = std::max(1, (std::max(g1.order, g2.order) + 1) / 2);
+  // A kernel that decays like exp(-r / ell) with ell below the size: radial pieces down to ell / h (radial_rule).
+  const double decay = std::isfinite(s.ell) ? h / s.ell : 0;
+  const int pieces = decay > 1 ? 1 + std::min(60, static_cast<int>(std::ceil(std::log2(decay)))) : 1;
   PlacedCache& cache = placed_cache();
   const PlacedCache::Key key(r1.D, r1.simplex, r2.D, r2.simplex, cn.k, n, s.log ? 0.0 : s.alpha, s.log, s.p.spread,
-                             cn.s1, cn.s2, m);
+                             cn.s1, cn.s2, m, pieces);
   {
     std::shared_lock<std::shared_mutex> lock(cache.mutex);
     const auto found = cache.rules.find(key);
     if (found != cache.rules.end()) return found->second;
   }
-  const std::shared_ptr<const CanonRule> canon = canon_rule(r1, r2, cn.k, n, s.alpha, s.log, s.p.spread);
+  const std::shared_ptr<const CanonRule> canon = canon_rule(r1, r2, cn.k, n, s.alpha, s.log, s.p.spread, pieces);
   std::shared_ptr<const TouchingRule> rule = place(*canon, r1, r2, cn, m);
   std::unique_lock<std::shared_mutex> lock(cache.mutex);
   return cache.rules.emplace(key, std::move(rule)).first->second;  // the first one if another thread was faster

@@ -154,7 +154,9 @@ struct TouchingRule {
 };
 
 /// The rule of a pair of touching cells: built on the first use of its configuration, then kept. Only the shapes, the
-/// sizes and the orders of the maps of test and trial are read. Throws std::invalid_argument for cells that do not
+/// sizes and the orders of the maps of test and trial are read. A kernel that decays like exp(-r / s.ell) with ell below
+/// the size h of the cells gets 1 + ceil(log2(h / ell)) geometric pieces along the rays of the relative coordinates,
+/// [0, 2^(1 - pieces)], ..., [1/2, 1], the first with the singular rule and the others with Gauss-Legendre rules. Throws std::invalid_argument for cells that do not
 /// touch, and when the shared vertices are not a common face, edge or vertex of both cells.
 std::shared_ptr<const TouchingRule> touching_rule(const GeoView& test, const GeoView& trial, const Contact& contact,
                                                   const Settings& s);

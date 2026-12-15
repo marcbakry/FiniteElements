@@ -204,6 +204,94 @@ void operators(const fe::Mesh<T, 2, 3>& sphere) {
   check(std::abs(w1 - eigenvalue) < 2e-2 * std::abs(eigenvalue), "W");
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Section 40.5: more kernels, and kernels that decay
+// ---------------------------------------------------------------------------------------------------------------------
+
+void more_kernels() {
+  cout << "--- 40.5 kernels\n";
+  // One pair of points at distance 1 along z, with the normal n_y = z at y.
+  const Eigen::Vector3d x(0, 0, 1), y(0, 0, 0), n(0, 0, 1), d = x - y;
+  const fe::KernelPoints<T, 3> p{x, y, n, n, d};
+  fe::Matrix<T> g(1, 1), u(9, 1), t(9, 1), s(9, 1);
+  fe::ModifiedHelmholtz<T, 3>{2.0}(p, g);                       // exp(-2) / (4 pi)
+  fe::Lame<T, 3>{121e9, 81e9}(p, u);                            // Kelvin's solution in steel, 3 x 3, column-major
+  fe::Lame<T, 3>{121e9, 81e9, fe::KernelPart::normal_y}(p, t);  // its traction at y on n_y
+  fe::Stokes<T, 3>{1e-3, fe::KernelPart::normal_y}(p, s);       // the stresslet: 3 / (4 pi) d^ d^T here
+  cout << "modified Helmholtz " << text(g(0, 0)) << ", Kelvin U_zz " << text(u(8, 0)) << " and U_xx " << text(u(0, 0))
+       << ", traction T_zz " << text(t(8, 0)) << ", stresslet T_zz " << text(s(8, 0)) << "\n";
+  check(std::abs(g(0, 0) - std::exp(-2.0) / (4 * pi)) < 1e-16 && std::abs(s(8, 0) - 3 / (4 * pi)) < 1e-15, "kernels");
+
+  // Navier tends to Lame at low frequency; Maxwell's dyadic function has a curl, the cross product with grad G.
+  fe::Matrix<C> navier(9, 1), curl(9, 1), grad(3, 1);
+  fe::Navier<T, 3>{121e9, 81e9, 7850, 1e-3}(p, navier);  // 1 mHz
+  fe::Maxwell<T>{2.0, fe::KernelPart::gradient_x}(p, curl);
+  fe::Helmholtz<T, 3>{2.0, fe::KernelPart::gradient_x}(p, grad);
+  cout << "Navier at 1 mHz against Lame: " << text((navier - u.cast<C>()).cwiseAbs().maxCoeff() / u.cwiseAbs().maxCoeff(), "%.1e")
+       << ", curl of Maxwell (x, y) " << text(curl(3, 0).real()) << " = -dG/dz " << text(-grad(2, 0).real()) << "\n";
+  // The difference is of the order of k_s r, 2e-6 for the shear waves of steel at 1 mHz.
+  check((navier - u.cast<C>()).cwiseAbs().maxCoeff() < 1e-5 * u.cwiseAbs().maxCoeff() &&
+            std::abs(curl(3, 0) + grad(2, 0)) < 1e-15,
+        "Navier and Maxwell");
+}
+
+void elasticity(const fe::Mesh<T, 2, 3>& sphere) {
+  // A ball of steel, statics: the model has real media, so the operators are real.
+  using RealModel = fe::BemModel<T, 3, fe::Medium<T>>;
+  const RealModel solid({fe::Medium<T>::elastic(0, 0, 121e9, 81e9, 7850), fe::Medium<T>::other(1)}, {{&sphere, 0, 1}});
+  const fe::FunctionSpace<T, 2, 3> p1(sphere, fe::Family::Lagrange, 1);
+  // The displacement: 3 copies of P1, numbered copy after copy. (1/2 I + K) with Kelvin's traction, from inside the ball.
+  auto A = fe::boundary_operator<T>(solid, {{&p1, 3}});
+  A.add_local(0, fe::Operator::value, 0, fe::Operator::value, 0.5)
+      .add(0, fe::Operator::value, 0, fe::Operator::value, fe::Side::inside, fe::lame(fe::KernelPart::normal_y));
+  auto M = fe::boundary_operator<T>(solid, {{&p1, 3}});
+  M.add_local(0, fe::Operator::value, 0, fe::Operator::value, 0.5);
+  fe::MatrixOptions options;
+  options.threads = 0;
+  fe::Matrix<T> a, m;
+  fe::assemble(A, a, options);
+  fe::assemble(M, m);
+  // A translation moves the ball without straining it: no traction, so (1/2 I + K) u = 0.
+  fe::Vector<T> translation = fe::Vector<T>::Zero(3 * p1.num_dofs());
+  translation.segment(0, p1.num_dofs()).setOnes();  // u = (1, 0, 0)
+  const double residual = (a * translation).norm() / (m * translation).norm();
+  cout << "rigid translation of the steel ball: |(1/2 I + K) u| / |u / 2| = " << text(residual, "%.1e") << "\n";
+  check(residual < 1e-3, "rigid translation");
+
+  // Maxwell's dyadic function is hypersingular: the operators refuse it.
+  const fe::BemModel<T, 3> air({fe::Medium<C>::electromagnetic(0, 1e8, 1.0), fe::Medium<C>::perfect_conductor(1)},
+                               {{&sphere, 1, 0}});
+  auto E = fe::boundary_operator<C>(air, {{&p1, 3}});
+  try {
+    E.add(0, fe::Operator::value, 0, fe::Operator::value, fe::Side::outside, fe::maxwell());
+    check(false, "Maxwell refused");
+  } catch (const std::invalid_argument& e) {
+    cout << std::string(e.what()).substr(0, 77) << "...\n";
+  }
+}
+
+void decaying(const fe::Mesh<T, 2, 3>& sphere) {
+  // A screened medium with kappa = 40 around cells of about 0.45: the kernel decays 18 times over a cell.
+  using RealModel = fe::BemModel<T, 3, fe::Medium<T>>;
+  const RealModel screened({fe::Medium<T>::screened(0, 40), fe::Medium<T>::other(1)}, {{&sphere, 0, 1}});
+  const fe::FunctionSpace<T, 2, 3> p1(sphere, fe::Family::Lagrange, 1);
+  auto V = fe::boundary_operator<T>(screened, {{&p1}});
+  V.add(0, fe::Operator::value, 0, fe::Operator::value, fe::Side::inside, fe::modified_helmholtz());
+  auto M = fe::boundary_operator<T>(screened, {{&p1}});
+  M.add_local(0, fe::Operator::value, 0, fe::Operator::value);
+  fe::MatrixOptions options;
+  options.threads = 0;
+  fe::Matrix<T> v, m;
+  fe::assemble(V, v, options);
+  fe::assemble(M, m);
+  const fe::Vector<T> one = fe::Vector<T>::Ones(p1.num_dofs());
+  const double exact = (1 - std::exp(-80.0)) / 80;  // V 1 = (1 - exp(-2 kappa)) / (2 kappa) on the unit sphere
+  const double error = quotient(v, m, one) / exact - 1;
+  cout << "modified Helmholtz, kappa = 40: <V 1, 1> / <1, 1> = " << text(quotient(v, m, one)) << ", error "
+       << text(error, "%.1e") << "\n";
+  check(std::abs(error) < 6e-5, "decaying kernel");
+}
+
 }  // namespace
 
 int main() {
@@ -213,6 +301,9 @@ int main() {
     media(sphere);
     kernels();
     operators(sphere);
+    more_kernels();
+    elasticity(sphere);
+    decaying(sphere);
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;

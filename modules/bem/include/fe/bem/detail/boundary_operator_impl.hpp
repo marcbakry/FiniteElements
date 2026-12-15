@@ -283,6 +283,11 @@ BoundaryOperator<Scalar, Model>& BoundaryOperator<Scalar, Model>::add(int test_f
     term.kernel_rows = k.rows();
     term.kernel_cols = k.cols();
     term.info = k.info();
+    if (term.info.singularity == Singularity::hyper)
+      detail::invalid_argument(std::string(where) +
+                               ": a hypersingular kernel has no Galerkin integral on the interfaces (the dyadic function "
+                               "of Maxwell serves the potentials; the operators use the scalar kernel with surface "
+                               "divergences or curls)");
     term.entries = product_entries(product, term.kernel_rows, term.kernel_cols, a, b, where);
     term.kernel = std::make_unique<detail::KernelHolder<Scalar, T, SpaceDim, K>>(std::move(k));
     added.push_back(std::move(term));

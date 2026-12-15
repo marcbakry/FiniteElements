@@ -1,6 +1,7 @@
 // Tests of the kernels: the Hankel functions against tabulated values of J, Y and K, across the bounds of their three
-// methods and through their derivatives; the Laplace and Helmholtz kernels against their closed forms, their parts
-// against finite differences, Helmholtz at k = 0 against Laplace, and their information.
+// methods and through their derivatives; the Laplace, Helmholtz and modified Helmholtz kernels against their closed
+// forms, their parts against finite differences, Helmholtz at k = 0 against Laplace, modified Helmholtz against
+// Helmholtz at k = i kappa, and their information.
 
 #include <gtest/gtest.h>
 
@@ -163,6 +164,47 @@ TEST(BemKernels, HelmholtzClosedForms) {
     EXPECT_NEAR((a - b.cast<C>()).cwiseAbs().maxCoeff(), 0, 1e-14);
   }
   EXPECT_THROW((Helmholtz<double, 2>(C(0))), std::invalid_argument);
+}
+
+TEST(BemKernels, ModifiedHelmholtz) {
+  const double kappa = 1.7;
+  const Pairs<3> p3(5);
+  Matrix<double> v(1, 5);
+  ModifiedHelmholtz<double, 3>{kappa}(p3.points(), v);
+  for (Index j = 0; j < 5; ++j) {
+    const double r = p3.d.col(j).norm();
+    EXPECT_NEAR(v(0, j), std::exp(-kappa * r) / (4 * test::pi * r), 1e-15);
+  }
+  // K_0(1) / (2 pi) at kappa r = 1 (Abramowitz and Stegun, table 9.8).
+  const Eigen::Vector2d x(0.3, 0.2), y(0.3, 0.2 - 1 / kappa), n(0, 1);
+  EXPECT_NEAR(value_at(ModifiedHelmholtz<double, 2>{kappa}, x, y, n, n), 0.42102443824070834 / (2 * test::pi), 1e-16);
+  check_parts<2>([kappa](KernelPart part) { return ModifiedHelmholtz<double, 2>(kappa, part); });
+  check_parts<3>([kappa](KernelPart part) { return ModifiedHelmholtz<double, 3>(kappa, part); });
+  // Every part is that of Helmholtz at k = i kappa, and kappa = 0 in 3D is Laplace.
+  const Pairs<2> p2(5);
+  for (const KernelPart part : {KernelPart::value, KernelPart::normal_y, KernelPart::normal_x, KernelPart::gradient_x,
+                                KernelPart::normals}) {
+    const int rows = part == KernelPart::gradient_x ? 3 : 1;
+    Matrix<double> m3(rows, 5), m2(rows, 5), l3(rows, 5);
+    Matrix<C> h3(rows, 5), h2(rows, 5);
+    ModifiedHelmholtz<double, 3>{kappa, part}(p3.points(), m3);
+    Helmholtz<double, 3>{C(0, kappa), part}(p3.points(), h3);
+    EXPECT_LE((m3.cast<C>() - h3).cwiseAbs().maxCoeff(), 1e-14 * h3.cwiseAbs().maxCoeff());
+    ModifiedHelmholtz<double, 2>{kappa, part}(p2.points(), m2.topRows(part == KernelPart::gradient_x ? 2 : 1));
+    Helmholtz<double, 2>{C(0, kappa), part}(p2.points(), h2.topRows(part == KernelPart::gradient_x ? 2 : 1));
+    const Index r2 = part == KernelPart::gradient_x ? 2 : 1;
+    EXPECT_LE((m2.topRows(r2).cast<C>() - h2.topRows(r2)).cwiseAbs().maxCoeff(), 1e-14 * h2.topRows(r2).cwiseAbs().maxCoeff());
+    ModifiedHelmholtz<double, 3>{0, part}(p3.points(), m3);
+    Laplace<double, 3>{part}(p3.points(), l3);
+    EXPECT_LE((m3 - l3).cwiseAbs().maxCoeff(), 1e-14 * l3.cwiseAbs().maxCoeff());
+  }
+  EXPECT_EQ((ModifiedHelmholtz<double, 3>(kappa).info().decay), kappa);
+  EXPECT_THROW((ModifiedHelmholtz<double, 3>(-1)), std::invalid_argument);
+  EXPECT_THROW((ModifiedHelmholtz<double, 2>(0)), std::invalid_argument);
+  // The family reads the screening of the medium, which must be real for this real kernel.
+  EXPECT_EQ((modified_helmholtz().kernel<double, 3>(Medium<double>::screened(0, 2.5)).screening()), 2.5);
+  EXPECT_EQ((modified_helmholtz().kernel<double, 3>(Medium<C>::screened(0, C(2.5, 0))).screening()), 2.5);
+  EXPECT_THROW((modified_helmholtz().kernel<double, 3>(Medium<C>::screened(0, C(2.5, 1)))), std::invalid_argument);
 }
 
 TEST(BemKernels, Information) {

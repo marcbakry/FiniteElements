@@ -11,6 +11,11 @@
 /// - Very close pairs (closer than half a diameter, which do not touch): a tree of sub-pairs, in which the pairs of parts
 ///   of the two cells that are closer than half their size are split into the pairs of their children, down to
 ///   `subdivisions` levels; the leaves get the products of the rules of degree `near_degree` on their parts.
+/// - Kernels that decay like exp(-decay r): the pairs and the sub-pairs where every kernel is below negligible_tolerance
+///   are skipped, and when the decay length is below the size of the cells, the touching rules get radial pieces down
+///   to it. The other pairs need nothing more: their rules err where the kernel varies across a part, but a part at
+///   least half its size away is damped by exp(-decay size / 2) there (measured in the notes of phase 4). Only the
+///   declared decay is used.
 /// - Touching pairs: the rules of singular/rules.hpp, with the operators evaluated at their points. A rule is the same for
 ///   every pair of cells that touch in the same way, so the spaces tabulate their bases and geometry at its points
 ///   once (CellValues with kept points), and only x - y near the singular set is computed for each pair.
@@ -147,6 +152,7 @@ class BlockAssembler {
       sops_.add(t->trial_op);
     }
     same_mesh_ = &tmesh_ == &smesh_;
+    for (const Term* t : terms_) decay_ = std::max(decay_, t->info.decay);
     const BemQuadrature& q = op.quadrature();
     singular::RuleParameters p;
     p.n_pair[0] = q.singular_order[0];
@@ -189,7 +195,7 @@ class BlockAssembler {
   void close_pair(Index ct, Index cs, const singular::Contact& contact, CellValues<T, Dim, SpaceDim>& tv,
                   CellValues<T, Dim, SpaceDim>& sv, Matrix<Scalar>& local, BemBuffers<Scalar, T, SpaceDim>& b) const;
   /// Adds the local matrix of a very close pair that does not touch, by a tree of sub-pairs.
-  void subdivided_pair(Index ct, Index cs, T h, CellValues<T, Dim, SpaceDim>& tv, CellValues<T, Dim, SpaceDim>& sv,
+  void subdivided_pair(Index ct, Index cs, CellValues<T, Dim, SpaceDim>& tv, CellValues<T, Dim, SpaceDim>& sv,
                        Matrix<Scalar>& local, BemBuffers<Scalar, T, SpaceDim>& b) const;
   /// The points and values of a cell at a rule of arbitrary points.
   void fill_at(CellValues<T, Dim, SpaceDim>& v, Index cell, const Matrix<T>& points, const Vector<T>& weights,
@@ -208,6 +214,11 @@ class BlockAssembler {
   bool negligible(const Term& t, T distance) const {
     return t.info.decay > 0 && std::exp(-double(t.info.decay) * double(distance)) < negligible_tolerance;
   }
+  bool all_negligible(T distance) const {
+    for (const Term* t : terms_)
+      if (!negligible(*t, distance)) return false;
+    return true;
+  }
   void scatter(const Data& td, const Data& sd, const Matrix<Scalar>& local, ColumnTarget<Scalar>& target) const;
 
   const Op& op_;
@@ -219,6 +230,7 @@ class BlockAssembler {
   const Mesh<T, Dim, SpaceDim>& tmesh_;
   const Mesh<T, Dim, SpaceDim>& smesh_;
   bool same_mesh_ = true;
+  T decay_ = 0;  ///< the largest decay of the terms
   OperatorList tops_, sops_;
   singular::Settings settings_;
   // prepared
@@ -322,9 +334,7 @@ void BlockAssembler<Scalar, Model>::test_cell(Index ct, ColumnTarget<Scalar>& ta
     const T distance = (tballs_.centre.col(ct) - sballs_.centre.col(cs)).norm() - tballs_.radius(ct) -
                        sballs_.radius(cs);
     const T h = std::max(tballs_.diameter(ct), sballs_.diameter(cs));
-    bool all_negligible = true;
-    for (const Term* t : terms_) all_negligible = all_negligible && negligible(*t, distance);
-    if (all_negligible) continue;
+    if (all_negligible(distance)) continue;
     singular::Contact contact;
     if (same_mesh_) {
       contact = topological_contact(tmesh_, ct, cs);
@@ -354,7 +364,7 @@ void BlockAssembler<Scalar, Model>::test_cell(Index ct, ColumnTarget<Scalar>& ta
     } else if (touching) {
       close_pair(ct, cs, contact, tv, sv, local, b);
     } else {
-      subdivided_pair(ct, cs, h, tv, sv, local, b);
+      subdivided_pair(ct, cs, tv, sv, local, b);
     }
     scatter(td, sd, local, target);
   }
@@ -475,11 +485,9 @@ void BlockAssembler<Scalar, Model>::close_pair(Index ct, Index cs, const singula
                                                CellValues<T, Dim, SpaceDim>& tv, CellValues<T, Dim, SpaceDim>& sv,
                                                Matrix<Scalar>& local, BemBuffers<Scalar, T, SpaceDim>& b) const {
   const singular::GeoView g1 = cell_view(tmesh_, ct), g2 = cell_view(smesh_, cs);
-  // The rule depends on the decay of the kernels: one per distinct decay among the terms.
+  // The rule resolves the fastest decay among the terms: its radial pieces refine the rule of the others.
   singular::Settings s = settings_;
-  T decay = 0;
-  for (const Term* t : terms_) decay = std::max(decay, t->info.decay);
-  if (decay > 0) s.ell = 1.0 / double(decay);
+  if (decay_ > 0) s.ell = 1.0 / double(decay_);
   Data td, sd;
   Vector<T> weights;
   PointMatrix<T, SpaceDim> close;
@@ -578,10 +586,9 @@ void BlockAssembler<Scalar, Model>::fill_at(CellValues<T, Dim, SpaceDim>& v, Ind
 }
 
 template <class Scalar, class Model>
-void BlockAssembler<Scalar, Model>::subdivided_pair(Index ct, Index cs, T h, CellValues<T, Dim, SpaceDim>& tv,
+void BlockAssembler<Scalar, Model>::subdivided_pair(Index ct, Index cs, CellValues<T, Dim, SpaceDim>& tv,
                                                     CellValues<T, Dim, SpaceDim>& sv, Matrix<Scalar>& local,
                                                     BemBuffers<Scalar, T, SpaceDim>& b) const {
-  (void)h;
   using Part = SubCell<T, Dim>;
   const Shape st = tmesh_.cell_shape(ct), ss = smesh_.cell_shape(cs);
   // The images of the vertices, the midpoints of the edges and the centroid of a part: its size and the distance of
@@ -598,7 +605,8 @@ void BlockAssembler<Scalar, Model>::subdivided_pair(Index ct, Index cs, T h, Cel
   };
   // The tree of sub-pairs: a pair of parts at least half their size apart is a leaf, integrated by the product of the
   // rules of degree near_degree on the two parts, as whole cells at half their diameter; a closer one is split into the
-  // pairs of their children, down to `subdivisions` levels. The cost goes where the distance asks for it.
+  // pairs of their children, down to `subdivisions` levels. The cost goes where the distance asks for it. A sub-pair
+  // where every kernel is negligible (a decaying kernel) is dropped.
   std::vector<Part> tparts, sparts;
   std::vector<std::pair<int, int>> leaves;
   const int max_depth = op_.quadrature().subdivisions;
@@ -615,7 +623,10 @@ void BlockAssembler<Scalar, Model>::subdivided_pair(Index ct, Index cs, T h, Cel
     T distance = std::numeric_limits<T>::max();
     for (Index i = 0; i < xt.cols(); ++i)
       for (Index j = 0; j < xs.cols(); ++j) distance = std::min(distance, (xt.col(i) - xs.col(j)).norm());
-    if (distance >= T(settings_.p.c_far) * std::max(size(xt), size(xs)) || item.depth >= max_depth) {
+    const T st_size = size(xt), ss_size = size(xs), part_size = std::max(st_size, ss_size);
+    // Every point of a part is within half its size of the sampled points: a lower bound of the distance.
+    if (all_negligible(distance - (st_size + ss_size) / 2)) continue;
+    if (distance >= T(settings_.p.c_far) * part_size || item.depth >= max_depth) {
       tparts.push_back(item.t);
       sparts.push_back(item.s);
       leaves.emplace_back(static_cast<int>(tparts.size()) - 1, static_cast<int>(sparts.size()) - 1);

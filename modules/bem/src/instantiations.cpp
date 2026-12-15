@@ -16,7 +16,16 @@ FE_FOR_EACH_COMPLEX(FE_INSTANTIATE_MEDIUM)
   template class Laplace<T, 2>;   \
   template class Laplace<T, 3>;   \
   template class Helmholtz<T, 2>; \
-  template class Helmholtz<T, 3>;
+  template class Helmholtz<T, 3>; \
+  template class ModifiedHelmholtz<T, 2>; \
+  template class ModifiedHelmholtz<T, 3>; \
+  template class Lame<T, 2>; \
+  template class Lame<T, 3>; \
+  template class Stokes<T, 2>; \
+  template class Stokes<T, 3>; \
+  template class Navier<T, 2>; \
+  template class Navier<T, 3>; \
+  template class Maxwell<T>;
 FE_FOR_EACH_SCALAR(FE_INSTANTIATE_KERNELS)
 #undef FE_INSTANTIATE_KERNELS
 
