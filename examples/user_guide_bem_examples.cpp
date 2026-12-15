@@ -477,6 +477,102 @@ void low_frequency(const fe::Mesh<T, 2, 3>& sphere) {
   check(std::abs(dipole / (-2 * pi) - 1) < 5e-3, "EFIE of a sphere at low frequency");
 }
 
+/// Two monopoles out of phase: an acoustic dipole along z at x0, of spacing d.
+class AcousticDipole final : public fe::AcousticSource<T, 3> {
+ public:
+  AcousticDipole(int id, int medium, const Eigen::Vector3d& x0, double d)
+      : fe::AcousticSource<T, 3>(id, medium), x0_(x0), d_(d) {}
+  void incident(C k, fe::PointsIn<T, 3> x, fe::MatrixOut<C> values) const override {
+    values.setZero();
+    for (const double sign : {1.0, -1.0}) {
+      const Eigen::Vector3d s = x0_ + sign * d_ / 2 * Eigen::Vector3d::UnitZ();
+      for (Eigen::Index j = 0; j < x.cols(); ++j) {
+        const Eigen::Vector3d r = x.col(j) - s;
+        const double n = r.norm();
+        const C g = std::exp(C(0, 1) * k * n) / (4 * pi * n);
+        values(0, j) += sign * g;                                                       // p
+        values.col(j).tail<3>() += sign * g * (C(0, 1) * k - 1 / n) / n * r.cast<C>();  // grad p
+      }
+    }
+  }
+
+ private:
+  Eigen::Vector3d x0_;
+  double d_;
+};
+
+void ready_made_acoustics(const fe::Mesh<T, 2, 3>& sphere) {
+  cout << "--- 40.8 acoustics\n";
+  // A rigid sphere in water at 500 Hz, lit by a plane wave, by a monopole and by the dipole of the user.
+  const fe::BemModel<T, 3> model({fe::Medium<C>::acoustic(0, 500, 1500, 1000), fe::Medium<C>::rigid(1)}, {{&sphere, 1, 0}});
+  const fe::AcousticPlaneWave<T, 3> wave(1, 0, {0, 0, 1});          // id, medium, direction, amplitude = 1
+  const fe::AcousticPointSource<T, 3> monopole(2, 0, {0, 0, 3});    // id, medium, position, amplitude = 1
+  const AcousticDipole dipole(3, 0, {0, 0, 3}, 0.05);               // the class of the user above
+  fe::AcousticOptions acoustic_options;
+  acoustic_options.order = 2;  // P2 for p, DG of order 1 for dp/dn
+  const fe::AcousticFormulation acoustics(model, {&wave, &monopole, &dipole}, acoustic_options);
+
+  fe::MatrixOptions options;
+  options.threads = 0;
+  fe::DenseMatrix<C> A;
+  fe::assemble(acoustics.op(), A, options);
+  fe::Matrix<C> x;
+  acoustics.right_sides(x);  // one column per source
+  const fe::Decomposition<C> lu(std::move(A), fe::Factorization::lu, options);
+  lu.solve(x, options.threads);
+  // The only unknown is the total pressure on the sphere, in the space of op().trial(0).
+  const auto& p2 = *acoustics.op().trial(0).space;
+  const fe::PointMatrix<T, 3> points = p2.dof_points();
+  fe::Index facing = 0;
+  points.row(2).minCoeff(&facing);  // the point that the wave meets first
+  const double p = std::abs(x(facing, acoustics.column(1)));
+  cout << x.rows() << " unknowns, |p| = " << text(p) << " where the wave meets the sphere, exact 1.68624\n";
+  check(std::abs(p / 1.6862449393 - 1) < 5e-3, "rigid sphere");
+}
+
+void ready_made_maxwell(const fe::Mesh<T, 2, 3>& sphere) {
+  cout << "--- 40.8 electromagnetism\n";
+  // A sphere of lossy glass, of radius 1, in the vacuum where k = 1, lit by a plane wave.
+  const T frequency = 299792458 / (2 * pi);
+  const fe::BemModel<T, 3> model({fe::Medium<C>::electromagnetic(0, frequency, 1),
+                                  fe::Medium<C>::electromagnetic(1, frequency, C(2.25, 0.3))},
+                                 {{&sphere, 1, 0}});
+  const fe::ElectromagneticPlaneWave<T> wave(1, 0, {0, 0, 1}, {1, 0, 0});  // id, medium, direction, polarization of E
+  fe::MatrixOptions options;
+  options.threads = 0;
+  const auto solve = [&](const auto& maxwell) {
+    fe::BlockMatrix<C> Z;
+    fe::assemble(maxwell.op(), Z, {fe::Format::dense}, options);
+    fe::Matrix<C> b;
+    maxwell.right_sides(b);
+    fe::Matrix<C> x = b;
+    const fe::Decomposition<C> lu(std::move(Z), fe::Factorization::lu, options);
+    lu.solve(x, options.threads);
+    const T eta0 = model.medium(0).impedance().real();
+    return std::make_pair(x, -eta0 * x.col(0).dot(b.col(0)).real());  // the solution, the extinction cross-section
+  };
+  // PMCHWT with the classical currents: J and M in RT_0.
+  const fe::MaxwellFormulation classical(model, {&wave});
+  const auto [x, extinction] = solve(classical);
+  cout << classical.op().num_trials() << " unknowns of " << classical.op().col_size(0) << " functions, extinction "
+       << text(extinction) << ", exact 1.52206\n";
+  // The same with the loop-star decomposition, for low frequencies.
+  fe::MaxwellOptions with_loops;
+  with_loops.loop_star = true;
+  const fe::MaxwellFormulation split(model, {&wave}, with_loops);
+  const auto [y, same] = solve(split);
+  cout << split.op().num_trials() << " unknowns: " << split.op().col_size(0) << " loops and " << split.op().col_size(1)
+       << " stars of J, then of M, extinction " << text(same) << "\n";
+  // The currents in the RT_0 functions: the parts of J are the first half of the unknowns of an interface.
+  fe::Vector<C> J = fe::Vector<C>::Zero(classical.op().col_size(0));
+  for (int j = 0; j < split.op().num_trials() / 2; ++j)
+    J += *split.op().trial(j).basis * y.col(0).segment(split.op().col_offset(j), split.op().col_size(j));
+  const double difference = (J - x.col(0).head(J.size())).norm() / J.norm();
+  cout << "difference between the two J: " << text(difference, "%.1e") << "\n";
+  check(std::abs(extinction / 1.5220607464 - 1) < 1e-2 && std::abs(same / extinction - 1) < 1e-4 && difference < 1e-4,
+        "PMCHWT with and without loop-star");
+}
+
 }  // namespace
 
 int main() {
@@ -492,6 +588,8 @@ int main() {
     coated_sphere();
     screen();
     low_frequency(sphere);
+    ready_made_acoustics(sphere);
+    ready_made_maxwell(sphere);
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;

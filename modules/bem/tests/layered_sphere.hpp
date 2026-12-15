@@ -49,10 +49,11 @@ struct SphereLayer {
 /// The extinction and scattering cross-sections of the sphere of `layers` (from the core outwards) in vacuum, for the
 /// wavenumber k of the vacuum. In each layer the radial functions u of the two polarizations are combinations of psi
 /// and xi; u and u' / p are continuous, p = mu for the magnetic modes (b_n) and epsilon for the electric ones (a_n).
+/// With `conductor`, the core is a perfect conductor, on which u = 0 for the magnetic modes and u' = 0 for the electric.
 struct CrossSections {
   double extinction = 0, scattering = 0;
 };
-inline CrossSections layered_sphere(const std::vector<SphereLayer>& layers, double k) {
+inline CrossSections layered_sphere(const std::vector<SphereLayer>& layers, double k, bool conductor = false) {
   using C = std::complex<double>;
   const double outer = layers.back().radius;
   const int N = 8 + static_cast<int>(2 * k * outer);
@@ -62,6 +63,10 @@ inline CrossSections layered_sphere(const std::vector<SphereLayer>& layers, doub
     for (const bool electric : {false, true}) {
       C ratio = 0;  // u' / (p u) at the outer radius of the last layer done
       for (std::size_t l = 0; l < layers.size(); ++l) {
+        if (l == 0 && conductor) {
+          ratio = electric ? 0 : 1e30;
+          continue;
+        }
         const C kl = k * std::sqrt(layers[l].epsilon * layers[l].mu), p = electric ? layers[l].epsilon : layers[l].mu;
         C b = 0;  // u = psi + b xi in the layer
         if (l > 0) {

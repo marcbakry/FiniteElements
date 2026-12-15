@@ -1,6 +1,7 @@
 // Precompiled instantiations of module bem (compiled when FE_PRECOMPILED is ON): the media for the four scalars, the
 // built-in kernels for float and double in 2D and 3D, the operators and their assembly for the models with the built-in
-// media, with real and complex scalars, and the loop-star decompositions for float and double.
+// media, with real and complex scalars, the loop-star decompositions and the sources for float and double, and the
+// formulations for the built-in media.
 #define FE_INSTANTIATION_UNIT
 
 #include "fe/bem/bem.hpp"
@@ -43,5 +44,22 @@ FE_FOR_EACH_BEM_OPERATOR(FE_INSTANTIATE_BEM_OPERATOR)
 #define FE_INSTANTIATE_LOOP_STAR(T) template LoopStar<T> loop_star<T>(const FunctionSpace<T, 2, 3>&);
 FE_FOR_EACH_SCALAR(FE_INSTANTIATE_LOOP_STAR)
 #undef FE_INSTANTIATE_LOOP_STAR
+
+#define FE_INSTANTIATE_SOURCES(T)              \
+  template class AcousticPlaneWave<T, 2>;      \
+  template class AcousticPlaneWave<T, 3>;      \
+  template class AcousticPointSource<T, 2>;    \
+  template class AcousticPointSource<T, 3>;    \
+  template class ElectromagneticPlaneWave<T>;  \
+  template class ElectricDipole<T>;
+FE_FOR_EACH_SCALAR(FE_INSTANTIATE_SOURCES)
+#undef FE_INSTANTIATE_SOURCES
+
+#define FE_INSTANTIATE_FORMULATIONS(T, M)               \
+  template class AcousticFormulation<BemModel<T, 2, M>>; \
+  template class AcousticFormulation<BemModel<T, 3, M>>; \
+  template class MaxwellFormulation<BemModel<T, 3, M>>;
+FE_FOR_EACH_WAVE_MEDIUM(FE_INSTANTIATE_FORMULATIONS)
+#undef FE_INSTANTIATE_FORMULATIONS
 
 }  // namespace fe
