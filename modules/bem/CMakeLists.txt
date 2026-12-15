@@ -5,6 +5,7 @@ fe_add_module(bem
   SOURCES
     src/bessel.cpp
     src/elastic_waves.cpp
+    src/loop_star.cpp
     src/singular/galerkin.cpp
     src/singular/point_rule.cpp
     src/singular/polar.cpp

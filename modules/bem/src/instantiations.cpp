@@ -1,6 +1,6 @@
 // Precompiled instantiations of module bem (compiled when FE_PRECOMPILED is ON): the media for the four scalars, the
-// built-in kernels for float and double in 2D and 3D, and the operators and their assembly for the models with the
-// built-in media, with real and complex scalars.
+// built-in kernels for float and double in 2D and 3D, the operators and their assembly for the models with the built-in
+// media, with real and complex scalars, and the loop-star decompositions for float and double.
 #define FE_INSTANTIATION_UNIT
 
 #include "fe/bem/bem.hpp"
@@ -39,5 +39,9 @@ FE_FOR_EACH_SCALAR(FE_INSTANTIATE_KERNELS)
                                                  BlockMatrix<S>&, const std::vector<Format>&, const MatrixOptions&);
 FE_FOR_EACH_BEM_OPERATOR(FE_INSTANTIATE_BEM_OPERATOR)
 #undef FE_INSTANTIATE_BEM_OPERATOR
+
+#define FE_INSTANTIATE_LOOP_STAR(T) template LoopStar<T> loop_star<T>(const FunctionSpace<T, 2, 3>&);
+FE_FOR_EACH_SCALAR(FE_INSTANTIATE_LOOP_STAR)
+#undef FE_INSTANTIATE_LOOP_STAR
 
 }  // namespace fe

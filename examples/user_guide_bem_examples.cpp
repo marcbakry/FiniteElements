@@ -398,6 +398,85 @@ void screen() {
   check(std::abs(g.dot(p) / pi - 1) < 1e-2, "screen");
 }
 
+/// A torus of radii 1 and 0.4, as a closed grid of n x m flat quadrangles; normals outwards.
+fe::Mesh<T, 2, 3> torus(int n, int m) {
+  fe::PointMatrix<T, 3> nodes(3, n * m);
+  fe::IndexMatrix cells(4, n * m);
+  const auto node = [n, m](int i, int j) { return (i % n) * m + j % m; };
+  for (int i = 0; i < n; ++i)
+    for (int j = 0; j < m; ++j) {
+      const T u = 2 * pi * i / n, v = 2 * pi * j / m, r = 1 + 0.4 * std::cos(v);
+      nodes.col(node(i, j)) << r * std::cos(u), r * std::sin(u), 0.4 * std::sin(v);
+      cells.col(node(i, j)) << node(i, j), node(i + 1, j), node(i + 1, j + 1), node(i, j + 1);
+    }
+  fe::Mesh<T, 2, 3> mesh(std::move(nodes));
+  mesh.add_cells({fe::Family::Lagrange, fe::Shape::quadrangle, 1, {}}, cells);
+  return mesh;
+}
+
+void low_frequency(const fe::Mesh<T, 2, 3>& sphere) {
+  cout << "--- 40.7 loop-star\n";
+  const fe::FunctionSpace<T, 2, 3> rt(sphere, fe::Family::RT, 0);
+  const fe::LoopStar<T> ls = fe::loop_star(rt);
+  cout << rt.num_dofs() << " functions: " << ls.loops.cols() << " loops, " << ls.stars.cols() << " stars, "
+       << ls.globals.cols() << " global loops\n";
+  check(ls.loops.cols() == 65 && ls.stars.cols() == 127 && ls.globals.cols() == 0, "loop-star of a sphere");
+
+  const fe::Mesh<T, 2, 3> ring = torus(12, 6);
+  const fe::FunctionSpace<T, 2, 3> rt_ring(ring, fe::Family::RT, 0);
+  const fe::LoopStar<T> on_ring = fe::loop_star(rt_ring);
+  cout << rt_ring.num_dofs() << " functions: " << on_ring.loops.cols() << " loops, " << on_ring.stars.cols()
+       << " stars, " << on_ring.globals.cols() << " global loops\n";
+  check(on_ring.loops.cols() == 71 && on_ring.stars.cols() == 71 && on_ring.globals.cols() == 2, "loop-star of a torus");
+
+  // A perfectly conducting sphere of radius 1 m at 1 MHz: k = 0.021.
+  const fe::BemModel<T, 3> radio({fe::Medium<C>::electromagnetic(0, 1e6, 1), fe::Medium<C>::perfect_conductor(1)},
+                                 {{&sphere, 1, 0}});
+  auto efie = fe::boundary_operator<C>(radio, {{&rt, 1, &ls.loops, true}, {&rt, 1, &ls.stars, true}});
+  const T k = radio.medium(0).wavenumber().real(), eta = radio.medium(0).impedance().real();
+  const T scale[2] = {1 / std::sqrt(k), std::sqrt(k)};  // of the loops, of the stars
+  constexpr auto val = fe::Operator::value, div = fe::Operator::div;
+  for (const int a : {0, 1})
+    for (const int b : {0, 1})
+      efie.add(a, val, b, val, fe::Side::outside, fe::helmholtz(), C(0, 1) * k * eta * scale[a] * scale[b]);
+  // The loops have no divergence: only the block of the stars has this term.
+  efie.add(1, div, 1, div, fe::Side::outside, fe::helmholtz(), eta / (C(0, 1) * k) * scale[1] * scale[1]);
+  fe::MatrixOptions options;
+  options.threads = 0;
+  fe::BlockMatrix<C> Z;
+  fe::assemble(efie, Z, {fe::Format::dense}, options);
+
+  // The incident wave E = e_x exp(i k z) in the RT_0 functions, then in the loops and the stars.
+  auto wave = fe::linear_form<C>(rt, 8);
+  wave.add(val, sphere, [k](const fe::PointsIn<T, 3>& x, fe::MatrixOut<C> values) {
+    values.setZero();
+    values.row(0) = (C(0, k) * x.row(2).cast<C>()).array().exp().matrix();
+  });
+  fe::Matrix<C> incident;
+  fe::assemble(wave, incident);
+  fe::Matrix<C> x(efie.rows(), 1);
+  x.middleRows(efie.row_offset(0), efie.row_size(0)) = -scale[0] * (ls.loops.transpose() * incident);
+  x.middleRows(efie.row_offset(1), efie.row_size(1)) = -scale[1] * (ls.stars.transpose() * incident);
+  const fe::Decomposition<C> lu(std::move(Z), fe::Factorization::lu, options);
+  lu.solve(x, options.threads);
+  // The current J = n x H, back in the RT_0 functions.
+  const fe::Matrix<C> J = scale[0] * (ls.loops * x.middleRows(efie.row_offset(0), efie.row_size(0))) +
+                          scale[1] * (ls.stars * x.middleRows(efie.row_offset(1), efie.row_size(1)));
+
+  // Its magnetic dipole, the integral of x ^ J / 2 along y, against the static one, -2 pi H.
+  auto moment = fe::linear_form<C>(rt, 4);
+  moment.add(val, sphere, [](const fe::PointsIn<T, 3>& p, fe::MatrixOut<C> values) {
+    values.setZero();
+    values.row(0) = p.row(2).cast<C>() / 2.0;  // e_y ^ x / 2
+    values.row(2) = -p.row(0).cast<C>() / 2.0;
+  });
+  fe::Matrix<C> half;
+  fe::assemble(moment, half);
+  const double dipole = eta * (half.transpose() * J)(0, 0).real();
+  cout << "k = " << text(k) << ", magnetic dipole " << text(dipole) << ", static " << text(-2 * pi) << "\n";
+  check(std::abs(dipole / (-2 * pi) - 1) < 5e-3, "EFIE of a sphere at low frequency");
+}
+
 }  // namespace
 
 int main() {
@@ -412,6 +491,7 @@ int main() {
     decaying(sphere);
     coated_sphere();
     screen();
+    low_frequency(sphere);
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;
