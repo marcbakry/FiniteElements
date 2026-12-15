@@ -4,6 +4,7 @@
 // UserGuideBemExamples. When a snippet of the guide changes, change it here too.
 #include <fe/fe.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -33,9 +34,10 @@ std::string text(double value, const char* format = "%.6g") {
   return buffer;
 }
 
-/// The unit sphere: the octahedron refined `levels` times, curved triangles of order 2 with their nodes on the sphere,
-/// oriented outwards (the helper of the guide's examples; any mesh of a sphere would do, such as one read from a file).
-fe::Mesh<T, 2, 3> unit_sphere(int levels) {
+/// The sphere of radius `radius`: the octahedron refined `levels` times, curved triangles of order 2 with their nodes on
+/// the sphere, oriented outwards (the helper of the guide's examples; any mesh of a sphere would do, such as one read
+/// from a file).
+fe::Mesh<T, 2, 3> unit_sphere(int levels, double radius = 1) {
   std::vector<std::array<Eigen::Vector3d, 3>> flat;
   for (int sx = 0; sx < 2; ++sx)
     for (int sy = 0; sy < 2; ++sy)
@@ -72,7 +74,7 @@ fe::Mesh<T, 2, 3> unit_sphere(int levels) {
       cells(k, static_cast<fe::Index>(c)) = it.first->second;
     }
   fe::PointMatrix<T, 3> coordinates(3, static_cast<fe::Index>(nodes.size()));
-  for (std::size_t k = 0; k < nodes.size(); ++k) coordinates.col(static_cast<fe::Index>(k)) = nodes[k];
+  for (std::size_t k = 0; k < nodes.size(); ++k) coordinates.col(static_cast<fe::Index>(k)) = radius * nodes[k];
   fe::Mesh<T, 2, 3> mesh(std::move(coordinates));
   mesh.add_cells(key, cells);
   return mesh;
@@ -292,6 +294,110 @@ void decaying(const fe::Mesh<T, 2, 3>& sphere) {
   check(std::abs(error) < 6e-5, "decaying kernel");
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Section 40.6: several interfaces, and the formulations of the medium level
+// ---------------------------------------------------------------------------------------------------------------------
+
+void coated_sphere() {
+  cout << "--- 40.6 several interfaces\n";
+  // A core of radius 0.6 in a lossy shell of radius 1, in vacuum, where the wavenumber is 1.
+  const fe::Mesh<T, 2, 3> outer = unit_sphere(2), inner = unit_sphere(2, 0.6);
+  const T frequency = 299792458 / (2 * pi);
+  const fe::BemModel<T, 3> optics({fe::Medium<C>::electromagnetic(0, frequency, 1),
+                                   fe::Medium<C>::electromagnetic(1, frequency, C(2, 0.1)),
+                                   fe::Medium<C>::electromagnetic(2, frequency, 4)},
+                                  {{&outer, 1, 0}, {&inner, 2, 1}});
+  // On each interface, J = n x H and M = E x n in the same RT_0 space. They change sign with the normal: oriented.
+  const fe::FunctionSpace<T, 2, 3> rt_outer(outer, fe::Family::RT, 0), rt_inner(inner, fe::Family::RT, 0);
+  std::vector<fe::BoundaryField<T, 3>> currents;
+  for (const auto* rt : {&rt_outer, &rt_inner}) {
+    currents.push_back({rt, 1, nullptr, true});  // J
+    currents.push_back({rt, 1, nullptr, true});  // M
+  }
+  auto pmchwt = fe::boundary_operator<C>(optics, currents);
+
+  constexpr auto val = fe::Operator::value, div = fe::Operator::div;
+  const auto ik = [](const fe::Medium<C>& m) { return C(0, 1) * m.wavenumber(); };
+  const auto eta = [](const fe::Medium<C>& m) { return m.impedance(); };
+  const auto grad = fe::helmholtz(fe::KernelPart::gradient_x);
+  // The blocks [eta T, -K; K, T / eta] of every pair of interfaces, summed over the media that they share.
+  for (int i = 0; i < 2; ++i)
+    for (int j = 0; j < 2; ++j) {
+      const int J = 2 * i, M = 2 * i + 1, Jt = 2 * j, Mt = 2 * j + 1;  // test fields J, M; trial fields Jt, Mt
+      pmchwt.add(J, val, Jt, val, fe::Side::both, fe::helmholtz(), [&](const auto& m) { return eta(m) * ik(m); })
+          .add(J, div, Jt, div, fe::Side::both, fe::helmholtz(), [&](const auto& m) { return eta(m) / ik(m); })
+          .add(M, val, Mt, val, fe::Side::both, fe::helmholtz(), [&](const auto& m) { return ik(m) / eta(m); })
+          .add(M, div, Mt, div, fe::Side::both, fe::helmholtz(), [&](const auto& m) { return C(1) / (ik(m) * eta(m)); })
+          .add(J, val, Mt, val, fe::Side::both, grad, C(-1), fe::Product::cross)
+          .add(M, val, Jt, val, fe::Side::both, grad, C(1), fe::Product::cross);
+    }
+  fe::MatrixOptions options;
+  options.threads = 0;
+  fe::BlockMatrix<C> Z;  // 4 x 4 blocks
+  fe::assemble(pmchwt, Z, {fe::Format::dense}, options);
+  cout << Z.block_rows() << " x " << Z.block_cols() << " blocks, " << Z.rows() << " unknowns\n";
+
+  // The incident wave E = e_x exp(i z), H = e_y exp(i z) / eta_0: the linear forms <E, v> and <H, v> of module 5.
+  const T eta0 = optics.medium(0).impedance().real();
+  const auto wave = [](int axis, T amplitude) {
+    return [=](const fe::PointsIn<T, 3>& x, fe::MatrixOut<C> values) {
+      values.setZero();
+      values.row(axis) = (C(0, 1) * x.row(2).cast<C>()).array().exp().matrix() * amplitude;
+    };
+  };
+  auto traces = fe::linear_form<C>(rt_outer, 8, 2);
+  traces.add(val, outer, wave(0, 1), {}, 0).add(val, outer, wave(1, 1 / eta0), {}, 1);
+  fe::Matrix<C> incident;
+  fe::assemble(traces, incident);
+  // The wave is in medium 0, outside the outer sphere: the sign -1 of its oriented test fields. No source elsewhere.
+  fe::Matrix<C> x = fe::Matrix<C>::Zero(pmchwt.rows(), 1);
+  x.middleRows(pmchwt.row_offset(0), pmchwt.row_size(0)) = -incident.col(0);
+  x.middleRows(pmchwt.row_offset(1), pmchwt.row_size(1)) = -incident.col(1);
+  const fe::Decomposition<C> lu(std::move(Z), fe::Factorization::lu, options);
+  lu.solve(x, options.threads);
+
+  // The extinction cross-section: eta_0 Re of the integral of E . conj(J) + conj(H) . M on the outer sphere.
+  const auto J = x.col(0).segment(pmchwt.row_offset(0), pmchwt.row_size(0));
+  const auto M = x.col(0).segment(pmchwt.row_offset(1), pmchwt.row_size(1));
+  const double extinction = eta0 * (J.dot(incident.col(0)) + incident.col(1).dot(M)).real();
+  const double mie = 1.1248935610;  // the Mie series of a coated sphere
+  cout << "extinction " << text(extinction) << ", exact " << text(mie) << "\n";
+  check(std::abs(extinction / mie - 1) < 1.5e-2, "PMCHWT of a coated sphere");
+}
+
+void screen() {
+  // A rigid screen: the segment [-1, 1] of the plane, an open interface in a single medium.
+  const fe::Index n = 64;
+  fe::PointMatrix<T, 2> nodes(2, n + 1);
+  fe::IndexMatrix lines(2, n);
+  for (fe::Index k = 0; k <= n; ++k) nodes.col(k) << 2 * T(k) / n - 1, 0;
+  for (fe::Index k = 0; k < n; ++k) lines.col(k) << k, k + 1;
+  fe::Mesh<T, 1, 2> segment(std::move(nodes));
+  segment.add_cells({fe::Family::Lagrange, fe::Shape::line, 1, {}}, lines);
+  const fe::BemModel<T, 2, fe::Medium<T>> plane({fe::Medium<T>::other(0)}, {{&segment, 0, 0}});
+  // The jump p of the potential vanishes at the ends: P1 in the basis of the functions that are not on the edge.
+  const fe::FunctionSpace<T, 1, 2> p1(segment, fe::Family::Lagrange, 1);
+  const std::vector<fe::Index> edge = p1.boundary_dofs();  // sorted
+  std::vector<Eigen::Triplet<T>> entries;
+  for (fe::Index dof = 0; dof < p1.num_dofs(); ++dof)
+    if (!std::binary_search(edge.begin(), edge.end(), dof)) entries.emplace_back(int(dof), int(entries.size()), 1);
+  Eigen::SparseMatrix<T> inside(p1.num_dofs(), static_cast<fe::Index>(entries.size()));
+  inside.setFromTriplets(entries.begin(), entries.end());
+
+  auto W = fe::boundary_operator<T>(plane, {{&p1, 1, &inside}});  // 63 x 63
+  W.add(0, fe::Operator::curlS, 0, fe::Operator::curlS, fe::Side::inside, fe::laplace());
+  fe::Matrix<T> w, load;
+  fe::assemble(W, w);
+  auto l = fe::linear_form<T>(p1, 1);
+  l.add(fe::Operator::value, segment, 1.0);
+  fe::assemble(l, load);
+  const fe::Vector<T> g = inside.transpose() * load.col(0);  // the right side in the basis
+  const fe::Vector<T> p = w.ldlt().solve(g);                 // inside * p: the values at the nodes
+  // A flow of unit speed across the screen: p = 2 sqrt(1 - x^2), whose integral is pi.
+  cout << w.rows() << " unknowns, integral of the jump " << text(g.dot(p)) << ", exact " << text(pi) << "\n";
+  check(std::abs(g.dot(p) / pi - 1) < 1e-2, "screen");
+}
+
 }  // namespace
 
 int main() {
@@ -304,6 +410,8 @@ int main() {
     more_kernels();
     elasticity(sphere);
     decaying(sphere);
+    coated_sphere();
+    screen();
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;

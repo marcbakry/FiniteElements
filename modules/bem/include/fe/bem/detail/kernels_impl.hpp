@@ -30,7 +30,13 @@ Eigen::Array<T, 1, Eigen::Dynamic> column_dots(const PointsIn<T, SpaceDim>& a, c
   return (a.array() * b.array()).colwise().sum();
 }
 
-/// Fills `values` for a kernel G(r) with radial derivative dG/dr, both 1 x n, and the part of the kernel.
+/// True for the parts of a scalar kernel that come from dG/dr, and not from G.
+constexpr bool needs_derivative(KernelPart part) noexcept {
+  return part != KernelPart::value && part != KernelPart::normals;
+}
+
+/// Fills `values` for a kernel G(r) with radial derivative dG/dr, both 1 x n, and the part of the kernel; only the one
+/// that the part needs is read (needs_derivative).
 template <class T, int SpaceDim, class S>
 void write_part(KernelPart part, const KernelPoints<T, SpaceDim>& p, const Eigen::Array<T, 1, Eigen::Dynamic>& r,
                 const Eigen::Array<S, 1, Eigen::Dynamic>& g, const Eigen::Array<S, 1, Eigen::Dynamic>& dg,
@@ -188,11 +194,21 @@ void Helmholtz<T, SpaceDim>::operator()(const KernelPoints<T, SpaceDim>& p, Matr
   const Index n = r.size();
   Eigen::Array<C, 1, Eigen::Dynamic> g(n), dg(n);
   if constexpr (SpaceDim == 3) {
-    const C ik = C(0, 1) * k_;
-    const T c = T(1 / (4 * detail::kernel_pi));
-    const Eigen::Array<C, 1, Eigen::Dynamic> rc = r.template cast<C>();
-    g = (ik * rc).exp() * c / rc;      // exp(i k r) / (4 pi r)
-    dg = g * (ik - C(1) / rc);         // G (i k - 1 / r)
+    // G = exp(i k r) / (4 pi r) and G' = G (i k - 1 / r), in real arithmetic: Eigen vectorizes it.
+    using Row = Eigen::Array<T, 1, Eigen::Dynamic>;
+    const T kr = k_.real(), ki = k_.imag(), c = T(1 / (4 * detail::kernel_pi));
+    const Row inverse = r.inverse(), phase = kr * r;
+    Row modulus = c * inverse;
+    if (ki != 0) modulus *= (-ki * r).exp();
+    const Row re = modulus * phase.cos(), im = modulus * phase.sin();
+    if (detail::needs_derivative(part_)) {
+      const Row decay = -(ki + inverse);
+      dg.real() = re * decay - kr * im;
+      dg.imag() = im * decay + kr * re;
+    } else {
+      g.real() = re;
+      g.imag() = im;
+    }
   } else {
     const std::complex<double> k(k_);
     for (Index j = 0; j < n; ++j) {

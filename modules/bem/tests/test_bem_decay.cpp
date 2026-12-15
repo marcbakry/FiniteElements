@@ -116,5 +116,41 @@ TEST(BemDecay, CloseSpheres) {
   EXPECT_LT(std::abs(error), 1e-3);
 }
 
+TEST(BemDecay, BesideAnotherKernel) {
+  // A decaying kernel and the Laplace kernel in one operator, whose pairs of cells they share: the decaying one is
+  // skipped where it is negligible, and only there. The entries of the cells that do not touch are the sums of those
+  // of the two operators assembled apart (the touching ones get a finer rule for both kernels).
+  const Mesh<double, 2, 3> mesh = test::sphere<double>(2, 2);
+  const BemModel<double, 3, Medium<double>> model({Medium<double>::other(0), Medium<double>::other(1)}, {{&mesh, 0, 1}});
+  const FunctionSpace<double, 2, 3> p0(mesh, Family::DG, 0);
+  const ModifiedHelmholtz<double, 3> screened(40);  // below 1e-12 beyond 0.7, a third of the sphere
+  Matrix<double> both, alone, plain;
+  constexpr auto val = Operator::value;
+  auto A = boundary_operator<double>(model, {{&p0}});
+  A.add(0, val, 0, val, Side::inside, screened).add(0, val, 0, val, Side::inside, laplace());
+  auto S = boundary_operator<double>(model, {{&p0}});
+  S.add(0, val, 0, val, Side::inside, screened);
+  auto L = boundary_operator<double>(model, {{&p0}});
+  L.add(0, val, 0, val, Side::inside, laplace());
+  MatrixOptions options;
+  options.threads = 0;
+  assemble(A, both, options);
+  assemble(S, alone, options);
+  assemble(L, plain, options);
+  const double scale = plain.cwiseAbs().maxCoeff();
+  double apart = 0, touching = 0;
+  for (Index i = 0; i < mesh.num_cells(); ++i)
+    for (Index j = 0; j < mesh.num_cells(); ++j) {
+      const auto contact = detail::topological_contact(mesh, i, j);
+      const double error = std::abs(both(i, j) - alone(i, j) - plain(i, j));
+      if (contact.same_element || !contact.shared_vertices.empty())
+        touching = std::max(touching, error);
+      else  // small entries of the decaying kernel, from the corners of the cells: each to a thousandth of itself
+        apart = std::max(apart, error - 1e-3 * std::abs(alone(i, j)));
+    }
+  EXPECT_LT(apart, 1e-15 * scale);
+  EXPECT_LT(touching, 1e-4 * scale);
+}
+
 }  // namespace
 }  // namespace fe

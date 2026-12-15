@@ -57,6 +57,13 @@ constexpr bool converts_without_loss =
     !(std::is_same_v<Scalar, typename Eigen::NumTraits<Scalar>::Real> &&
       !std::is_same_v<std::decay_t<From>, typename Eigen::NumTraits<std::decay_t<From>>::Real>);
 
+/// A type with an operator==.
+template <class K, class = void>
+struct IsComparable : std::false_type {};
+template <class K>
+struct IsComparable<K, void_t<decltype(static_cast<bool>(std::declval<const K&>() == std::declval<const K&>()))>>
+    : std::true_type {};
+
 /// A kernel K behind the virtual interface of the assembly; its values are converted to Scalar when K is real and the
 /// operator complex.
 template <class Scalar, class T, int SpaceDim, class K>
@@ -72,6 +79,15 @@ class KernelHolder final : public KernelEval<Scalar, T, SpaceDim> {
       own.setZero();
       kernel_(p, own);
       values = own.template cast<Scalar>();
+    }
+  }
+  bool equals(const KernelEval<Scalar, T, SpaceDim>& other) const override {
+    if (&other == this) return true;
+    if constexpr (IsComparable<K>::value) {
+      const auto* same = dynamic_cast<const KernelHolder*>(&other);
+      return same && static_cast<bool>(kernel_ == same->kernel_);
+    } else {
+      return false;
     }
   }
 

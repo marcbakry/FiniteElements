@@ -10,7 +10,9 @@
 ///   fe::KernelInfo<T> info() const;
 ///   void operator()(const fe::KernelPoints<T, SpaceDim>& p, fe::MatrixOut<Scalar> values) const;
 /// where values is (rows() cols()) x n, the matrix of pair j in column j, column-major. It may depend on x, y and the
-/// normals in any way. A family is a callable that receives the medium of a term and returns its kernel.
+/// normals in any way. An optional operator== says when two kernels are the same: the assembly then evaluates them once
+/// for all the terms between the same spaces, as it does for the built-in kernels. A family is a callable that receives
+/// the medium of a term and returns its kernel.
 
 #include <Eigen/Core>
 
@@ -75,6 +77,9 @@ class Laplace {
   int cols() const noexcept { return 1; }
   KernelInfo<T> info() const noexcept;
   void operator()(const KernelPoints<T, SpaceDim>& p, MatrixOut<T> values) const;
+  friend bool operator==(const Laplace& a, const Laplace& b) noexcept {
+    return a.part_ == b.part_;
+  }
 
  private:
   KernelPart part_;
@@ -96,6 +101,9 @@ class Helmholtz {
   int cols() const noexcept { return 1; }
   KernelInfo<T> info() const noexcept;
   void operator()(const KernelPoints<T, SpaceDim>& p, MatrixOut<std::complex<T>> values) const;
+  friend bool operator==(const Helmholtz& a, const Helmholtz& b) noexcept {
+    return a.k_ == b.k_ && a.part_ == b.part_;
+  }
 
  private:
   std::complex<T> k_;
@@ -118,6 +126,9 @@ class ModifiedHelmholtz {
   int cols() const noexcept { return 1; }
   KernelInfo<T> info() const noexcept;
   void operator()(const KernelPoints<T, SpaceDim>& p, MatrixOut<T> values) const;
+  friend bool operator==(const ModifiedHelmholtz& a, const ModifiedHelmholtz& b) noexcept {
+    return a.kappa_ == b.kappa_ && a.part_ == b.part_;
+  }
 
  private:
   T kappa_;
@@ -149,6 +160,9 @@ class Lame {
   int cols() const noexcept { return SpaceDim; }
   KernelInfo<T> info() const noexcept;
   void operator()(const KernelPoints<T, SpaceDim>& p, MatrixOut<T> values) const;
+  friend bool operator==(const Lame& a, const Lame& b) noexcept {
+    return a.lambda_ == b.lambda_ && a.mu_ == b.mu_ && a.part_ == b.part_;
+  }
 
  private:
   T lambda_, mu_;
@@ -174,6 +188,9 @@ class Stokes {
   int cols() const noexcept { return SpaceDim; }
   KernelInfo<T> info() const noexcept;
   void operator()(const KernelPoints<T, SpaceDim>& p, MatrixOut<T> values) const;
+  friend bool operator==(const Stokes& a, const Stokes& b) noexcept {
+    return a.mu_ == b.mu_ && a.part_ == b.part_;
+  }
 
  private:
   T mu_;
@@ -204,6 +221,9 @@ class Navier {
   int cols() const noexcept { return SpaceDim; }
   KernelInfo<T> info() const noexcept;
   void operator()(const KernelPoints<T, SpaceDim>& p, MatrixOut<std::complex<T>> values) const;
+  friend bool operator==(const Navier& a, const Navier& b) noexcept {
+    return a.lambda_ == b.lambda_ && a.mu_ == b.mu_ && a.ks_ == b.ks_ && a.kp_ == b.kp_ && a.part_ == b.part_;
+  }
 
  private:
   std::complex<T> lambda_, mu_, ks_, kp_;
@@ -227,6 +247,9 @@ class Maxwell {
   int cols() const noexcept { return 3; }
   KernelInfo<T> info() const noexcept;
   void operator()(const KernelPoints<T, 3>& p, MatrixOut<std::complex<T>> values) const;
+  friend bool operator==(const Maxwell& a, const Maxwell& b) noexcept {
+    return a.k_ == b.k_ && a.part_ == b.part_;
+  }
 
  private:
   std::complex<T> k_;

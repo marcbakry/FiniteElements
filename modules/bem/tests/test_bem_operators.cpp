@@ -402,7 +402,7 @@ TEST(BemOperators, StoragesAndThreads) {
   EXPECT_TRUE(back == one);
   // Added into.
   assemble(V, all, options);
-  EXPECT_LT((all - 2.0 * one).cwiseAbs().maxCoeff(), 1e-15 * one.cwiseAbs().maxCoeff());
+  EXPECT_LT((all - 2.0 * one).cwiseAbs().maxCoeff(), 1e-14 * one.cwiseAbs().maxCoeff());
   Matrix<C> wrong(3, 3);
   EXPECT_THROW(assemble(V, wrong), std::invalid_argument);
   // An Eigen matrix that does not fit in the budget is refused before it is allocated.

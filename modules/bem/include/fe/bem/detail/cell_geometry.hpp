@@ -3,6 +3,7 @@
 /// The cells of an interface as the rules of singular/rules.hpp see them, the balls that classify the pairs of cells,
 /// and how two cells touch.
 
+#include <limits>
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -69,7 +70,9 @@ singular::GeoView cell_view(const Mesh<T, Dim, SpaceDim>& mesh, Index cell) {
     };
     return g;
   }
-  g.order = mesh.cell_orders(cell)[0];
+  // The degree of F along a segment in any direction: the sum of the orders on a quadrangle.
+  const Orders orders = mesh.cell_orders(cell);
+  g.order = g.shape == Shape::quadrangle ? orders[0] + orders[1] : orders[0];
   g.eval = [m, cell](const MatX& u, MatX& y, MatX& dF) {
     // Reused buffers: the evaluations come in many small batches.
     thread_local Matrix<T> xi, x;
@@ -182,13 +185,20 @@ singular::Contact topological_contact(const Mesh<T, Dim, SpaceDim>& mesh, Index 
   return contact;
 }
 
-/// How two cells of different meshes touch: their vertices closer than 1e-10 times the larger diameter.
+/// Two points of different meshes closer than this times the size of their cells are the same point: sqrt(epsilon).
+template <class T>
+T contact_tolerance() {
+  return std::sqrt(std::numeric_limits<T>::epsilon());
+}
+
+/// How two cells of different meshes touch: their vertices that are the same points (contact_tolerance), `diameter`
+/// being the larger diameter of the two cells.
 template <class T, int Dim, int SpaceDim>
 singular::Contact geometric_contact(const Mesh<T, Dim, SpaceDim>& ma, Index a, const Mesh<T, Dim, SpaceDim>& mb,
                                     Index b, T diameter) {
   singular::Contact contact;
   const Span<Index> va = ma.cell_entities(a, 0), vb = mb.cell_entities(b, 0);
-  const T tolerance = T(1e-10) * diameter;
+  const T tolerance = contact_tolerance<T>() * diameter;
   for (Index i = 0; i < va.size(); ++i)
     for (Index j = 0; j < vb.size(); ++j)
       if ((ma.nodes().col(ma.vertex_node(va[i])) - mb.nodes().col(mb.vertex_node(vb[j]))).norm() <= tolerance)

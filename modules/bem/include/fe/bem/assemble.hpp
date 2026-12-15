@@ -3,9 +3,13 @@
 /// The assembly of boundary operators into the storages of module linalg.
 
 #include <complex>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "fe/bem/boundary_operator.hpp"
-#include "fe/bem/detail/assembly_impl.hpp"
+#include "fe/bem/detail/block_assembly.hpp"
+#include "fe/linalg/block_matrix.hpp"
 #include "fe/linalg/dense_matrix.hpp"
 #include "fe/linalg/detail/budget.hpp"
 #include "fe/linalg/options.hpp"
@@ -17,102 +21,37 @@ namespace fe {
 /// - Matrix<Scalar>: in RAM. An empty one is refused with std::runtime_error, before allocating, when it does not fit
 ///   in the budget of options.memory.
 /// - DenseMatrix<Scalar>: an empty one is in RAM or on disk as the budget decides (linalg's rule of the builds); on
-///   disk, the operator is assembled by panels of columns in RAM, each written once.
+///   disk, the operator is assembled by panels of columns in RAM.
 /// The pairs of cells are integrated as the operator's BemQuadrature says, on options.threads threads, and the result
-/// is the same bits for any number of threads.
+/// is the same bits for any number of threads. The blocks whose fields have the same spaces share their integrals.
 template <class Scalar, class Model>
 void assemble(const BoundaryOperator<Scalar, Model>& op, Matrix<Scalar>& A, const MatrixOptions& options = {});
 template <class Scalar, class Model>
 void assemble(const BoundaryOperator<Scalar, Model>& op, DenseMatrix<Scalar>& A, const MatrixOptions& options = {});
+/// One block per pair (test field, trial field), in the format formats[test x num_trials() + trial]; a single entry
+/// gives the format of every block. A block without term is zero. The only format of a block with terms is dense so
+/// far, and the new dense blocks are in RAM or on disk as the budget decides for all of them at once. A filled block
+/// matrix must have the blocks of the operator: its dense blocks are added into, and its zero blocks become blocks of
+/// the format asked for where the operator has terms. Throws std::invalid_argument, before writing anything, for
+/// another number of formats, other blocks, another format for a block with terms, and a block of the user there.
+template <class Scalar, class Model>
+void assemble(const BoundaryOperator<Scalar, Model>& op, BlockMatrix<Scalar>& A, const std::vector<Format>& formats,
+              const MatrixOptions& options = {});
 
 namespace detail {
 
-/// Adds a local term over the common mesh of its fields into `target`.
-template <class Scalar, class Model>
-void assemble_local(const BoundaryOperator<Scalar, Model>& op, const LocalTerm<Scalar>& term,
-                    ColumnTarget<Scalar>& target) {
-  using T = typename Model::Real;
-  constexpr int SpaceDim = Model::space_dim;
-  constexpr int Dim = SpaceDim - 1;
-  const BoundaryField<T, SpaceDim>& tf = op.test(term.test);
-  const BoundaryField<T, SpaceDim>& sf = op.trial(term.trial);
-  const Mesh<T, Dim, SpaceDim>& mesh = tf.space->mesh();
-  CellValues<T, Dim, SpaceDim> tv(*tf.space), sv(*sf.space);
-  OperatorList tl, sl;
-  tl.add(term.test_op);
-  sl.add(term.trial_op);
-  CellData<T, SpaceDim> td, sd;
-  const Index n_t = tf.space->num_dofs(), n_s = sf.space->num_dofs();
-  for (Index c = 0; c < mesh.num_cells(); ++c) {
-    const int degree = tf.space->orders()[0] + sf.space->orders()[0] + 2 * mesh.cell_orders(c)[0];
-    const QuadratureRule<T, Dim>& rule = quadrature<T, Dim>(mesh.cell_shape(c), degree);
-    tv.reinit(c, rule);
-    sv.reinit(c, rule);
-    fill_values(tv, tl, td);
-    fill_values(sv, sl, sd);
-    const Vector<T> w = tv.weights();
-    const OperatorValues<T>& a = td.values[0];
-    const OperatorValues<T>& b = sd.values[0];
-    Matrix<T> local = Matrix<T>::Zero(static_cast<Index>(td.dofs.size()), static_cast<Index>(sd.dofs.size()));
-    for (int comp = 0; comp < a.components; ++comp)
-      local.noalias() += a.component(comp) * w.asDiagonal() * b.component(comp).transpose();
-    for (int copy = 0; copy < tf.copies; ++copy)
-      for (std::size_t j = 0; j < sd.dofs.size(); ++j) {
-        const Index col = target.col0 + copy * n_s + sd.dofs[j];
-        if (col < target.first || col >= target.last) continue;
-        for (std::size_t i = 0; i < td.dofs.size(); ++i)
-          target.out(target.row0 + copy * n_t + td.dofs[i], col - target.first) +=
-              term.coefficient * Scalar(local(static_cast<Index>(i), static_cast<Index>(j)));
-      }
-  }
+/// The RAM for the panels of an assembly whose new storage takes `bytes` of the budget (0 for one on disk, or one that
+/// was there before): half of what is left, and at least an eighth of the budget.
+inline std::uint64_t panel_memory(std::uint64_t budget, std::uint64_t bytes) {
+  return std::max(budget > bytes ? (budget - bytes) / 2 : 0, budget / 8);
 }
 
-/// Adds the columns [first, last) of the operator into out (rows() x (last - first)).
+/// Throws unless the storage has the size of the operator.
 template <class Scalar, class Model>
-void assemble_columns(const BoundaryOperator<Scalar, Model>& op, Index first, Index last, MatrixOut<Scalar> out,
-                      int threads) {
-  using T = typename Model::Real;
-  constexpr int SpaceDim = Model::space_dim;
-  for (int i = 0; i < op.num_tests(); ++i)
-    for (int j = 0; j < op.num_trials(); ++j) {
-      std::vector<const BemTerm<Scalar, T, SpaceDim>*> terms;
-      for (const auto& t : op.terms())
-        if (t.test == i && t.trial == j) terms.push_back(&t);
-      std::vector<const LocalTerm<Scalar>*> locals;
-      for (const auto& t : op.local_terms())
-        if (t.test == i && t.trial == j) locals.push_back(&t);
-      if (terms.empty() && locals.empty()) continue;
-      const Index c0 = op.col_offset(j), c1 = c0 + op.col_size(j);
-      if (c1 <= first || c0 >= last) continue;
-      const BoundaryField<T, SpaceDim>& tf = op.test(i);
-      const BoundaryField<T, SpaceDim>& sf = op.trial(j);
-      const auto add_block = [&](ColumnTarget<Scalar>& target) {
-        if (!terms.empty()) BlockAssembler<Scalar, Model>(op, i, j, terms, threads).run(target);
-        for (const LocalTerm<Scalar>* t : locals) assemble_local(op, *t, target);
-      };
-      if (!tf.basis && !sf.basis) {
-        ColumnTarget<Scalar> target{first, last, out, op.row_offset(i), c0};
-        add_block(target);
-        continue;
-      }
-      // A basis: the block in the numbering of the spaces, then B_test^T A B_trial for every pair of copies.
-      const Index nt = tf.space->num_dofs(), ns = sf.space->num_dofs();
-      Matrix<Scalar> space_block = Matrix<Scalar>::Zero(tf.copies * nt, sf.copies * ns);
-      ColumnTarget<Scalar> target{0, sf.copies * ns, space_block, 0, 0};
-      add_block(target);
-      const Index mt = tf.basis ? tf.basis->cols() : nt, ms = sf.basis ? sf.basis->cols() : ns;
-      for (int ct = 0; ct < tf.copies; ++ct)
-        for (int cs = 0; cs < sf.copies; ++cs) {
-          Matrix<Scalar> b = space_block.block(ct * nt, cs * ns, nt, ns);
-          if (tf.basis) b = Matrix<Scalar>(tf.basis->transpose().template cast<Scalar>() * b);
-          if (sf.basis) b = Matrix<Scalar>(b * sf.basis->template cast<Scalar>());
-          for (Index col = 0; col < ms; ++col) {
-            const Index global = c0 + cs * ms + col;
-            if (global < first || global >= last) continue;
-            out.block(op.row_offset(i) + ct * mt, global - first, mt, 1) += b.col(col);
-          }
-        }
-    }
+void check_operator_size(const BoundaryOperator<Scalar, Model>& op, Index rows, Index cols) {
+  if (rows != op.rows() || cols != op.cols())
+    invalid_argument("assemble: the matrix is " + size_text(rows, cols) + " for an operator of " +
+                     size_text(op.rows(), op.cols()));
 }
 
 }  // namespace detail
@@ -121,19 +60,27 @@ template <class Scalar, class Model>
 void assemble(const BoundaryOperator<Scalar, Model>& op, Matrix<Scalar>& A, const MatrixOptions& options) {
   const char* where = "assemble";
   const int threads = detail::worker_count(options.threads, where);
+  const std::uint64_t budget = detail::read_budget(options.memory, where);
+  std::uint64_t bytes = 0;
   if (A.size() == 0) {
-    const std::uint64_t bytes = detail::storage_bytes(op.rows(), op.cols(), sizeof(Scalar));
-    const std::uint64_t budget = detail::read_budget(options.memory, where);
+    bytes = detail::storage_bytes(op.rows(), op.cols(), sizeof(Scalar));
     if (bytes > budget)
       throw std::runtime_error("fe: assemble: the " + detail::size_text(op.rows(), op.cols()) + " matrix (" +
                                detail::bytes_text(bytes) + ") does not fit in the memory budget of " +
                                detail::bytes_text(budget) + "; assemble into a DenseMatrix, which can go to disk");
     A.setZero(op.rows(), op.cols());
-  } else if (A.rows() != op.rows() || A.cols() != op.cols()) {
-    detail::invalid_argument(std::string(where) + ": the matrix is " + detail::size_text(A.rows(), A.cols()) +
-                             " for an operator of " + detail::size_text(op.rows(), op.cols()));
+  } else {
+    detail::check_operator_size(op, A.rows(), A.cols());
   }
-  detail::assemble_columns<Scalar, Model>(op, 0, op.cols(), A, threads);
+  detail::assemble_blocks(
+      op,
+      [&](int i, int j) {
+        detail::BemSink<Scalar> sink;
+        sink.stride = A.rows();
+        sink.data = A.data() + op.row_offset(i) + op.col_offset(j) * A.rows();
+        return sink;
+      },
+      detail::panel_memory(budget, bytes), threads);
 }
 
 template <class Scalar, class Model>
@@ -141,29 +88,71 @@ void assemble(const BoundaryOperator<Scalar, Model>& op, DenseMatrix<Scalar>& A,
   const char* where = "assemble";
   const int threads = detail::worker_count(options.threads, where);
   const std::uint64_t budget = detail::read_budget(options.memory, where);
+  std::uint64_t bytes = 0;
   if (A.rows() == 0 && A.cols() == 0) {
-    const std::uint64_t bytes = detail::storage_bytes(op.rows(), op.cols(), sizeof(Scalar));
+    bytes = detail::storage_bytes(op.rows(), op.cols(), sizeof(Scalar));
     const bool disk = !detail::no_entries(op.rows(), op.cols()) &&
                       detail::goes_out_of_core(options.memory, bytes, budget, where);
     A = detail::DenseAccess<Scalar>::zeros(op.rows(), op.cols(), disk, options.memory.folder);
-  } else if (A.rows() != op.rows() || A.cols() != op.cols()) {
-    detail::invalid_argument(std::string(where) + ": the matrix is " + detail::size_text(A.rows(), A.cols()) +
-                             " for an operator of " + detail::size_text(op.rows(), op.cols()));
+  } else {
+    detail::check_operator_size(op, A.rows(), A.cols());
   }
-  if (A.in_core()) {
-    detail::assemble_columns<Scalar, Model>(op, 0, op.cols(), A.matrix(), threads);
-    return;
+  detail::assemble_blocks(
+      op, [&](int i, int j) { return detail::BemSink<Scalar>::of(A, op.row_offset(i), op.col_offset(j)); },
+      detail::panel_memory(budget, A.in_core() ? bytes : 0), threads);
+}
+
+template <class Scalar, class Model>
+void assemble(const BoundaryOperator<Scalar, Model>& op, BlockMatrix<Scalar>& A, const std::vector<Format>& formats,
+              const MatrixOptions& options) {
+  const char* where = "assemble";
+  const int threads = detail::worker_count(options.threads, where);
+  const int n = op.num_tests(), m = op.num_trials();
+  if (formats.size() != 1 && formats.size() != static_cast<std::size_t>(n) * static_cast<std::size_t>(m))
+    detail::invalid_argument("assemble: " + std::to_string(formats.size()) + " formats for " + detail::size_text(n, m) +
+                             " blocks: give one for all the blocks, or one per block");
+  const bool empty = A.block_rows() == 0 && A.block_cols() == 0;
+  bool same = empty || (A.block_rows() == n && A.block_cols() == m);
+  for (int i = 0; same && !empty && i < n; ++i) same = A.row_size(i) == op.row_size(i);
+  for (int j = 0; same && !empty && j < m; ++j) same = A.col_size(j) == op.col_size(j);
+  if (!same) detail::invalid_argument("assemble: the block matrix does not have the blocks of the operator");
+
+  // The blocks to create: those with terms that are zero so far.
+  std::vector<char> terms(static_cast<std::size_t>(n) * static_cast<std::size_t>(m), 0);
+  const auto at = [&](int i, int j) { return static_cast<std::size_t>(i) * static_cast<std::size_t>(m) + static_cast<std::size_t>(j); };
+  for (const auto& t : op.terms()) terms[at(t.test, t.trial)] = 1;
+  for (const auto& t : op.local_terms()) terms[at(t.test, t.trial)] = 1;
+  std::vector<std::pair<int, int>> created;
+  std::uint64_t bytes = 0;
+  for (int i = 0; i < n; ++i)
+    for (int j = 0; j < m; ++j) {
+      if (!terms[at(i, j)]) continue;
+      const std::string block = "assemble: the block (" + std::to_string(i) + ", " + std::to_string(j) + ")";
+      const Format now = empty ? Format::zero : A.format(i, j);
+      if (now == Format::dense) continue;
+      if (now != Format::zero) detail::invalid_argument(block + " is defined by the user: it cannot be added into");
+      const Format wanted = formats.size() == 1 ? formats[0] : formats[at(i, j)];
+      if (wanted != Format::dense)
+        detail::invalid_argument(block + " has terms, and the only format to assemble it into is dense so far");
+      created.emplace_back(i, j);
+      bytes += detail::storage_bytes(op.row_size(i), op.col_size(j), sizeof(Scalar));
+    }
+  const std::uint64_t budget = detail::read_budget(options.memory, where);
+  const bool disk = bytes > 0 && detail::goes_out_of_core(options.memory, bytes, budget, where);
+  if (empty) {
+    std::vector<Index> rows, cols;
+    for (int i = 0; i < n; ++i) rows.push_back(op.row_size(i));
+    for (int j = 0; j < m; ++j) cols.push_back(op.col_size(j));
+    A = BlockMatrix<Scalar>(std::move(rows), std::move(cols));
   }
-  // On disk: panels of columns that fit in half the budget, each assembled in RAM and added once.
-  const std::uint64_t column = std::max<std::uint64_t>(1, detail::storage_bytes(op.rows(), 1, sizeof(Scalar)));
-  const Index width = std::max<Index>(1, std::min<Index>(op.cols(), static_cast<Index>(budget / 2 / column)));
-  Matrix<Scalar> panel;
-  for (Index first = 0; first < op.cols(); first += width) {
-    const Index last = std::min(op.cols(), first + width);
-    panel.setZero(op.rows(), last - first);
-    detail::assemble_columns<Scalar, Model>(op, first, last, panel, threads);
-    A.add(0, first, panel);
-  }
+  for (const auto& [i, j] : created)
+    A.put(i, j, detail::DenseAccess<Scalar>::zeros(op.row_size(i), op.col_size(j), disk, options.memory.folder));
+  detail::assemble_blocks(
+      op,
+      [&](int i, int j) {
+        return detail::BemSink<Scalar>::of(detail::BlockAccess<Scalar>::block(A, i, j).dense, 0, 0);
+      },
+      detail::panel_memory(budget, disk ? 0 : bytes), threads);
 }
 
 }  // namespace fe
@@ -186,7 +175,10 @@ namespace fe {
   extern template void assemble<S, BemModel<T, DIM, M>>(const BoundaryOperator<S, BemModel<T, DIM, M>>&, \
                                                         Matrix<S>&, const MatrixOptions&);              \
   extern template void assemble<S, BemModel<T, DIM, M>>(const BoundaryOperator<S, BemModel<T, DIM, M>>&, \
-                                                        DenseMatrix<S>&, const MatrixOptions&);
+                                                        DenseMatrix<S>&, const MatrixOptions&);         \
+  extern template void assemble<S, BemModel<T, DIM, M>>(const BoundaryOperator<S, BemModel<T, DIM, M>>&, \
+                                                        BlockMatrix<S>&, const std::vector<Format>&,    \
+                                                        const MatrixOptions&);
 FE_FOR_EACH_BEM_OPERATOR(FE_DECLARE_BEM_OPERATOR)
 #undef FE_DECLARE_BEM_OPERATOR
 }  // namespace fe

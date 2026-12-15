@@ -35,7 +35,10 @@ struct BoundaryField {
   bool oriented = false;
 };
 
-/// The rules of the double integrals. Every value can be changed; these are the defaults.
+/// The rules of the double integrals. Every value can be changed; these are the defaults. The degrees and the numbers of
+/// points are those for functions of degree up to 2. Beyond, the assembly raises them for each pair of spaces: with e
+/// the mean degree of the two spaces (rounded up) minus 2, it adds e to singular_order and 2 e to degree and
+/// near_degree, which keeps about the same accuracy.
 struct BemQuadrature {
   /// Exactness degree of the rules of module 0 on each cell, for the distant pairs of cells.
   int degree = 4;
@@ -68,6 +71,9 @@ class KernelEval {
  public:
   virtual ~KernelEval() = default;
   virtual void evaluate(const KernelPoints<T, SpaceDim>& p, MatrixOut<Scalar> values) const = 0;
+  /// True if `other` has the same values for sure: the same object, or a kernel of the same class that is equal by its
+  /// operator==. The assembly evaluates equal kernels once.
+  virtual bool equals(const KernelEval& other) const = 0;
 };
 
 /// One entry of the matrix M of a term at a point: (A_test v)_alpha M_{alpha beta} (A_trial u)_beta, with

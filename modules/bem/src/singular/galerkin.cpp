@@ -561,8 +561,9 @@ std::shared_ptr<const TouchingRule> touching_rule(const GeoView& g1, const GeoVi
                 : cn.k == 1                                 ? Relation::common_edge
                                                             : Relation::common_vertex;
   const int Zd = r1.D + r2.D - cn.k;
-  if (!s.log && !(s.alpha < Zd))
-    throw std::invalid_argument("fe: singular integration: the singularity exponent must be smaller than the dimension of the relative coordinates");
+  // Between identical cells, a strong singularity (alpha = Zd) is a principal value, whose leading term cancels between
+  // opposite rays: the rule is that of the next order.
+  const double alpha = std::min(s.alpha, double(Zd) - 1.0);
   int n = s.p.n_pair[cn.relation == Relation::identical ? 0 : cn.relation == Relation::common_vertex ? 2 : 1];
   const double h = std::max(g1.size(), g2.size());
   if (std::isfinite(s.lambda) && h > s.lambda) n += static_cast<int>(std::ceil(h / s.lambda));
@@ -573,14 +574,14 @@ std::shared_ptr<const TouchingRule> touching_rule(const GeoView& g1, const GeoVi
   const double decay = std::isfinite(s.ell) ? h / s.ell : 0;
   const int pieces = decay > 1 ? 1 + std::min(60, static_cast<int>(std::ceil(std::log2(decay)))) : 1;
   PlacedCache& cache = placed_cache();
-  const PlacedCache::Key key(r1.D, r1.simplex, r2.D, r2.simplex, cn.k, n, s.log ? 0.0 : s.alpha, s.log, s.p.spread,
+  const PlacedCache::Key key(r1.D, r1.simplex, r2.D, r2.simplex, cn.k, n, s.log ? 0.0 : alpha, s.log, s.p.spread,
                              cn.s1, cn.s2, m, pieces);
   {
     std::shared_lock<std::shared_mutex> lock(cache.mutex);
     const auto found = cache.rules.find(key);
     if (found != cache.rules.end()) return found->second;
   }
-  const std::shared_ptr<const CanonRule> canon = canon_rule(r1, r2, cn.k, n, s.alpha, s.log, s.p.spread, pieces);
+  const std::shared_ptr<const CanonRule> canon = canon_rule(r1, r2, cn.k, n, alpha, s.log, s.p.spread, pieces);
   std::shared_ptr<const TouchingRule> rule = place(*canon, r1, r2, cn, m);
   std::unique_lock<std::shared_mutex> lock(cache.mutex);
   return cache.rules.emplace(key, std::move(rule)).first->second;  // the first one if another thread was faster

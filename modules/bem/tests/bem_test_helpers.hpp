@@ -98,14 +98,14 @@ Mesh<T, 2, 3> unit_square_quads(int n) {
   return mesh;
 }
 
-/// The sphere of radius `radius`: the octahedron refined `levels` times, its triangles of order `order` with every node
-/// on the sphere; normals outwards.
-template <class T>
-Mesh<T, 2, 3> sphere(int levels, int order, double radius = 1) {
+/// The flat triangles of the octahedron refined `levels` times, vertices on the unit sphere, normals outwards: those of
+/// the half space z >= 0 (half = 1), z <= 0 (half = -1) or all (half = 0).
+inline std::vector<std::array<Eigen::Vector3d, 3>> sphere_triangles(int levels, int half = 0) {
   std::vector<std::array<Eigen::Vector3d, 3>> flat;
   for (int sx = 0; sx < 2; ++sx)
     for (int sy = 0; sy < 2; ++sy)
       for (int sz = 0; sz < 2; ++sz) {
+        if (half == (sz ? 1 : -1)) continue;
         Eigen::Vector3d a = Eigen::Vector3d::Zero(), b = a, c = a;
         a(0) = sx ? -1 : 1, b(1) = sy ? -1 : 1, c(2) = sz ? -1 : 1;
         if ((sx + sy + sz) % 2 == 1) std::swap(b, c);
@@ -123,7 +123,85 @@ Mesh<T, 2, 3> sphere(int levels, int order, double radius = 1) {
     }
     flat = finer;
   }
-  return triangle_mesh<T>(flat, order, [radius](const Eigen::Vector3d& x) { return Eigen::Vector3d(radius * x.normalized()); });
+  return flat;
+}
+
+/// The sphere of radius `radius`, or a half of it (sphere_triangles), its triangles of order `order` with every node on
+/// the sphere; normals outwards.
+template <class T>
+Mesh<T, 2, 3> sphere(int levels, int order, double radius = 1, int half = 0) {
+  return triangle_mesh<T>(sphere_triangles(levels, half), order,
+                          [radius](const Eigen::Vector3d& x) { return Eigen::Vector3d(radius * x.normalized()); });
+}
+
+/// The cube [-1, 1]^3 as 6 n^2 quadrangles of order `order`, normals outwards; projected from its centre on the unit
+/// sphere if `round`, at equal angles.
+template <class T>
+Mesh<T, 2, 3> quadrangle_cube(int n, int order, bool round) {
+  const ElementKey key{Family::Lagrange, Shape::quadrangle, order, {}};
+  const PointMatrix<T, 2> ref = ScalarElement<T, 2>(key).dof_points();
+  NodeSet<T, 3> nodes;
+  IndexMatrix cells(ref.cols(), 6 * n * n);
+  Index cell = 0;
+  for (int axis = 0; axis < 3; ++axis)
+    for (const double side : {-1.0, 1.0})
+      for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j, ++cell)
+          for (Index k = 0; k < ref.cols(); ++k) {
+            double u = 2 * (i + double(ref(0, k))) / n - 1, v = 2 * (j + double(ref(1, k))) / n - 1;
+            if (round) u = std::tan(pi / 4 * u), v = std::tan(pi / 4 * v);
+            Eigen::Vector3d x;
+            x(axis) = side;
+            x((axis + 1) % 3) = side * u;  // turns with the side, so that the normal is outwards
+            x((axis + 2) % 3) = v;
+            cells(k, cell) = nodes.add((round ? Eigen::Vector3d(x.normalized()) : x).cast<T>());
+          }
+  Mesh<T, 2, 3> mesh(nodes.nodes());
+  mesh.add_cells(key, cells);
+  return mesh;
+}
+
+/// The same cube as 12 triangles of order 1.
+template <class T>
+Mesh<T, 2, 3> triangle_cube() {
+  std::vector<std::array<Eigen::Vector3d, 3>> flat;
+  for (int axis = 0; axis < 3; ++axis)
+    for (const double side : {-1.0, 1.0}) {
+      const auto at = [&](double u, double v) {
+        Eigen::Vector3d x;
+        x(axis) = side, x((axis + 1) % 3) = side * u, x((axis + 2) % 3) = v;
+        return x;
+      };
+      flat.push_back({at(-1, -1), at(1, -1), at(1, 1)});
+      flat.push_back({at(-1, -1), at(1, 1), at(-1, 1)});
+    }
+  return triangle_mesh<T>(flat, 1, [](const Eigen::Vector3d& x) { return x; });
+}
+
+/// The unit disk in the plane z = 0, normals +z: the square |x| + |y| <= 1 cut into 4^(levels + 1) triangles of order 2
+/// and mapped radially, with every node of the edge on the circle. An open surface.
+template <class T>
+Mesh<T, 2, 3> disk(int levels) {
+  std::vector<std::array<Eigen::Vector3d, 3>> flat;
+  const Eigen::Vector3d o(0, 0, 0), x(1, 0, 0), y(0, 1, 0);
+  for (const auto& [a, b] : {std::pair(x, y), std::pair(y, Eigen::Vector3d(-x)),
+                             std::pair(Eigen::Vector3d(-x), Eigen::Vector3d(-y)), std::pair(Eigen::Vector3d(-y), x)})
+    flat.push_back({o, a, b});
+  for (int level = 0; level < levels; ++level) {
+    std::vector<std::array<Eigen::Vector3d, 3>> finer;
+    for (const auto& t : flat) {
+      const Eigen::Vector3d ab = (t[0] + t[1]) / 2, bc = (t[1] + t[2]) / 2, ca = (t[2] + t[0]) / 2;
+      finer.push_back({t[0], ab, ca});
+      finer.push_back({ab, t[1], bc});
+      finer.push_back({ca, bc, t[2]});
+      finer.push_back({ab, bc, ca});
+    }
+    flat = finer;
+  }
+  return triangle_mesh<T>(flat, 2, [](const Eigen::Vector3d& p) {
+    const double r = p.norm();
+    return r > 0 ? Eigen::Vector3d(p * (p.lpNorm<1>() / r)) : p;
+  });
 }
 
 /// A polygonal line of `cells` lines of order `order`, the images of [0, 1] by curve(t), traversed with t.

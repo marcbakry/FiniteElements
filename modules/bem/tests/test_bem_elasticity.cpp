@@ -104,9 +104,9 @@ void expect_converges(const char* name, F&& residual, double bound, double facto
 }
 
 TEST(BemElasticity, RigidMotions) {
-  // The rigid motions of the ball are fields without traction, so (1/2 I + K) u = 0, for Lame and for Stokes flow. The
-  // translations are constant and converge like (1/2 I + K) 1 of Laplace (2.6e-3, then 4e-4); the rotations are linear
-  // in x, which P1 interpolates on the curved cells with an error of h^2, and converge more slowly.
+  // The rigid motions are fields without traction, so (1/2 I + K) u = 0, for Lame and for Stokes flow, on any closed
+  // surface. The translations are constant, and only the error of the rules is left; the rotations are linear in x,
+  // which P1 interpolates on the curved cells with an error of h^2 (test_bem_high_order.cpp has them exactly).
   const auto residual = [](int level, auto&& family, auto&& medium, bool rotations) {
     const Mesh<double, 2, 3> mesh = ball_boundary<3>(level);
     const RealModel<3> model({medium, Medium<double>::other(1)}, {{&mesh, 0, 1}});
@@ -132,15 +132,15 @@ TEST(BemElasticity, RigidMotions) {
     return worst;
   };
   const Medium<double> steel = Medium<double>::elastic(0, 0, 2.0, 0.7, 1.0), fluid = Medium<double>::viscous(0, 0.7);
-  expect_converges<3>("translations, Lame", [&](int level) { return residual(level, lame, steel, false); }, 1e-3, 4);
+  EXPECT_LT(residual(1, lame, steel, false), 1.5e-5);  // measured: 4e-6 to 5e-6
   expect_converges<3>("rotations, Lame", [&](int level) { return residual(level, lame, steel, true); }, 6e-3, 2);
-  expect_converges<3>("translations, Stokes", [&](int level) { return residual(level, stokes, fluid, false); }, 1e-3, 4);
+  EXPECT_LT(residual(1, stokes, fluid, false), 1.5e-5);  // measured: 4e-6 to 5e-6
   expect_converges<3>("rotations, Stokes", [&](int level) { return residual(level, stokes, fluid, true); }, 6e-3, 2);
 }
 
-// Measured on the sphere of 32 then 128 cells, on the circle of 16 then 32 lines: Lame 3D 9.6e-2 then 1.8e-2, 2D 2.4e-4
-// then 1.8e-5; Stokes 1.2e-1 then 2.2e-2; Navier (k_s about 2.3) 3D 1.1e-1 then 2.8e-2, 2D 2.5e-2 then 6.5e-3, whose
-// waves add (k h)^2 to the interpolation; modified Helmholtz 3D 5.7e-2 then 9.1e-3, 2D 7.1e-4 then 5.1e-5.
+// Measured on the sphere of 32 then 128 cells, on the circle of 16 then 32 lines: Lame 3D 8.5e-2 then 1.6e-2, 2D 2.4e-4
+// then 1.8e-5; Stokes 1.1e-1 then 2.0e-2; Navier (k_s about 2.3) 3D 1.1e-1 then 2.8e-2, 2D 2.5e-2 then 6.5e-3, whose
+// waves add (k h)^2 to the interpolation; modified Helmholtz 3D 5.5e-2 then 8.6e-3, 2D 7.1e-4 then 5.1e-5.
 TEST(BemElasticity, Representation) {
   // Lame and Stokes flow, real.
   expect_converges<3>("Lame 3D", [](int level) {

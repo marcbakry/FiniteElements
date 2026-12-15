@@ -72,7 +72,10 @@ struct RuleParameters {
 /// What a rule needs to know about the kernel and the accuracy.
 struct Settings {
   double tol = 1e-6;
-  /// The kernel behaves like r^-alpha (power singularities), or like log r when log is set.
+  /// The kernel behaves like r^-alpha (power singularities), or like log r when log is set. A rule for alpha also suits
+  /// the weaker singularities r^-(alpha - 1), ..., but a rule for a weaker one than that of the kernel misses a term of
+  /// relative size 1 / (n + 1)^2 along the rays. The touching rules use at most Zd - 1, Zd being the dimension of their
+  /// relative coordinates: the principal value of a strong singularity between identical cells.
   double alpha = 1;
   bool log = false;
   RuleParameters p;
@@ -93,7 +96,7 @@ struct GeoView {
   int D = 0, N = 0;
   bool single = false;
   bool affine = false;  ///< F is affine (constant Jacobian): differences are exact from DF
-  int order = 1;        ///< polynomial degree of F: DF D along a segment has degree order - 1
+  int order = 1;        ///< degree of F along a segment in any direction (2 p on a quadrangle of order p)
   std::function<void(const MatX& u, MatX& y, MatX& dF)> eval;
   /// F(u0 + du_k) - F(u0) without cancellation, q x N.
   std::function<void(const VecX& u0, const MatX& du, MatX& dy)> diff;
