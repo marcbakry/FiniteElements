@@ -181,6 +181,25 @@ TYPED_TEST(SpaceValuesHdiv, SurfaceFluxes) {
   EXPECT_EQ(values.size(), 3);
 }
 
+// Kept points (the internal entry point of module bem): the Piola map from the tabulated Jacobians gives the values at
+// arbitrary points.
+TYPED_TEST(SpaceValuesHdiv, KeptPoints) {
+  using T = TypeParam;
+  const Mesh<T, 2, 3> surface = shuffled(bent(lift<3>(mixed_mesh<T>(2))), 5);
+  const FunctionSpace rt(surface, Family::RT, 1);
+  const PointMatrix<T, 2> sets[] = {quadrature<T, 2>(Shape::triangle, 3).points(),
+                                    quadrature<T, 2>(Shape::quadrangle, 3).points()};
+  CellValues kept(rt), at_points(rt);
+  for (Index c = 0; c < surface.num_cells(); ++c) {
+    const int s = surface.cell_shape(c) == Shape::triangle ? 0 : 1;
+    kept.reinit(c, detail::KeptPoints<T, 2>{std::uint64_t(s + 1), &sets[s]});
+    at_points.reinit(c, sets[s]);
+    const MatrixView<T> values = at_points.bf().matrix(), divergences = at_points.div_bf().matrix();
+    EXPECT_LE((kept.bf().matrix() - values).norm(), value_tolerance<T>() * scale_of(values)) << "cell " << c;
+    EXPECT_LE((kept.div_bf().matrix() - divergences).norm(), value_tolerance<T>() * scale_of(divergences)) << "cell " << c;
+  }
+}
+
 TYPED_TEST(SpaceValuesHdiv, Divergence) {
   using T = TypeParam;
   const Mesh<T, 2> triangle = shuffled(one_cell<T, 2>({Family::Lagrange, Shape::triangle, 2, {}}));

@@ -498,6 +498,92 @@ TYPED_TEST(SpaceValuesH1, RulesAndPoints) {
   }
 }
 
+// Kept points, the internal entry point of module bem: the values at arbitrary points, with the bases and the geometry
+// tabulated once per element and id, and shared by every CellValues of the space.
+TYPED_TEST(SpaceValuesH1, KeptPoints) {
+  using T = TypeParam;
+  const T tolerance = value_tolerance<T>();
+  const auto expect_equal = [tolerance](const auto& a, const auto& b) {
+    EXPECT_LE((a - b).norm(), tolerance * scale_of(a));
+  };
+  // Two sets of points per shape, under the ids 1 to 4.
+  std::vector<PointMatrix<T, 2>> sets;
+  for (const Shape shape : {Shape::triangle, Shape::quadrangle})
+    for (const int order : {2, 3}) sets.push_back(quadrature<T, 2>(shape, order).points());
+  const auto set_of = [](Shape shape, int k) { return (shape == Shape::triangle ? 0 : 2) + k; };
+  const auto kept_points = [&](int s) { return detail::KeptPoints<T, 2>{std::uint64_t(s + 1), &sets[std::size_t(s)]}; };
+
+  // Curved quadrangles and triangles in the plane: the second derivatives need those of the map. The cells alternate
+  // between the shapes and the sets.
+  const Mesh<T, 2> mesh = bent(mixed_mesh<T>(2));
+  const FunctionSpace space(mesh, Family::Lagrange, 2);
+  CellValues kept(space), at_points(space), other(space);
+  for (const int k : {0, 1, 0})
+    for (const Index c : {0, 5, 1, 6, 2, 7, 3, 4}) {
+      const int s = set_of(mesh.cell_shape(c), k);
+      kept.reinit(c, kept_points(s));
+      at_points.reinit(c, sets[std::size_t(s)]);
+      EXPECT_EQ(kept.num_points(), sets[std::size_t(s)].cols());
+      expect_equal(kept.bf().matrix(), at_points.bf().matrix());
+      expect_equal(kept.grad_bf().matrix(), at_points.grad_bf().matrix());
+      expect_equal(kept.hessian_bf().matrix(), at_points.hessian_bf().matrix());
+      expect_equal(kept.laplacian_bf().matrix(), at_points.laplacian_bf().matrix());
+      expect_equal(kept.points(), at_points.points());
+      expect_equal(kept.weights(), at_points.weights());
+      // The values are a table of the space, shared by every CellValues: no copy.
+      other.reinit(c, kept_points(s));
+      EXPECT_EQ(kept.bf().matrix().data(), other.bf().matrix().data());
+      // Arbitrary points after kept points.
+      const PointMatrix<T, 2>& others = sets[std::size_t(set_of(mesh.cell_shape(c), 1 - k))];
+      other.reinit(c, others);
+      at_points.reinit(c, others);
+      expect_equal(other.grad_bf().matrix(), at_points.grad_bf().matrix());
+    }
+
+  // A curved surface: the normals and the surface curls come from the tabulated Jacobians.
+  const Mesh<T, 2, 3> surface = shuffled(bent(lift<3>(mixed_mesh<T>(2))));
+  const FunctionSpace p3(surface, Family::Lagrange, 3);
+  CellValues on_surface(p3), surface_points(p3);
+  for (Index c = 0; c < surface.num_cells(); ++c) {
+    const int s = set_of(surface.cell_shape(c), int(c % 2));
+    on_surface.reinit(c, kept_points(s));
+    surface_points.reinit(c, sets[std::size_t(s)]);
+    expect_equal(on_surface.curlS_bf().matrix(), surface_points.curlS_bf().matrix());
+    expect_equal(on_surface.normals(), surface_points.normals());
+    expect_equal(on_surface.weights(), surface_points.weights());
+    expect_equal(on_surface.points(), surface_points.points());
+  }
+
+  // Triangles of two geometric orders in one mesh: the tables of the geometry follow the cell.
+  const ScalarElement<T, 2> quadratic(ElementKey{Family::Lagrange, Shape::triangle, 2, {}});
+  const PointMatrix<T, 2> nodes_of = quadratic.dof_points();
+  PointMatrix<T, 3> nodes(3, 3 + nodes_of.cols());
+  nodes.leftCols(3) = Eigen::Matrix<T, 3, 3>::Identity();
+  for (Index k = 0; k < nodes_of.cols(); ++k) {
+    const T a = nodes_of(0, k), b = nodes_of(1, k);
+    nodes.col(3 + k) = Eigen::Matrix<T, 3, 1>(2 + a, b, a * b);  // a curved triangle
+  }
+  Mesh<T, 2, 3> orders(std::move(nodes));
+  IndexMatrix linear(3, 1), curved(nodes_of.cols(), 1);
+  linear << 0, 1, 2;
+  for (Index k = 0; k < nodes_of.cols(); ++k) curved(k, 0) = 3 + k;
+  orders.add_cells(ElementKey{Family::Lagrange, Shape::triangle, 1, {}}, linear);
+  orders.add_cells(ElementKey{Family::Lagrange, Shape::triangle, 2, {}}, curved);
+  const FunctionSpace on_orders(orders, Family::Lagrange, 1);
+  CellValues kept_orders(on_orders), orders_points(on_orders);
+  for (const Index c : {0, 1, 0, 1}) {
+    kept_orders.reinit(c, kept_points(1));
+    orders_points.reinit(c, sets[1]);
+    expect_equal(kept_orders.points(), orders_points.points());
+    expect_equal(kept_orders.weights(), orders_points.weights());
+  }
+
+  EXPECT_TRUE(contains(error_of([&] { kept.reinit(0, detail::KeptPoints<T, 2>{0, &sets[0]}); }),
+                       "CellValues::reinit: kept points need an id other than 0"));
+  EXPECT_TRUE(contains(error_of([&] { kept.reinit(0, detail::KeptPoints<T, 2>{1, nullptr}); }), "an id other than 0"));
+  EXPECT_TRUE(contains(error_of([&] { kept.reinit(mesh.num_cells(), kept_points(0)); }), "no cell"));
+}
+
 TYPED_TEST(SpaceValuesH1, PointValues) {
   using T = TypeParam;
   const Mesh<T, 3> mesh = bent(hex_grid<T>(1, 2));

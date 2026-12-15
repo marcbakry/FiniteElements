@@ -72,7 +72,7 @@ void evaluate_basis(const FiniteElement<T, Dim>& element, BasisQuantity quantity
 }
 
 /// Tables of elements at the points of quadrature rules, computed on first use and kept: rules on the shape of the
-/// element, and rules on one of its facets seen in one orientation. A rule of module 0 never changes and lives until
+/// element, rules on one of its facets seen in one orientation, and points that a caller names by an id. A rule of module 0 never changes and lives until
 /// the end of the program, and an element lives as long as its space (or its mesh), so their addresses identify them.
 /// Thread-safe; the tables never move.
 template <class T, int Dim>
@@ -89,6 +89,12 @@ class BasisTables {
                        const QuadratureRule<T, Dim - 1>& rule, int facet, int orientation, PointsIn<T, Dim> xi) const {
     return find(Key{&element, &rule, facet, orientation, quantity}, element, xi);
   }
+  /// Quantity of `element` at reference points that the caller names by `id` (CellValues::reinit with
+  /// detail::KeptPoints); xi holds these points (used only to compute the table).
+  const Matrix<T>& get(const FiniteElement<T, Dim>& element, BasisQuantity quantity, std::uint64_t id,
+                       PointsIn<T, Dim> xi) const {
+    return find(Key{&element, nullptr, -1, 0, quantity, id}, element, xi);
+  }
 
  private:
   struct Key {
@@ -97,15 +103,17 @@ class BasisTables {
     int facet;  ///< -1 for a rule on the shape of the element
     int orientation;
     BasisQuantity quantity;
+    std::uint64_t id = 0;  ///< the id of kept points, with no rule; 0 otherwise
     friend bool operator==(const Key& a, const Key& b) noexcept {
       return a.element == b.element && a.rule == b.rule && a.facet == b.facet && a.orientation == b.orientation &&
-             a.quantity == b.quantity;
+             a.quantity == b.quantity && a.id == b.id;
     }
   };
   struct KeyHash {
     std::size_t operator()(const Key& key) const noexcept {
       std::size_t h = std::hash<const void*>()(key.element) * 0x9e3779b97f4a7c15ULL;
       h = (h ^ std::hash<const void*>()(key.rule)) * 0x9e3779b97f4a7c15ULL;
+      h = (h ^ std::hash<std::uint64_t>()(key.id)) * 0x9e3779b97f4a7c15ULL;
       return h ^ static_cast<std::size_t>(((key.facet + 1) * 64 + key.orientation) * num_basis_quantities +
                                           static_cast<int>(key.quantity));
     }

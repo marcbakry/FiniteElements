@@ -33,6 +33,19 @@ void CellValues<T, Dim, SpaceDim>::reinit(Index cell, PointsIn<T, Dim> xi) {
 }
 
 template <class T, int Dim, int SpaceDim>
+void CellValues<T, Dim, SpaceDim>::reinit(Index cell, const detail::KeptPoints<T, Dim>& points) {
+  space_->check_cell(cell, "CellValues::reinit");
+  if (points.id == 0 || points.points == nullptr)
+    detail::invalid_argument("CellValues::reinit: kept points need an id other than 0 and their points");
+  start(cell);
+  kept_ = points.points;
+  kept_id_ = points.id;
+  n_ = static_cast<int>(points.points->cols());
+  KeptMemo& memo = kept_memo_[static_cast<std::size_t>(shape_)];
+  if (memo.id != points.id) memo = KeptMemo{points.id, nullptr, {}, {}};
+}
+
+template <class T, int Dim, int SpaceDim>
 void CellValues<T, Dim, SpaceDim>::reinit(Index cell, int facet, const QuadratureRule<T, Dim - 1>& rule) {
   const Shape shape = check_facet(cell, facet);
   if (rule.shape() != shape)
@@ -175,6 +188,8 @@ void CellValues<T, Dim, SpaceDim>::start(Index cell) {
   orientation_ = 0;
   facet_rule_ = nullptr;
   across_rule_ = nullptr;
+  kept_ = nullptr;
+  kept_id_ = 0;
   cell_ = cell;
   element_ = &space.element_of(cell);
   shape_ = element_->shape();
@@ -235,6 +250,11 @@ const T* CellValues<T, Dim, SpaceDim>::reference(Quantity quantity) const {
       table = &space_->tables_->get(*element_, quantity, *facet_rule_, facet_, orientation_, reference_points());
     return table->data();
   }
+  if (kept_ != nullptr) {
+    const Matrix<T>*& table = kept_memo_[static_cast<std::size_t>(shape_)].tables[q];
+    if (table == nullptr) table = &space_->tables_->get(*element_, quantity, kept_id_, reference_points());
+    return table->data();
+  }
   once(has_reference << q, [&] {
     const Eigen::Index width = detail::basis_width<Dim>(element_->family(), quantity) * Eigen::Index(n_);
     Eigen::Map<Matrix<T>> out(take(reference_[q], functions_ * width), functions_, width);
@@ -249,13 +269,14 @@ const std::vector<Jacobian<T, SpaceDim, Dim>>& CellValues<T, Dim, SpaceDim>::jac
   once(has_jacobians, [&] {
     if (rule_ != nullptr) {
       space_->mesh().jacobians(cell_, *rule_, jacobians_);
-    } else if (facet_rule_ != nullptr) {
-      // J = X grad_ref, with the gradients of the geometric element tabulated at the points of the facet.
-      const Matrix<T>& gradients = facet_geometry(Quantity::derivative);
-      const Eigen::Map<const PointMatrix<T, SpaceDim>> X = coordinates();
+    } else if (const Matrix<T>* gradients = geometry_table(Quantity::derivative)) {
+      // J = X grad_ref, with the gradients of the geometric element tabulated at the points (of a facet, or kept): one
+      // product for all the points, written into the Jacobians, which lie one after the other as SpaceDim x (Dim n).
+      static_assert(sizeof(CellJacobian) == sizeof(T) * SpaceDim * Dim, "the Jacobians are contiguous");
       jacobians_.resize(static_cast<std::size_t>(n_));
-      for (int q = 0; q < n_; ++q)
-        jacobians_[static_cast<std::size_t>(q)].noalias() = X * gradients.middleCols(Dim * q, Dim);
+      if (n_ > 0)
+        Eigen::Map<Matrix<T>>(jacobians_.front().data(), SpaceDim, Eigen::Index(Dim) * n_).noalias() =
+            coordinates() * *gradients;
     } else {
       space_->mesh().jacobians(cell_, reference_points(), jacobians_);
     }
@@ -274,6 +295,19 @@ const Matrix<T>& CellValues<T, Dim, SpaceDim>::facet_geometry(Quantity quantity)
   const Matrix<T>*& table = memo.geometry_tables[static_cast<std::size_t>(quantity)];
   if (table == nullptr)
     table = &space_->tables_->get(geometry, quantity, *facet_rule_, facet_, orientation_, reference_points());
+  return *table;
+}
+
+template <class T, int Dim, int SpaceDim>
+const Matrix<T>& CellValues<T, Dim, SpaceDim>::kept_geometry(Quantity quantity) const {
+  KeptMemo& memo = kept_memo_[static_cast<std::size_t>(shape_)];
+  const ScalarElement<T, Dim>& geometry = space_->mesh().cell_element(cell_);
+  if (memo.geometry != &geometry) {
+    memo.geometry = &geometry;
+    memo.geometry_tables = {};
+  }
+  const Matrix<T>*& table = memo.geometry_tables[static_cast<std::size_t>(quantity)];
+  if (table == nullptr) table = &space_->tables_->get(geometry, quantity, kept_id_, reference_points());
   return *table;
 }
 
@@ -338,8 +372,8 @@ const T* CellValues<T, Dim, SpaceDim>::map_hessians() const {
         geometry_rule_ = rule_;
       }
       table = geometry_table_->data();
-    } else if (facet_rule_ != nullptr) {
-      table = facet_geometry(Quantity::hessian).data();
+    } else if (const Matrix<T>* tabulated = geometry_table(Quantity::hessian)) {
+      table = tabulated->data();
     } else {
       Eigen::Map<Matrix<T>> out(take(geometry_, geometry.size() * D2 * Eigen::Index(n_)), geometry.size(), D2 * n_);
       geometry.hessian_bf(reference_points(), out);
@@ -396,8 +430,8 @@ MatrixView<T> CellValues<T, Dim, SpaceDim>::points() const {
     Eigen::Map<Matrix<T>> x(take(points_, SpaceDim * Eigen::Index(n_)), SpaceDim, n_);
     if (rule_ != nullptr)
       space_->mesh().map(cell_, *rule_, x);
-    else if (facet_rule_ != nullptr)
-      x.noalias() = coordinates() * facet_geometry(Quantity::value);
+    else if (const Matrix<T>* values = geometry_table(Quantity::value))
+      x.noalias() = coordinates() * *values;
     else
       space_->mesh().map(cell_, reference_points(), x);
   });

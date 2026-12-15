@@ -57,3 +57,8 @@
 #if __has_include("fe/linalg/linalg.hpp")
 #include "fe/linalg/linalg.hpp"
 #endif
+
+// Module bem (project 6): boundary element methods
+#if __has_include("fe/bem/bem.hpp")
+#include "fe/bem/bem.hpp"
+#endif

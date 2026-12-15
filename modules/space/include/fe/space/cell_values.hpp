@@ -88,6 +88,19 @@ class PointValues {
   int size_;
 };
 
+namespace detail {
+
+/// Internal (module bem): reference points Dim x n that the caller keeps, unchanged and alive, until the next reinit,
+/// and an id that names them for as long as the space lives: the same id must always mean the same points, and 0 is
+/// not an id.
+template <class T, int Dim>
+struct KeptPoints {
+  std::uint64_t id = 0;
+  const PointMatrix<T, Dim>* points = nullptr;
+};
+
+}  // namespace detail
+
 /// Basis functions of a space at points of one cell or of one facet of a cell, in physical coordinates. Row i of every
 /// quantity is the global basis function dofs()[i] restricted to the cell: the orientations of the shared sub-entities
 /// are already applied, and on a cell along a hanging facet the coarse functions that reach it through its hanging
@@ -123,6 +136,12 @@ class CellValues {
   /// Arbitrary reference points (Dim x n), copied: the basis is evaluated at each call; weights() are the measure
   /// factors alone (the rule weights taken as 1). Throws std::invalid_argument for an invalid cell.
   void reinit(Index cell, PointsIn<T, Dim> xi);
+  /// Internal (module bem): points that the caller keeps and names by an id (detail::KeptPoints), for sets of points
+  /// that come back on many cells, such as the rules of the touching pairs of boundary elements. The bases of the
+  /// element and of the geometric element at them are tabulated once per element and id and kept by the space, as at
+  /// the points of a rule, and the points are not copied; weights() are the measure factors alone, as at arbitrary
+  /// points. Throws std::invalid_argument for an invalid cell, an id of 0 and null points.
+  void reinit(Index cell, const detail::KeptPoints<T, Dim>& points);
   /// The points of a rule on the reference element of facet `facet` of the cell (its local number), taken in the
   /// reference orientation of the mesh facet: the two cells of an interior facet get the same physical points in the
   /// same order. The tables are kept per element, rule, facet and orientation. Throws std::invalid_argument for an
@@ -233,6 +252,12 @@ class CellValues {
     const ScalarElement<T, Dim>* geometry = nullptr;
     std::array<const Matrix<T>*, detail::num_basis_quantities> tables{}, geometry_tables{};
   };
+  /// Tables at the last kept points used on a shape: of the element, and of the geometric element of the last cell.
+  struct KeptMemo {
+    std::uint64_t id = 0;
+    const ScalarElement<T, Dim>* geometry = nullptr;
+    std::array<const Matrix<T>*, detail::num_basis_quantities> tables{}, geometry_tables{};
+  };
 
   /// Calls compute() unless `bit` is already done, then marks it done.
   template <class F>
@@ -262,13 +287,22 @@ class CellValues {
   }
   /// Table of the geometric element of the cell at the points of the facet rule.
   const Matrix<T>& facet_geometry(Quantity quantity) const;
+  /// Table of the geometric element of the cell at the kept points.
+  const Matrix<T>& kept_geometry(Quantity quantity) const;
+  /// The table of the geometric element at the points of a facet rule or at kept points; null at the points of a cell
+  /// rule (the mesh has them) and at arbitrary points.
+  const Matrix<T>* geometry_table(Quantity quantity) const {
+    if (facet_rule_ != nullptr) return &facet_geometry(quantity);
+    if (kept_ != nullptr) return &kept_geometry(quantity);
+    return nullptr;
+  }
   /// Nodes of the cell, SpaceDim x (nodes of the cell).
   Eigen::Map<const PointMatrix<T, SpaceDim>> coordinates() const;
   void check(const char* function) const;
   [[noreturn]] void unavailable(const char* function, const std::string& reason) const;
   void check_second_derivatives(const char* function) const;
   Eigen::Map<const PointMatrix<T, Dim>> reference_points() const {
-    return Eigen::Map<const PointMatrix<T, Dim>>(xi_.data(), Dim, n_);
+    return Eigen::Map<const PointMatrix<T, Dim>>(kept_ != nullptr ? kept_->data() : xi_.data(), Dim, n_);
   }
   /// Quantity of the element at the points, size x (basis_width n): a table of the space or a buffer.
   const T* reference(Quantity quantity) const;
@@ -305,6 +339,8 @@ class CellValues {
   const QuadratureRule<T, Dim - 1>* facet_rule_ = nullptr;  ///< rule of a facet reinit, null otherwise
   const QuadratureRule<T, Dim - 1>* across_rule_ = nullptr;  ///< rule of a reinit_across on a hanging facet: its weights
   Eigen::Matrix<T, Dim, Dim - 1> facet_jacobian_;  ///< d xi / d eta on the facet (eta in the orientation of the mesh)
+  const PointMatrix<T, Dim>* kept_ = nullptr;  ///< kept points, null otherwise
+  std::uint64_t kept_id_ = 0;                  ///< their id
   std::vector<T> xi_;         ///< reference points of the cell, without a cell rule (arbitrary points, facets)
   std::vector<Closure> closures_;
   std::vector<int> negated_;  ///< rows whose sign changes
@@ -314,6 +350,7 @@ class CellValues {
   mutable std::array<Memo, detail::num_shapes> memo_{};
   /// Per shape, one entry per facet and orientation: facet * max_orientations + orientation.
   mutable std::array<std::vector<FacetMemo>, detail::num_shapes> facet_memo_;
+  mutable std::array<KeptMemo, detail::num_shapes> kept_memo_{};
   mutable const ScalarElement<T, Dim>* geometry_element_ = nullptr;  ///< tables of the second derivatives of the map
   mutable const QuadratureRule<T, Dim>* geometry_rule_ = nullptr;
   mutable const Matrix<T>* geometry_table_ = nullptr;
