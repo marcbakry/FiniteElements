@@ -351,6 +351,7 @@ void MaxwellFormulation<Model>::fields(Eigen::Ref<const Matrix<std::complex<type
   const std::string where = "MaxwellFormulation::fields";
   detail::check_fields_arguments(X, op_.cols(), sources_.size(), E, 3 * points.cols(), where);
   detail::check_fields_arguments(X, op_.cols(), sources_.size(), H, 3 * points.cols(), where);
+  detail::check_options(options, where);
   E.setZero();
   H.setZero();
   const auto add_fields = [&](int medium, const std::vector<Index>& positions, const PointMatrix<T, 3>& x) {
@@ -381,7 +382,7 @@ void MaxwellFormulation<Model>::fields(Eigen::Ref<const Matrix<std::complex<type
       H.middleRows(3 * positions[k], 3) = both.middleRows(6 * static_cast<Index>(k) + 3, 3);
     }
   };
-  detail::for_each_medium(*model_, points, detail::worker_count(options.threads, where.c_str()), add_fields);
+  detail::for_each_medium(*model_, points, options, add_fields);
 }
 
 template <class Model>
@@ -391,7 +392,7 @@ void MaxwellFormulation<Model>::far_field(Eigen::Ref<const Matrix<std::complex<t
                                           const EvaluationOptions& options) const {
   const std::string where = "MaxwellFormulation::far_field";
   detail::check_fields_arguments(X, op_.cols(), sources_.size(), values, 3 * directions.cols(), where);
-  const int medium = detail::MediaLocator<Model>(*model_, 1).unbounded();
+  const int medium = detail::MediaLocator<Model>(*model_, {}).unbounded();
   if (!model_->medium(medium).has_field())
     detail::invalid_argument(where + ": the medium " + std::to_string(medium) + " around the interfaces has no field");
   const Complex k(model_->medium(medium).wavenumber()), eta(model_->medium(medium).impedance());

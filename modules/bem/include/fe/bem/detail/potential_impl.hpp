@@ -79,7 +79,7 @@ template <class Scalar, class Model>
 void evaluate(const Potential<Scalar, Model>& potential, PointsIn<typename Model::Real, Model::space_dim> points,
               Eigen::Ref<const Matrix<typename Potential<Scalar, Model>::ScalarType>> X,
               MatrixOut<typename Potential<Scalar, Model>::ScalarType> values, const EvaluationOptions& options) {
-  const int threads = detail::worker_count(options.threads, "evaluate");
+  detail::check_options(options, "evaluate");
   if (X.rows() != potential.size() || values.rows() != potential.components() * points.cols() ||
       values.cols() != X.cols())
     detail::invalid_argument("evaluate: " + std::to_string(X.rows()) + " x " + std::to_string(X.cols()) +
@@ -87,15 +87,15 @@ void evaluate(const Potential<Scalar, Model>& potential, PointsIn<typename Model
                              std::to_string(values.rows()) + " x " + std::to_string(values.cols()) + " values for " +
                              std::to_string(potential.components()) + " components at " +
                              std::to_string(points.cols()) + " points");
-  detail::PotentialEvaluator<Scalar, Model>(potential, threads).run(points, X, values);
+  detail::PotentialEvaluator<Scalar, Model>(potential, options).run(points, X, values);
 }
 
 template <class Model>
 std::vector<int> locate_media(const Model& model, PointsIn<typename Model::Real, Model::space_dim> points,
                               const EvaluationOptions& options) {
-  const int threads = detail::worker_count(options.threads, "locate_media");
+  detail::check_options(options, "locate_media");
   std::vector<int> media;
-  for (const detail::PointLocation& l : detail::MediaLocator<Model>(model, threads).at(points))
+  for (const detail::PointLocation& l : detail::MediaLocator<Model>(model, options).at(points))
     media.push_back(l.interface >= 0 ? -1 : l.medium);
   return media;
 }

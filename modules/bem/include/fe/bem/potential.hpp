@@ -4,6 +4,7 @@
 /// like the operators), their evaluation without a matrix, and the medium that a point is in.
 
 #include <complex>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -73,8 +74,23 @@ Potential<Scalar, Model> potential(const Model& model,
   return Potential<Scalar, Model>(model, std::move(fields), components, quadrature);
 }
 
+/// How the cells far from a point are summed; the cells close to it are always integrated one by one.
+enum class Evaluation : std::uint8_t {
+  dense,  ///< every point with every cell, without a matrix
+  /// The Fast Free Memory method (openffm), for many points and cells. Only in a framework configured with FE_USE_FFM;
+  /// throws std::invalid_argument otherwise. It serves the kernels of Laplace, Helmholtz and modified Helmholtz
+  /// (values, double layers and gradients), and the others are summed densely. So are the waves when the points and the
+  /// cells extend over more than about 3 wavelengths (or 18 decay lengths), where the method has no advantage, except
+  /// in 3D, without losses, for a tolerance of 1e-4 or more.
+  ffm,
+};
+
 struct EvaluationOptions {
-  int threads = 1;  ///< 0: every hardware thread. The values are the same bits for any number of them.
+  Evaluation method = Evaluation::dense;
+  int threads = 1;  ///< 0: every hardware thread. The dense values are the same bits for any number of them.
+  /// Relative accuracy of each sum of the FFM, over all the points. 1e-4 is about the accuracy of the default rules,
+  /// costs several times less for waves, and is needed for short ones.
+  double tolerance = 1e-6;
 };
 
 /// values += the potentials of the coefficients X (potential.size() rows, one column per right side) at the points
@@ -88,7 +104,7 @@ struct EvaluationOptions {
 /// points closer than 1e-4 to the interface. The accuracy is therefore about the same at any distance, except for the
 /// hypersingular kernels in float, which lose their digits next to an interface.
 ///
-/// Throws std::invalid_argument for sizes that do not fit.
+/// Throws std::invalid_argument for sizes that do not fit, and for a method that the framework was not built with.
 template <class Scalar, class Model>
 void evaluate(const Potential<Scalar, Model>& potential, PointsIn<typename Model::Real, Model::space_dim> points,
               Eigen::Ref<const Matrix<typename Potential<Scalar, Model>::ScalarType>> X,

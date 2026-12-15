@@ -30,7 +30,7 @@ class MediaLocator {
 
  public:
   /// Throws std::invalid_argument for a model without interface.
-  MediaLocator(const Model& model, int threads);
+  MediaLocator(const Model& model, const EvaluationOptions& options);
   /// The location of each point. Throws std::invalid_argument when the closed interfaces cross or disagree.
   std::vector<PointLocation> at(PointsIn<T, SpaceDim> points) const;
   /// The medium that extends to infinity.
@@ -46,7 +46,7 @@ class MediaLocator {
   }
 
   const Model& model_;
-  int threads_;
+  EvaluationOptions options_;
   std::vector<int> closed_;     ///< the closed interfaces
   std::vector<char> far_side_;  ///< the side of each of them that infinity is on
   /// A connected part of a closed interface (its position in closed_), and the side of each closed one that it is on.
@@ -61,7 +61,9 @@ class MediaLocator {
 };
 
 template <class Model>
-MediaLocator<Model>::MediaLocator(const Model& model, int threads) : model_(model), threads_(threads) {
+MediaLocator<Model>::MediaLocator(const Model& model, const EvaluationOptions& options)
+    : model_(model), options_(options) {
+  options_.tolerance = 1e-3;  // the winding numbers are integers
   if (model.num_interfaces() == 0) invalid_argument("locate_media: the model has no interface");
   std::vector<Interface<T, SpaceDim>> interfaces;
   PointMatrix<T, SpaceDim> middles(SpaceDim, 0);  // a point of each part
@@ -101,7 +103,7 @@ Matrix<typename Model::Real> MediaLocator<Model>::sides(PointsIn<T, SpaceDim> po
   for (int i = 0; i < n; ++i)
     winding.add(i, Operator::value, Side::inside, laplace(KernelPart::normal_y), T(-1), Product::dot, i);
   Matrix<T> values = Matrix<T>::Zero(n * points.cols(), 1);
-  PotentialEvaluator<T, WindingModel>(winding, threads_).run(points, Matrix<T>::Ones(winding.size(), 1), values);
+  PotentialEvaluator<T, WindingModel>(winding, options_).run(points, Matrix<T>::Ones(winding.size(), 1), values);
   Matrix<T> sides = Eigen::Map<const Matrix<T>>(values.data(), n, points.cols());
   for (int i = 0; i < n; ++i)
     if (far_side_[static_cast<std::size_t>(i)]) sides.row(i).array() += T(1);
@@ -123,16 +125,17 @@ int MediaLocator<Model>::medium_of(const std::vector<char>& sides) const {
 
 template <class Model>
 std::vector<PointLocation> MediaLocator<Model>::at(PointsIn<T, SpaceDim> points) const {
+  const int threads = worker_count(options_.threads, "locate_media");
   std::vector<PointLocation> out(static_cast<std::size_t>(points.cols()));
   for (int i = 0; i < model_.num_interfaces(); ++i) {
     const auto& mesh = *model_.interface(i).mesh;
-    const CellBalls<T, SpaceDim> balls = cell_balls(mesh);
-    parallel_for(points.cols(), threads_, [&](Index j) {
+    const CellTree<T, SpaceDim> tree(cell_balls(mesh));
+    parallel_for(points.cols(), threads, [&](Index j) {
       PointLocation& l = out[static_cast<std::size_t>(j)];
       const Eigen::Matrix<T, SpaceDim, 1> x = points.col(j);
       if (l.interface >= 0) return;
-      const auto foot = find_foot(mesh, balls, x,
-                                  close_cells(mesh, balls, x, ball_distances<T, SpaceDim>(balls, x), 2 * foot_step<T>));
+      const auto foot = find_foot(mesh, tree, x, close_cells(mesh, tree.within(x, T(2 * foot_step<T>)), tree, x,
+                                                             2 * foot_step<T>));
       if (foot && foot->distance == 0) l = {limit_medium(i), i};
     });
   }

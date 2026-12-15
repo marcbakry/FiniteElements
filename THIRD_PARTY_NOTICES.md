@@ -18,6 +18,16 @@ The data is distributed in the folder `pi_quadrature_data` of SummationByParts.j
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Optional dependency: openffm
+
+The option `FE_USE_FFM` (OFF by default) compiles the file `modules/bem/src/ffm.cpp` with the headers of openffm, a C++ implementation of the Fast Free Memory method, from the folder given by `FE_FFM_DIR`. The framework contains no copy of openffm and never downloads it. A library `fe_bem` built with the option contains compiled code of openffm, to which its licence applies:
+
+> MIT License
+>
+> Copyright (c) 2026 marcbakry
+
+The complete text of the licence is in the file `LICENSE` of openffm, and must go with the binaries. Without the option, nothing of openffm is used.
+
 ## Dependencies downloaded by CMake
 
 - Eigen 5 (https://gitlab.com/libeigen/eigen), Mozilla Public License 2.0. When CMake downloads it (no Eigen 5 installed), it is installed together with the framework.

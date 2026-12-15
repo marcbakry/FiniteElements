@@ -11,12 +11,14 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "fe/assembly/forms.hpp"
+#include "fe/bem/detail/green_function.hpp"
 #include "fe/bem/kernels.hpp"
 #include "fe/bem/model.hpp"
 #include "fe/space/function_space.hpp"
@@ -74,6 +76,8 @@ class KernelEval {
   /// True if `other` has the same values for sure: the same object, or a kernel of the same class that is equal by its
   /// operator==. The assembly evaluates equal kernels once.
   virtual bool equals(const KernelEval& other) const = 0;
+  /// The part of the Green function of -lap - k^2 that the kernel is, if any.
+  virtual std::optional<GreenFunction> green() const = 0;
 };
 
 /// One entry of the matrix M of a term at a point: (A_test v)_alpha M_{alpha beta} (A_trial u)_beta, with

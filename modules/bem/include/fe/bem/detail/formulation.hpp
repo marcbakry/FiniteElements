@@ -200,9 +200,10 @@ int load_degree(const BemQuadrature& quadrature, const FunctionSpace<T, Dim, Spa
 /// Calls f(medium, positions, points) for each medium with a field that some points are in. The points on an interface
 /// go with the medium that they take their limit from (PointLocation).
 template <class Model, class F>
-void for_each_medium(const Model& model, PointsIn<typename Model::Real, Model::space_dim> points, int threads, F&& f) {
+void for_each_medium(const Model& model, PointsIn<typename Model::Real, Model::space_dim> points,
+                     const EvaluationOptions& options, F&& f) {
   std::map<int, std::vector<Index>> in;
-  const std::vector<PointLocation> locations = MediaLocator<Model>(model, threads).at(points);
+  const std::vector<PointLocation> locations = MediaLocator<Model>(model, options).at(points);
   for (std::size_t j = 0; j < locations.size(); ++j) in[locations[j].medium].push_back(static_cast<Index>(j));
   for (const auto& [medium, positions] : in)
     if (model.medium(medium).has_field())

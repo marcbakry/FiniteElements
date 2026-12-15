@@ -97,6 +97,8 @@ class KernelHolder final : public KernelEval<Scalar, T, SpaceDim> {
     }
   }
 
+  std::optional<GreenFunction> green() const override { return green_function(kernel_); }
+
  private:
   K kernel_;
 };

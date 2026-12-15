@@ -231,8 +231,9 @@ void AcousticFormulation<Model>::pressure(Eigen::Ref<const Matrix<std::complex<t
                                           const EvaluationOptions& options) const {
   const std::string where = "AcousticFormulation::pressure";
   detail::check_fields_arguments(X, op_.cols(), sources_.size(), values, points.cols(), where);
+  detail::check_options(options, where);
   values.setZero();
-  detail::for_each_medium(*model_, points, detail::worker_count(options.threads, where.c_str()),
+  detail::for_each_medium(*model_, points, options,
                           [&](int medium, const std::vector<Index>& positions, const PointMatrix<T, SpaceDim>& x) {
                             Matrix<Complex> p = Matrix<Complex>::Zero(x.cols(), X.cols()),
                                             incident(1 + SpaceDim, x.cols());
@@ -254,7 +255,7 @@ void AcousticFormulation<Model>::far_field(Eigen::Ref<const Matrix<std::complex<
                                            const EvaluationOptions& options) const {
   const std::string where = "AcousticFormulation::far_field";
   detail::check_fields_arguments(X, op_.cols(), sources_.size(), values, directions.cols(), where);
-  const int medium = detail::MediaLocator<Model>(*model_, 1).unbounded();
+  const int medium = detail::MediaLocator<Model>(*model_, {}).unbounded();
   if (!model_->medium(medium).has_field())
     detail::invalid_argument(where + ": the medium " + std::to_string(medium) + " around the interfaces has no field");
   using M = typename Model::MediumType;

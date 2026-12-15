@@ -628,6 +628,25 @@ void fields_around(const fe::Mesh<T, 2, 3>& sphere) {
   cout << "|p| = " << text(std::abs(values(0))) << ", " << text(std::abs(values(1))) << " by hand, "
        << text(std::abs(values(2)), "%.0e") << " inside\n";
   check((values - p).topRows(2).norm() < 1e-12 && std::abs(values(2)) < 1e-3, "representation formula by hand");
+
+  cout << "--- 40.10 fast evaluation\n";
+  // A cut of 201 x 201 points through the ball and the water around it.
+  fe::PointMatrix<T, 3> cut(3, 201 * 201);
+  for (fe::Index j = 0; j < cut.cols(); ++j) cut.col(j) << 0.02 * double(j % 201) - 2, 0, 0.02 * double(j / 201) - 2;
+  fe::Matrix<C> dense(cut.cols(), 1), fast(cut.cols(), 1);
+  acoustics.pressure(x, cut, dense, evaluation);
+  evaluation.method = fe::Evaluation::ffm;
+  evaluation.tolerance = 1e-4;
+  try {
+    acoustics.pressure(x, cut, fast, evaluation);
+  } catch (const std::invalid_argument& e) {  // the FFM is an option of the framework
+    cout << e.what() << "\n";
+    check(std::string(e.what()).find("FE_USE_FFM") != std::string::npos, "framework without the FFM");
+    return;
+  }
+  const double error = (fast - dense).cwiseAbs().maxCoeff() / dense.cwiseAbs().maxCoeff();
+  cout << "difference between the dense and the fast pressure: " << text(error, "%.0e") << "\n";
+  check(error < 1e-4, "fast evaluation");
 }
 
 void fields_in_glass(const fe::Mesh<T, 2, 3>& sphere) {
