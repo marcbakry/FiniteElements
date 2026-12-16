@@ -45,11 +45,11 @@ struct BemSink {
   }
 };
 
-/// Adds the columns of the trial functions [first, last) of a local term, over the common mesh of its fields, into
-/// `target` (the numbering of the spaces, copy after copy).
-template <class Scalar, class T, int SpaceDim>
-void assemble_local(const BoundaryField<T, SpaceDim>& tf, const BoundaryField<T, SpaceDim>& sf,
-                    const LocalTerm<Scalar>& term, Index first, Index last, const GroupTarget<Scalar>& target) {
+/// Calls f(i, j, value) for the contributions of the cells of the common mesh of two fields to a local term, between the
+/// functions i and j of their spaces (one copy).
+template <class Scalar, class T, int SpaceDim, class F>
+void for_each_local(const BoundaryField<T, SpaceDim>& tf, const BoundaryField<T, SpaceDim>& sf,
+                    const LocalTerm<Scalar>& term, F&& f) {
   constexpr int Dim = SpaceDim - 1;
   const Mesh<T, Dim, SpaceDim>& mesh = tf.space->mesh();
   CellValues<T, Dim, SpaceDim> tv(*tf.space), sv(*sf.space);
@@ -57,7 +57,6 @@ void assemble_local(const BoundaryField<T, SpaceDim>& tf, const BoundaryField<T,
   tl.add(term.test_op);
   sl.add(term.trial_op);
   CellData<T, SpaceDim> td, sd;
-  const Index n_t = tf.space->num_dofs();
   for (Index c = 0; c < mesh.num_cells(); ++c) {
     // On a curved cell the measure is not a polynomial: a few degrees more bring its error below 1e-7.
     const int order = mesh.cell_orders(c)[0];
@@ -73,15 +72,21 @@ void assemble_local(const BoundaryField<T, SpaceDim>& tf, const BoundaryField<T,
     Matrix<T> local = Matrix<T>::Zero(static_cast<Index>(td.dofs.size()), static_cast<Index>(sd.dofs.size()));
     for (int comp = 0; comp < a.components; ++comp)
       local.noalias() += a.component(comp) * b.component(comp).transpose();
-    for (int copy = 0; copy < tf.copies; ++copy)
-      for (std::size_t j = 0; j < sd.dofs.size(); ++j) {
-        if (sd.dofs[j] < first || sd.dofs[j] >= last) continue;
-        Scalar* const column = target.data + target.stride * (copy * target.copy_cols + sd.dofs[j] - first);
-        for (std::size_t i = 0; i < td.dofs.size(); ++i)
-          column[copy * n_t + td.dofs[i]] +=
-              term.coefficient * Scalar(local(static_cast<Index>(i), static_cast<Index>(j)));
-      }
+    for (std::size_t j = 0; j < sd.dofs.size(); ++j)
+      for (std::size_t i = 0; i < td.dofs.size(); ++i)
+        f(td.dofs[i], sd.dofs[j], term.coefficient * Scalar(local(static_cast<Index>(i), static_cast<Index>(j))));
   }
+}
+
+/// Adds the columns of the trial functions [first, last) of a local term into `target`.
+template <class Scalar, class T, int SpaceDim>
+void assemble_local(const BoundaryField<T, SpaceDim>& tf, const BoundaryField<T, SpaceDim>& sf,
+                    const LocalTerm<Scalar>& term, Index first, Index last, const GroupTarget<Scalar>& target) {
+  for_each_local(tf, sf, term, [&](Index i, Index j, const Scalar& value) {
+    if (j < first || j >= last) return;
+    for (int copy = 0; copy < tf.copies; ++copy)
+      target.data[copy * target.copy_rows + i + target.stride * (copy * target.copy_cols + j - first)] += value;
+  });
 }
 
 /// Adds B_test^T X B_trial to a block, X holding the columns of the trial functions [first, last) of each copy in the
@@ -129,10 +134,12 @@ void add_panel(const Matrix<Scalar>& X, const BoundaryField<T, SpaceDim>& tf, co
   flush();
 }
 
-/// Adds every block of an operator into sink(test, trial), a BemSink, called for the blocks that have terms. The
-/// matrices in the numbering of the spaces, for the bases and the storages on disk, use about `memory` bytes.
-template <class Scalar, class Model, class Sink>
-void assemble_blocks(const BoundaryOperator<Scalar, Model>& op, Sink&& sink, std::uint64_t memory, int threads) {
+/// Adds the blocks of an operator that wanted(test, trial) accepts into sink(test, trial), a BemSink, called for those
+/// that have terms. The matrices in the numbering of the spaces, for the bases and the storages on disk, use about
+/// `memory` bytes.
+template <class Scalar, class Model, class Wanted, class Sink>
+void assemble_blocks(const BoundaryOperator<Scalar, Model>& op, Wanted&& wanted, Sink&& sink, std::uint64_t memory,
+                     int threads) {
   using T = typename Model::Real;
   constexpr int SpaceDim = Model::space_dim;
   using Field = BoundaryField<T, SpaceDim>;
@@ -146,6 +153,7 @@ void assemble_blocks(const BoundaryOperator<Scalar, Model>& op, Sink&& sink, std
   const auto alike = [](const Field& a, const Field& b) { return a.space == b.space && a.copies == b.copies; };
   for (int i = 0; i < op.num_tests(); ++i)
     for (int j = 0; j < op.num_trials(); ++j) {
+      if (!wanted(i, j)) continue;
       Block block{i, j, {}, {}};
       for (const auto& t : op.terms())
         if (t.test == i && t.trial == j) block.terms.push_back(&t);
@@ -163,7 +171,8 @@ void assemble_blocks(const BoundaryOperator<Scalar, Model>& op, Sink&& sink, std
   const auto same_locals = [](const Block& a, const Block& b) {
     return std::equal(a.locals.begin(), a.locals.end(), b.locals.begin(), b.locals.end(),
                       [](const LocalTerm<Scalar>* p, const LocalTerm<Scalar>* q) {
-                        return p->test_op == q->test_op && p->trial_op == q->trial_op && p->coefficient == q->coefficient;
+                        return p->test_op == q->test_op && p->trial_op == q->trial_op &&
+                               p->coefficient == q->coefficient;
                       });
   };
 
@@ -201,12 +210,13 @@ void assemble_blocks(const BoundaryOperator<Scalar, Model>& op, Sink&& sink, std
     }
     if (integrals) assembler.prepare();
 
-    const Index rows = test.copies * test.space->num_dofs(), n_s = trial.space->num_dofs();
+    const Index n_t = test.space->num_dofs(), n_s = trial.space->num_dofs(), rows = test.copies * n_t;
     Index width = std::max<Index>(1, n_s);
     if (panels > 0) {
       const std::uint64_t per_function = storage_bytes(rows, trial.copies * (panels + (bases ? 2 : 0)), sizeof(Scalar));
-      width = std::max<Index>(1, static_cast<Index>(std::min<std::uint64_t>(
-                                     static_cast<std::uint64_t>(width), memory / std::max<std::uint64_t>(1, per_function))));
+      width = std::max<Index>(
+          1, static_cast<Index>(std::min<std::uint64_t>(static_cast<std::uint64_t>(width),
+                                                        memory / std::max<std::uint64_t>(1, per_function))));
     }
     std::vector<GroupTarget<Scalar>> targets(parts.size());
     for (Index first = 0; first < n_s; first += width) {
@@ -215,10 +225,10 @@ void assemble_blocks(const BoundaryOperator<Scalar, Model>& op, Sink&& sink, std
         Part& part = parts[k];
         if (part.in_place) {
           const BemSink<Scalar>& to = part.blocks[0].second;
-          targets[k] = {part.combination, to.data + first * to.stride, to.stride, n_s};
+          targets[k] = {part.combination, to.data + first * to.stride, to.stride, n_t, n_s};
         } else {
           part.panel.setZero(rows, trial.copies * (last - first));
-          targets[k] = {part.combination, part.panel.data(), rows, last - first};
+          targets[k] = {part.combination, part.panel.data(), rows, n_t, last - first};
         }
       }
       if (integrals) assembler.run(first, last, targets);

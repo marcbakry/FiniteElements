@@ -37,7 +37,11 @@ FE_FOR_EACH_SCALAR(FE_INSTANTIATE_KERNELS)
   template void assemble<S, BemModel<T, DIM, M>>(const BoundaryOperator<S, BemModel<T, DIM, M>>&,      \
                                                  DenseMatrix<S>&, const MatrixOptions&);              \
   template void assemble<S, BemModel<T, DIM, M>>(const BoundaryOperator<S, BemModel<T, DIM, M>>&,      \
-                                                 BlockMatrix<S>&, const std::vector<Format>&, const MatrixOptions&);
+                                                 HMatrix<S>&, const MatrixOptions&);                  \
+  template void assemble<S, BemModel<T, DIM, M>>(const BoundaryOperator<S, BemModel<T, DIM, M>>&,      \
+                                                 BlockMatrix<S>&, const std::vector<Format>&, const MatrixOptions&); \
+  template std::shared_ptr<const MatrixGenerator<S>> block_generator<S, BemModel<T, DIM, M>>(          \
+      const BoundaryOperator<S, BemModel<T, DIM, M>>&, int, int);
 FE_FOR_EACH_BEM_OPERATOR(FE_INSTANTIATE_BEM_OPERATOR)
 #undef FE_INSTANTIATE_BEM_OPERATOR
 

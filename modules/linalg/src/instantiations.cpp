@@ -6,13 +6,22 @@
 #include "fe/linalg/decomposition.hpp"
 #include "fe/linalg/dense_matrix.hpp"
 #include "fe/linalg/generator.hpp"
+#include "fe/linalg/hmatrix.hpp"
 
 namespace fe {
+
+#define FE_INSTANTIATE_CLUSTER_TREE(T) template class ClusterTree<T>;
+FE_FOR_EACH_SCALAR(FE_INSTANTIATE_CLUSTER_TREE)
+#undef FE_INSTANTIATE_CLUSTER_TREE
 
 #define FE_INSTANTIATE_LINALG(S)                                                                                \
   template class MatrixGenerator<S>;                                                                            \
   template class DenseMatrix<S>;                                                                                \
   template void add<S>(detail::undeduced_t<S>, const DenseMatrix<S>&, DenseMatrix<S>&, const MatrixOptions&); \
+  template class HMatrix<S>;                                                                                    \
+  template void add<S>(detail::undeduced_t<S>, const HMatrix<S>&, HMatrix<S>&, const MatrixOptions&);           \
+  template void multiply<S>(detail::undeduced_t<S>, const HMatrix<S>&, const HMatrix<S>&, detail::undeduced_t<S>, \
+                            HMatrix<S>&, const MatrixOptions&);                                                 \
   template class detail::DenseFactors<S>;                                                                       \
   template class BlockMatrix<S>;                                                                                \
   template void add<S>(detail::undeduced_t<S>, const BlockMatrix<S>&, BlockMatrix<S>&, const MatrixOptions&); \

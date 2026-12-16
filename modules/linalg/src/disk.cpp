@@ -1,4 +1,4 @@
-// The out-of-core storage of module linalg: a column-major matrix in a scratch file.
+// The out-of-core storage of module linalg: scratch files, and column-major matrices in them.
 
 #include "fe/linalg/detail/disk.hpp"
 
@@ -40,14 +40,12 @@ std::filesystem::path scratch_name(const std::filesystem::path& folder) {
 
 }  // namespace
 
-DiskMatrix::DiskMatrix(Index rows, Index cols, std::size_t entry, const std::filesystem::path& folder)
-    : rows_(rows), cols_(cols), entry_(entry) {
+ScratchFile::ScratchFile(std::uint64_t bytes, const std::filesystem::path& folder) : end_(bytes) {
   std::error_code error;
   const std::filesystem::path directory = folder.empty() ? std::filesystem::temp_directory_path(error) : folder;
   if (error) throw std::runtime_error("fe: out-of-core storage: no temporary folder (" + error.message() + ")");
   if (!std::filesystem::is_directory(directory, error))
     throw std::runtime_error("fe: out-of-core storage: the folder " + directory.string() + " does not exist");
-  const std::uint64_t bytes = storage_bytes(rows, cols, entry);
   const std::filesystem::space_info space = std::filesystem::space(directory, error);
   if (!error && space.available < bytes)
     throw std::runtime_error("fe: out-of-core storage: " + bytes_text(bytes) + " do not fit on the disk of " +
@@ -67,33 +65,29 @@ DiskMatrix::DiskMatrix(Index rows, Index cols, std::size_t entry, const std::fil
   if (!file_) throw std::runtime_error("fe: out-of-core storage: cannot open " + path_.string());
 }
 
-DiskMatrix::~DiskMatrix() {
+ScratchFile::~ScratchFile() {
   file_.close();
   std::error_code error;
   std::filesystem::remove(path_, error);
 }
 
-void DiskMatrix::transfer(Index row, Index col, Index h, Index w, char* data, Index ld, bool reading) const {
-  FE_ASSERT(row >= 0 && col >= 0 && row + h <= rows_ && col + w <= cols_ && ld >= h);
-  if (h <= 0 || w <= 0) return;
-  const auto bytes = [this](Index entries) {
-    return static_cast<std::streamoff>(entries) * static_cast<std::streamoff>(entry_);
-  };
+std::uint64_t ScratchFile::allocate(std::uint64_t bytes) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (h == rows_ && ld == rows_) {  // full columns: one contiguous transfer
-    file_.seekg(bytes(col * rows_));
+  const std::uint64_t position = end_;
+  end_ += bytes;
+  return position;
+}
+
+void ScratchFile::transfer(std::uint64_t position, std::uint64_t stride, char* data, std::uint64_t data_stride,
+                           std::uint64_t bytes, std::uint64_t count, bool reading) const {
+  if (bytes == 0) return;
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (std::uint64_t k = 0; k < count; ++k) {
+    file_.seekg(static_cast<std::streamoff>(position + k * stride));
     if (reading)
-      file_.read(data, bytes(h * w));
+      file_.read(data + k * data_stride, static_cast<std::streamsize>(bytes));
     else
-      file_.write(data, bytes(h * w));
-  } else {
-    for (Index j = 0; j < w; ++j) {
-      file_.seekg(bytes((col + j) * rows_ + row));
-      if (reading)
-        file_.read(data + bytes(j * ld), bytes(h));
-      else
-        file_.write(data + bytes(j * ld), bytes(h));
-    }
+      file_.write(data + k * data_stride, static_cast<std::streamsize>(bytes));
   }
   if (!file_) {
     file_.clear();
@@ -102,12 +96,43 @@ void DiskMatrix::transfer(Index row, Index col, Index h, Index w, char* data, In
   }
 }
 
+void ScratchFile::read(std::uint64_t position, void* data, std::uint64_t bytes) const {
+  transfer(position, 0, static_cast<char*>(data), 0, bytes, 1, true);
+}
+
+void ScratchFile::write(std::uint64_t position, const void* data, std::uint64_t bytes) {
+  transfer(position, 0, const_cast<char*>(static_cast<const char*>(data)), 0, bytes, 1, false);
+}
+
+void ScratchFile::read(std::uint64_t position, std::uint64_t stride, void* data, std::uint64_t data_stride,
+                       std::uint64_t bytes, std::uint64_t count) const {
+  transfer(position, stride, static_cast<char*>(data), data_stride, bytes, count, true);
+}
+
+void ScratchFile::write(std::uint64_t position, std::uint64_t stride, const void* data, std::uint64_t data_stride,
+                        std::uint64_t bytes, std::uint64_t count) {
+  transfer(position, stride, const_cast<char*>(static_cast<const char*>(data)), data_stride, bytes, count, false);
+}
+
+DiskMatrix::DiskMatrix(Index rows, Index cols, std::size_t entry, const std::filesystem::path& folder)
+    : rows_(rows), cols_(cols), entry_(entry), file_(storage_bytes(rows, cols, entry), folder) {}
+
 void DiskMatrix::read(Index row, Index col, Index h, Index w, void* data, Index ld) const {
-  transfer(row, col, h, w, static_cast<char*>(data), ld, true);
+  FE_ASSERT(row >= 0 && col >= 0 && row + h <= rows_ && col + w <= cols_ && ld >= h);
+  if (h <= 0 || w <= 0) return;
+  if (h == rows_ && ld == rows_)  // full columns: one contiguous transfer
+    file_.read(bytes(col * rows_), data, bytes(h * w));
+  else
+    file_.read(bytes(col * rows_ + row), bytes(rows_), data, bytes(ld), bytes(h), static_cast<std::uint64_t>(w));
 }
 
 void DiskMatrix::write(Index row, Index col, Index h, Index w, const void* data, Index ld) {
-  transfer(row, col, h, w, const_cast<char*>(static_cast<const char*>(data)), ld, false);
+  FE_ASSERT(row >= 0 && col >= 0 && row + h <= rows_ && col + w <= cols_ && ld >= h);
+  if (h <= 0 || w <= 0) return;
+  if (h == rows_ && ld == rows_)
+    file_.write(bytes(col * rows_), data, bytes(h * w));
+  else
+    file_.write(bytes(col * rows_ + row), bytes(rows_), data, bytes(ld), bytes(h), static_cast<std::uint64_t>(w));
 }
 
 void DiskMatrix::save(std::ostream& out, std::size_t chunk) const {

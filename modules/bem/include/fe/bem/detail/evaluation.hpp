@@ -379,7 +379,7 @@ template <class Scalar, class Model>
 template <class Pick>
 void PotentialEvaluator<Scalar, Model>::add(const Layer& layer, Pick&& pick, const Point& x, const Sources& s,
                                             Index first, Index n, T weight, Work& work) const {
-  constexpr Index piece = 1024;  // sources at once, so that the buffers stay in the cache
+  constexpr Index piece = kernel_piece;
   static const PointMatrix<T, SpaceDim> no_normal =
       PointMatrix<T, SpaceDim>::Constant(SpaceDim, piece, std::numeric_limits<T>::quiet_NaN());
   for (Index done = 0; done < n; done += piece) {

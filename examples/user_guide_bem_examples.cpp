@@ -629,14 +629,41 @@ void fields_around(const fe::Mesh<T, 2, 3>& sphere) {
        << text(std::abs(values(2)), "%.0e") << " inside\n";
   check((values - p).topRows(2).norm() < 1e-12 && std::abs(values(2)) < 1e-3, "representation formula by hand");
 
+  // The same system in an H-matrix, solved by GMRES (section 40.11).
+  cout << "--- 40.11 H-matrices\n";
+  options.hierarchical.tolerance = 1e-5;
+  options.clusters.leaf_size = 32;
+  fe::HMatrix<C> H;  // empty: the operator builds its cluster tree
+  fe::assemble(acoustics.op(), H, options);
+  fe::Matrix<C> b, y;
+  acoustics.right_sides(b);
+  y.setZero(b.rows(), b.cols());
+  fe::GmresOptions iterations;
+  iterations.tolerance = 1e-6;
+  iterations.threads = 0;
+  const auto results = fe::gmres(H, b, y, nullptr, iterations);
+  cout << "GMRES converged: " << results[0].converged << ", difference with the dense LU below 1e-4: "
+       << ((y - x).norm() < 1e-4 * x.norm()) << "\n";
+  check(results[0].converged && (y - x).norm() < 1e-4 * x.norm(), "H-matrix of the rigid sphere");
+  // One block per field, each in its format, and a block kept as a generator.
+  fe::BlockMatrix<C> blocks;
+  fe::assemble(acoustics.op(), blocks, {fe::Format::hierarchical}, options);
+  fe::BlockMatrix<C> kept({blocks.rows()}, {blocks.cols()});
+  kept.put(0, 0, fe::block_generator(acoustics.op(), 0, 0));
+  fe::Matrix<C> r1(b.rows(), 1), r2(b.rows(), 1);
+  blocks.multiply(1, x, 0, r1);
+  kept.multiply(1, x, 0, r2);
+  cout << "hierarchical block: " << (blocks.format(0, 0) == fe::Format::hierarchical)
+       << ", the products agree to 1e-5: " << ((r1 - r2).norm() < 1e-5 * r2.norm()) << "\n";
+  check((r1 - r2).norm() < 1e-5 * r2.norm() && (r2 - b).norm() < 1e-10 * b.norm(), "hierarchical block");
+
   cout << "--- 40.10 fast evaluation\n";
   // A cut of 201 x 201 points through the ball and the water around it.
   fe::PointMatrix<T, 3> cut(3, 201 * 201);
   for (fe::Index j = 0; j < cut.cols(); ++j) cut.col(j) << 0.02 * double(j % 201) - 2, 0, 0.02 * double(j / 201) - 2;
   fe::Matrix<C> dense(cut.cols(), 1), fast(cut.cols(), 1);
   acoustics.pressure(x, cut, dense, evaluation);
-  evaluation.method = fe::Evaluation::ffm;
-  evaluation.tolerance = 1e-4;
+  evaluation.method = fe::Evaluation::ffm;  // to a tolerance of 1e-4
   try {
     acoustics.pressure(x, cut, fast, evaluation);
   } catch (const std::invalid_argument& e) {  // the FFM is an option of the framework

@@ -174,7 +174,6 @@ TYPED_TEST(BemBlocks, Errors) {
   BlockMatrix<T> blocks;
   EXPECT_THROW(assemble(op, blocks, {}), std::invalid_argument);
   EXPECT_THROW(assemble(op, blocks, {Format::dense, Format::dense}), std::invalid_argument);
-  EXPECT_THROW(assemble(op, blocks, {Format::hierarchical}), std::invalid_argument);
   EXPECT_THROW(assemble(op, blocks, {Format::user}), std::invalid_argument);
   EXPECT_THROW(assemble(op, blocks, {Format::zero}), std::invalid_argument);
   MatrixOptions small;

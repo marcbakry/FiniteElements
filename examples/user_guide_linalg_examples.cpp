@@ -291,6 +291,77 @@ void blocks(const std::filesystem::path& folder) {
   check(error < 1e-10, "block LU");
 }
 
+void hierarchical(const std::filesystem::path& folder) {
+  cout << "--- 39.6 H-matrices\n";
+  using C = std::complex<double>;
+  // The matrix A_ij = exp(i k r_ij) / r_ij between n points of the unit sphere, with A_ii = n / 2.
+  const fe::Index n = 4000;
+  const double k = 5;
+  Eigen::Matrix3Xd x(3, n);
+  for (fe::Index i = 0; i < n; ++i) {
+    const double z = 1 - (2.0 * double(i) + 1) / double(n), r = std::sqrt(1 - z * z), angle = 2.4 * double(i);
+    x.col(i) << r * std::cos(angle), r * std::sin(angle), z;
+  }
+  const auto A = fe::generator<C>(n, n, [&](fe::IndexList rows, fe::IndexList cols, fe::MatrixOut<C> out) {
+    for (Eigen::Index j = 0; j < cols.size(); ++j)
+      for (Eigen::Index i = 0; i < rows.size(); ++i) {
+        const double r = (x.col(rows[i]) - x.col(cols[j])).norm();
+        out(i, j) = r == 0 ? C(0.5 * double(n)) : std::polar(1 / r, k * r);
+      }
+  });
+  fe::MatrixOptions options;
+  options.threads = 0;
+  options.hierarchical.tolerance = 1e-5;  // relative accuracy of each block
+  options.clusters.leaf_size = 32;
+  const auto tree = std::make_shared<const fe::ClusterTree<double>>(x, options.clusters);
+  fe::HMatrix<C> H(tree, tree, A, options);
+  cout << "the H-matrix takes " << std::lround(100 * H.compression()) << " % of the dense matrix\n";
+  check(H.compression() < 0.35, "compression");
+
+  // A product, against the entries themselves.
+  const fe::Matrix<C> X = fe::Matrix<C>::Ones(n, 1);
+  fe::Matrix<C> Y(n, 1), exact = fe::Matrix<C>::Zero(n, 1);
+  H.multiply(1, X, 0, Y, options.threads);
+  A.apply(1, X, exact);
+  const double product = (Y - exact).norm() / exact.norm();
+  cout << "product: error below 1e-5: " << (product < 1e-5) << "\n";
+  check(product < 1e-5, "product of an H-matrix");
+
+  // H-arithmetic: S = H - H H / n.
+  fe::HMatrix<C> HH;  // empty: it gets the trees of the factors
+  fe::multiply(1.0 / double(n), H, H, 0.0, HH, options);
+  fe::HMatrix<C> S = H.copy();
+  fe::add(-1.0, HH, S, options);
+  fe::Matrix<C> SX(n, 1), HY(n, 1);
+  S.multiply(1, X, 0, SX, options.threads);
+  H.multiply(1, Y, 0, HY, options.threads);
+  const double arithmetic = (SX - (Y - HY / double(n))).norm() / SX.norm();
+  cout << "H - H H / n: error below 1e-4: " << (arithmetic < 1e-4) << "\n";
+  check(arithmetic < 1e-4, "H-arithmetic");
+
+  // GMRES on the H-matrix: the solution of A x = A 1 is 1.
+  fe::Matrix<C> solution = fe::Matrix<C>::Zero(n, 1);
+  fe::GmresOptions iterations;
+  iterations.tolerance = 1e-8;
+  iterations.threads = 0;
+  const auto result = fe::gmres(H, exact, solution, nullptr, iterations);
+  const double error = (solution - X).norm() / X.norm();
+  cout << "GMRES converged: " << result[0].converged << ", error below 1e-4: " << (error < 1e-4) << "\n";
+  check(result[0].converged && error < 1e-4, "GMRES on an H-matrix");
+
+  // A file holds the trees and the blocks. On disk, the same matrix works in the same way.
+  H.save(folder / "sphere.fe");
+  fe::MemoryOptions disk;
+  disk.residence = fe::Residence::out_of_core;
+  disk.folder = folder;
+  const fe::HMatrix<C> again = fe::HMatrix<C>::load(folder / "sphere.fe", disk);
+  fe::Matrix<C> Z(n, 1);
+  again.multiply(1, X, 0, Z, options.threads);
+  cout << "read back on disk: in core " << again.in_core() << ", the same product: " << ((Z - Y).norm() < 1e-12 * Y.norm())
+       << "\n";
+  check(!again.in_core() && (Z - Y).norm() < 1e-12 * Y.norm(), "H-matrix on disk");
+}
+
 }  // namespace
 
 int main() {
@@ -302,6 +373,7 @@ int main() {
     decompositions(folder);
     iterative(folder);
     blocks(folder);
+    hierarchical(folder);
     std::filesystem::remove_all(folder);
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";

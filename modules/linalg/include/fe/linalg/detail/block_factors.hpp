@@ -197,6 +197,11 @@ BlockFactors<S>::BlockFactors(BlockMatrix<S>&& A, Factorization kind, const Matr
       throw std::runtime_error("fe: Decomposition: the diagonal block " + std::to_string(k) +
                                " is zero, and the block decomposition does not pivot across blocks; order the blocks "
                                "so that the diagonal blocks are invertible");
+  for (int i = 0; i < n_; ++i)
+    for (int j = 0; j < n_; ++j)
+      if (A.format(i, j) == Format::hierarchical)
+        invalid_argument(std::string(where) + ": the block (" + std::to_string(i) + ", " + std::to_string(j) +
+                         ") is hierarchical, and the hierarchical blocks have no decomposition yet");
 
   // The pattern of the factors: the blocks used, and the fill-in of the zero blocks.
   nonzero_.assign(static_cast<std::size_t>(n_) * n_, 0);

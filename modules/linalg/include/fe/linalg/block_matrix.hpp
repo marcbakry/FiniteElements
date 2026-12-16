@@ -1,8 +1,8 @@
 #pragma once
 /// \file
 /// Block matrices (the "super-block" matrices of the spec): a grid of blocks, each in its own format, and a block never
-/// set is zero. The residence of a dense block (RAM or disk) is that of the DenseMatrix put there, so dense and dense
-/// out of core are not formats of their own.
+/// set is zero. The residence of a block (RAM or disk) is that of the matrix put there, so the out-of-core blocks are not
+/// formats of their own.
 
 #include <cstdint>
 #include <filesystem>
@@ -11,6 +11,7 @@
 
 #include "fe/linalg/dense_matrix.hpp"
 #include "fe/linalg/generator.hpp"
+#include "fe/linalg/hmatrix.hpp"
 #include "fe/linalg/options.hpp"
 
 namespace fe {
@@ -19,7 +20,7 @@ namespace fe {
 enum class Format : std::uint8_t {
   zero,          ///< nothing is stored
   dense,         ///< a DenseMatrix, in RAM or on disk
-  hierarchical,  ///< an H-matrix (phase 10)
+  hierarchical,  ///< an HMatrix, in RAM or on disk
   user,          ///< a MatrixGenerator kept as it is and used through apply()
 };
 
@@ -30,8 +31,8 @@ template <class S>
 struct BlockAccess;
 }  // namespace detail
 
-/// A grid of blocks of the given sizes, each zero, dense or defined by the user. Move-only; copy() makes an explicit
-/// copy (a user block is shared, since it is read-only).
+/// A grid of blocks of the given sizes, each zero, dense, hierarchical or defined by the user. Move-only; copy() makes an
+/// explicit copy (a user block is shared, since it is read-only).
 template <class S>
 class BlockMatrix {
  public:
@@ -49,8 +50,8 @@ class BlockMatrix {
   BlockMatrix& operator=(const BlockMatrix&) = delete;
   ~BlockMatrix() = default;
 
-  /// An explicit copy. Its dense blocks are in RAM or on disk as `memory` decides for all of them at once: on disk
-  /// when they do not fit in its budget together.
+  /// An explicit copy. Its blocks are in RAM or on disk as `memory` decides for all of them at once: on disk when they do
+  /// not fit in its budget together.
   BlockMatrix copy(const MemoryOptions& memory = {}) const;
 
   int block_rows() const noexcept { return static_cast<int>(row_sizes_.size()); }
@@ -64,20 +65,23 @@ class BlockMatrix {
   Index col_size(int c) const;
   Format format(int r, int c) const;
 
-  /// Puts a dense block, which must have the sizes of (r, c), by move. The previous block is released.
+  /// Puts a dense or a hierarchical block, which must have the sizes of (r, c), by move. The previous block is released.
   void put(int r, int c, DenseMatrix<S>&& block);
+  void put(int r, int c, HMatrix<S>&& block);
   /// A block defined by the user, kept by shared pointer (never copied) and used through apply(). A decomposition
-  /// builds it as a dense block first. A null pointer makes the block zero.
+  /// builds it as a dense block first; to keep it compressed, build an HMatrix from it and put that instead. A null
+  /// pointer makes the block zero.
   void put(int r, int c, std::shared_ptr<const MatrixGenerator<S>> block);
-  /// The dense block at (r, c); throws std::invalid_argument for a block of another format.
+  /// The dense, or the hierarchical, block at (r, c); throws std::invalid_argument for a block of another format.
   const DenseMatrix<S>& dense(int r, int c) const;
+  const HMatrix<S>& hierarchical(int r, int c) const;
 
   /// Y = alpha A X + beta Y, with any number of columns, on `threads` threads (0: every hardware thread). With
   /// beta = 0, Y is not read. Zero blocks are skipped, and user blocks go through apply(). X and Y must not overlap.
   void multiply(S alpha, Eigen::Ref<const Matrix<S>> X, S beta, MatrixOut<S> Y, int threads = 1) const;
 
   /// Writes everything needed to rebuild the matrix to one file (files.hpp), and reads it back; load() decides the
-  /// residence of every dense block at once from the budget of `memory`. A user block cannot be saved: save() throws
+  /// residence of every block at once from the budget of `memory`. A user block cannot be saved: save() throws
   /// std::invalid_argument, before writing anything, if the matrix holds one.
   void save(const std::filesystem::path& file) const;
   static BlockMatrix load(const std::filesystem::path& file, const MemoryOptions& memory = {});
@@ -91,10 +95,18 @@ class BlockMatrix {
   struct Block {
     Format format = Format::zero;
     DenseMatrix<S> dense;
+    HMatrix<S> hierarchical;
     std::shared_ptr<const MatrixGenerator<S>> user;
+    /// The bytes of its entries, in RAM or on disk (0 for a block of the user).
+    std::uint64_t bytes() const {
+      if (format == Format::hierarchical) return hierarchical.memory();
+      return format == Format::dense ? detail::storage_bytes(dense.rows(), dense.cols(), sizeof(S)) : 0;
+    }
   };
 
   std::size_t index(int r, int c, const char* where) const;
+  /// The block (r, c), emptied, for a matrix of rows x cols; throws std::invalid_argument for other sizes.
+  Block& emptied(int r, int c, Index rows, Index cols);
   void check_row(int r, const char* where) const;
   void check_col(int c, const char* where) const;
   Block& block(int r, int c) {
@@ -110,9 +122,10 @@ class BlockMatrix {
 };
 
 /// A <- A + alpha B, for two block matrices with the same blocks (sizes), on options.threads threads: dense blocks are
-/// added as dense matrices, a zero block of A receives a dense copy of the block of B, and zero blocks of B add
-/// nothing. The new dense blocks of A are in RAM or on disk as options.memory decides for all of them at once. Throws
-/// std::invalid_argument for other blocks and for a user block in either matrix.
+/// added as dense matrices and hierarchical ones as H-matrices (hmatrix.hpp), a zero block of A receives a copy of the
+/// block of B, and zero blocks of B add nothing. The new blocks of A are in RAM or on disk as options.memory decides for
+/// all of them at once. Throws std::invalid_argument, before any sum, for other blocks, for a user block in either matrix,
+/// and for a block that is dense in one and hierarchical in the other.
 template <class S>
 void add(detail::undeduced_t<S> alpha, const BlockMatrix<S>& B, BlockMatrix<S>& A, const MatrixOptions& options = {});
 

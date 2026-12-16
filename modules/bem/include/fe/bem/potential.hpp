@@ -88,9 +88,9 @@ enum class Evaluation : std::uint8_t {
 struct EvaluationOptions {
   Evaluation method = Evaluation::dense;
   int threads = 1;  ///< 0: every hardware thread. The dense values are the same bits for any number of them.
-  /// Relative accuracy of each sum of the FFM, over all the points. 1e-4 is about the accuracy of the default rules,
-  /// costs several times less for waves, and is needed for short ones.
-  double tolerance = 1e-6;
+  /// Relative accuracy of each sum of the FFM, over all the points. 1e-4 is about the accuracy of the default rules.
+  /// Smaller ones cost several times more for waves, and leave the short ones to the dense sums.
+  double tolerance = 1e-4;
 };
 
 /// values += the potentials of the coefficients X (potential.size() rows, one column per right side) at the points

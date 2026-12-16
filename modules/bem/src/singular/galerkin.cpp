@@ -446,9 +446,11 @@ std::shared_ptr<const CanonRule> canon_rule(const RefShape& r1, const RefShape& 
 }
 
 // ----------------------------------------------------------------------------------------------
-// The canonical rule placed on the two cells by their symmetries, in pieces of at most about kPiece point pairs
+// The canonical rule placed on the two cells by their symmetries, in pieces of at most kPiece point pairs: small ones,
+// whose buffers stay in the cache, and below the size from which the threads wait for each other in the allocator
+// (kernel_piece in detail/assembly_impl.hpp)
 // ----------------------------------------------------------------------------------------------
-constexpr Index kPiece = Index(1) << 16;
+constexpr Index kPiece = 512;
 
 // Moves every row of U into the closed reference element: clamp_into on a whole batch.
 void clamp_rows(const RefShape& rs, MatX& U) {

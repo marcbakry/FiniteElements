@@ -38,7 +38,8 @@ class Decomposition {
   /// budget of options.memory.
   explicit Decomposition(DenseMatrix<S>&& A, Factorization kind = Factorization::lu, const MatrixOptions& options = {});
   /// The same for a block matrix, which must have square diagonal blocks (the same sizes for its row and column blocks);
-  /// a zero diagonal block throws std::runtime_error.
+  /// a zero diagonal block throws std::runtime_error. The hierarchical blocks have no decomposition yet: a matrix with one
+  /// throws std::invalid_argument.
   explicit Decomposition(BlockMatrix<S>&& A, Factorization kind = Factorization::lu, const MatrixOptions& options = {});
 
   Decomposition(Decomposition&&) noexcept = default;
