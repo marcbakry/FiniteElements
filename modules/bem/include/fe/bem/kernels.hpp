@@ -51,8 +51,10 @@ struct KernelInfo {
   /// decay lets the assembly skip the pairs of cells whose distance makes the kernel negligible, and resolve the decay
   /// on the others when it is fast compared with the cells.
   T decay = 0;
-  /// K(x, y) = K(y, x)^T with the normals swapped.
+  /// K(x, y) = K(y, x)^T with the normals swapped. The assembly of the symmetric operators relies on it.
   bool symmetric = false;
+  /// The kernel reads d = x - y alone: the assembly of matrices then leaves x, y and the normals empty.
+  bool difference_only = false;
 };
 
 /// The parts of a fundamental solution G that the built-in kernels give, with the normals of the term.

@@ -175,7 +175,8 @@ enum class CrossResult {
 };
 
 /// The crosses of an m x n block found so far, the residuals that they leave, and the norm of their sum. `Block` gives
-/// the rows and the columns of the block: block.row(i, out) and block.col(j, out) write into a vector of their size.
+/// the rows and the columns of the block: block.row(i, out) and block.col(j, out) write into a vector of their size, and
+/// block.entries(rows, cols, out) the entries between some of them.
 template <class S, class Block>
 class Crosses {
   using R = RealOf<S>;
@@ -186,8 +187,6 @@ class Crosses {
         m_(m),
         n_(n),
         sum_(m, n),
-        weight_rows_(Vector<R>::Zero(m)),
-        weight_cols_(Vector<R>::Zero(n)),
         used_rows_(static_cast<std::size_t>(m), 0),
         used_cols_(static_cast<std::size_t>(n), 0) {}
 
@@ -209,6 +208,12 @@ class Crosses {
     track(out);
     if (rank() > 0) out.noalias() -= sum_.u() * sum_.w().row(j).transpose();
   }
+  /// The entries of the block themselves, between some rows and some columns.
+  void entries(const IndexVector& rows, const IndexVector& cols, Matrix<S>& out) {
+    out.resize(rows.size(), cols.size());
+    block_.entries(rows, cols, out);
+    track(out);
+  }
   /// True if a value is not a rounding error of the block.
   bool significant(R value) const { return value > 8 * std::numeric_limits<R>::epsilon() * largest_; }
 
@@ -229,15 +234,10 @@ class Crosses {
     sum_.extend();
     sum_.last_u() = col / pivot;
     sum_.last_w() = row;
-    weight_rows_ += col.cwiseAbs2() * (row.squaredNorm() / std::norm(pivot));
-    weight_cols_ += row.cwiseAbs2() * (col.squaredNorm() / std::norm(pivot));
     mark_row(i);
     mark_col(j);
     return term;
   }
-  /// The unused row, or column, that the crosses describe least: where they are the smallest. -1 when all are used.
-  Index least_row() const { return smallest(weight_rows_, used_rows_); }
-  Index least_col() const { return smallest(weight_cols_, used_cols_); }
   void mark_row(Index i) { used_rows_[static_cast<std::size_t>(i)] = 1; }
   void mark_col(Index j) { used_cols_[static_cast<std::size_t>(j)] = 1; }
   const CrossSum<S>& sum() const noexcept { return sum_; }
@@ -265,7 +265,8 @@ class Crosses {
   LowRankFactors<S> factors() && { return std::move(sum_).factors(); }
 
  private:
-  void track(const Vector<S>& values) {
+  template <class Values>
+  void track(const Values& values) {
     if (values.size() > 0) largest_ = std::max<R>(largest_, values.cwiseAbs().maxCoeff());
   }
 
@@ -273,7 +274,6 @@ class Crosses {
   Index m_, n_;
   CrossSum<S> sum_;
   Vector<S> products_u_, products_w_;
-  Vector<R> weight_rows_, weight_cols_;  ///< the sum of the squared norms of the rows, and columns, of the crosses
   R norm2_ = 0;
   R largest_ = 0;  ///< the largest entry seen
   std::vector<char> used_rows_, used_cols_;
@@ -326,74 +326,180 @@ CrossResult aca(Index m, Index n, const Block& block, double tolerance, Index ma
   return result;
 }
 
-/// ACA+: a reference row and a reference column, kept up to date with the crosses, choose the pivots and tell when the
-/// rest of the block is small. A cross asks for one row and one column of the block, and for none that a reference
-/// holds already. A reference that served as a pivot is replaced, and both are when they have nothing left: a block
-/// with rows or columns of zeros is explored at cross_samples places before it is taken for zero.
+/// `count` different positions among n, spread over them; all of them when n is not larger.
+inline IndexVector spread_positions(Index count, Index n) {
+  if (n <= count) return IndexVector::LinSpaced(n, 0, n - 1);
+  IndexVector positions(count);
+  for (Index k = 0, found = 0; found < count; ++k) {
+    const Index at = spread(k, n);
+    if (!(positions.head(found).array() == at).any()) positions(found++) = at;
+  }
+  return positions;
+}
+
+/// A reference row or column of ACA+: its residual, kept up to date with the crosses.
+template <class S>
+struct CrossReference {
+  Index at = 0;
+  Vector<S> rest;
+};
+
+/// Two rows are alike when the squared cosine of their angle is above this one.
+constexpr double cross_alike = 0.5;
+/// The sides of the block of entries that checks an approximation, for a block in one part and in several.
+constexpr Index cross_check = 8, cross_check_parts = 16;
+/// The references added one after the other, without finding anything, because a row or a column is like no other.
+constexpr int cross_rounds = 2;
+
+/// The row of U W^T that is the least like those of the references, if it is alike to none of them, and -1 otherwise.
+/// Its columns with U and W exchanged. The rows used by a cross, and those that the sum hardly describes, do not count.
+template <class S, class U, class W>
+Index least_alike(const U& u, const W& w, const std::vector<char>& used,
+                  const std::vector<CrossReference<S>>& references) {
+  using R = RealOf<S>;
+  const Matrix<S> products = u * (w.transpose() * w.conjugate()).eval();  // of a row with another: products u^H
+  const Vector<R> size = products.cwiseProduct(u.conjugate()).rowwise().sum().real();  // squared norms
+  Vector<R> alike = Vector<R>::Zero(u.rows());
+  for (const CrossReference<S>& r : references)
+    if (size(r.at) > 0)
+      alike = alike.cwiseMax((products * u.row(r.at).adjoint()).cwiseAbs2() / size(r.at));  // times the size of the row
+  const R described = R(1e-4) * size.mean();
+  Index best = -1;
+  R value = R(cross_alike);
+  for (Index k = 0; k < u.rows(); ++k)
+    if (!used[static_cast<std::size_t>(k)] && size(k) > described && alike(k) < value * size(k))
+      best = k, value = alike(k) / size(k);
+  return best;
+}
+
+/// ACA+: reference rows and columns, kept up to date with the crosses, choose the pivots and tell when the rest of the
+/// block is small. A cross asks for one row and one column of the block, and for none that a reference holds already.
+/// It starts with one reference of each kind, and a reference that served as a pivot leaves its place to another. A
+/// block with rows or columns of zeros is explored at cross_samples places before it is taken for zero.
 ///
-/// A block may have several parts that do not see each other, such as the components of a displacement, and the two
-/// references watch two of them. So once everything is small, they move to the row and to the column that the crosses
-/// describe least, where a missing part is, and the approximation stops if they are small there too. In all, k crosses
-/// cost about k + 2 rows and k + 2 columns.
+/// A block may have several parts that hardly see each other, such as the components of a displacement, the tangential
+/// directions of a current on flat faces, or the unknowns of a system. A reference only watches the part where it is.
+/// So once everything is small, two things are checked before the end:
+/// - a row, or a column, that is like no reference becomes one too. The crosses tell it, without any new entry;
+/// - the crosses must agree with a small block of entries, spread over the rows and the columns. Where they disagree
+///   the most, two references are added. This sees the parts that look alike at first order, and the missing ones.
+/// Most blocks are in one part: k crosses cost about k + 1 rows, k + 1 columns and cross_check^2 entries.
 template <class S, class Block>
 CrossResult aca_plus(Index m, Index n, const Block& block, double tolerance, Index max_rank, LowRankFactors<S>& out) {
   using R = RealOf<S>;
+  using References = std::vector<CrossReference<S>>;
   const R limit = reachable<S>(tolerance);
   Crosses<S, Block> s(m, n, block);
-  Vector<S> row, col, ref_row, ref_col;
-  Index i_ref = -1, j_ref = -1, places = 0, explored = 0;
-  // Another reference column: the unused one after the next place. Another reference row: where the column is smallest,
-  // far from its peaks. False when every one has been used.
+  References rows, cols;
+  const auto find = [](const References& references, Index at) {
+    const auto found =
+        std::find_if(references.begin(), references.end(), [&](const CrossReference<S>& r) { return r.at == at; });
+    return found == references.end() ? nullptr : &*found;
+  };
+  const auto watch_row = [&](Index i) {
+    if (find(rows, i)) return;
+    rows.push_back({i, {}});
+    s.residual_row(i, rows.back().rest);
+  };
+  const auto watch_col = [&](Index j) {
+    if (find(cols, j)) return;
+    cols.push_back({j, {}});
+    s.residual_col(j, cols.back().rest);
+  };
+  // Another reference column: the unused one after the next place. Another reference row: where the last column is the
+  // smallest, far from its peaks. False when every one has been used.
+  Index places = 0, explored = 0;
   const auto new_column = [&] {
     const Index start = spread(places++, n);
-    j_ref = -1;
-    for (Index k = 0; k < n && j_ref < 0; ++k)
-      if (!s.col_used((start + k) % n)) j_ref = (start + k) % n;
-    if (j_ref >= 0) s.residual_col(j_ref, ref_col);
-    return j_ref >= 0;
+    for (Index k = 0; k < n; ++k) {
+      const Index j = (start + k) % n;
+      if (!s.col_used(j) && !find(cols, j)) return watch_col(j), true;
+    }
+    return false;
   };
   const auto new_row = [&] {
-    i_ref = s.smallest(ref_col, s.used_rows());
-    if (i_ref >= 0) s.residual_row(i_ref, ref_row);
-    return i_ref >= 0;
+    std::vector<char> taken = s.used_rows();
+    for (const CrossReference<S>& r : rows) taken[static_cast<std::size_t>(r.at)] = 1;
+    const Index i = s.smallest(cols.back().rest, taken);
+    if (i >= 0) watch_row(i);
+    return i >= 0;
   };
-  // Looks for what is left of the block somewhere else.
-  const auto explore = [&] { return ++explored < cross_samples && new_column() && new_row(); };
 
   CrossResult result = CrossResult::accurate;
-  bool small = false;     // the last cross was below the tolerance
-  bool verified = false;  // the references are where the crosses describe the block least
-  // Moves the references there. False if nothing new can be seen.
-  const auto verify = [&] {
-    const Index i = s.least_row(), j = s.least_col();
-    if (verified || i < 0 || j < 0 || (i == i_ref && j == j_ref)) return false;
-    if (j != j_ref) j_ref = j, s.residual_col(j_ref, ref_col);
-    if (i != i_ref) i_ref = i, s.residual_row(i_ref, ref_row);
-    return verified = true;
-  };
-  bool going = m > 0 && n > 0 && new_column() && new_row();
-  while (going && s.rank() < std::min(m, n)) {
-    Index i = s.largest(ref_col, s.used_rows()), j = s.largest(ref_row, s.used_cols());
-    if (i < 0 || j < 0) break;
-    const R in_col = pivot_magnitude(ref_col(i)), in_row = pivot_magnitude(ref_row(j));
-    if (!s.significant(std::max(in_col, in_row))) {
-      going = s.rank() > 0 ? verify() : explore();
-      continue;
+  bool small = false;    // the last cross was below the tolerance
+  bool several = false;  // the block has several parts
+  int rounds = 0;        // of references added since the last cross that was not small
+  IndexVector check_rows, check_cols;
+  Matrix<S> check;  // the entries between them
+  // Adds references where the crosses disagree the most with the check. False if they agree.
+  const auto disagrees = [&] {
+    if (check.size() == 0) {
+      const Index side = several ? cross_check_parts : cross_check;
+      check_rows = spread_positions(side, m), check_cols = spread_positions(side, n);
+      s.entries(check_rows, check_cols, check);
     }
-    if (small) {  // the rest of the block, estimated from the references, must be small too
-      const R rest = std::max(ref_col.norm() * std::sqrt(R(n)), ref_row.norm() * std::sqrt(R(m)));
-      if (rest <= limit * s.norm()) {
-        going = verify();
-        continue;
-      }
+    Matrix<S> rest = check;
+    for (Index k = 0; k < s.rank(); ++k)
+      rest.noalias() -= Vector<S>(s.sum().u().col(k)(check_rows)) * Vector<S>(s.sum().w().col(k)(check_cols)).transpose();
+    if (rest.norm() * std::sqrt(R(m) * R(n) / R(rest.size())) <= limit * s.norm()) return false;
+    for (Index a = 0; a < rest.rows(); ++a)
+      for (Index b = 0; b < rest.cols(); ++b)
+        if (s.row_used(check_rows(a)) || s.col_used(check_cols(b))) rest(a, b) = S(0);
+    Index a = 0, b = 0;
+    rest.cwiseAbs2().maxCoeff(&a, &b);
+    if (!s.significant(pivot_magnitude(rest(a, b)))) return false;
+    watch_col(check_cols(b));
+    watch_row(check_rows(a));
+    small = false;
+    return true;
+  };
+  // Looks for what the references do not see. False if there is nothing more to look at.
+  const auto look_around = [&] {
+    if (s.rank() == 0) return (++explored < cross_samples && new_column() && new_row()) || disagrees();
+    if (rounds < cross_rounds) {
+      const Index i = least_alike<S>(s.sum().u(), s.sum().w(), s.used_rows(), rows);
+      const Index j = least_alike<S>(s.sum().w(), s.sum().u(), s.used_cols(), cols);
+      if (i >= 0) watch_row(i);
+      if (j >= 0) watch_col(j);
+      if (i >= 0 || j >= 0) return ++rounds, several = true;
+    }
+    return disagrees();
+  };
+
+  bool going = m > 0 && n > 0 && new_column() && new_row();
+  Vector<S> row, col;
+  while (going && s.rank() < std::min(m, n)) {
+    // The largest entries of the references, and the rest of the block as they see it.
+    Index i = -1, j = -1;
+    R in_col = -1, in_row = -1, rest = 0;
+    for (const CrossReference<S>& r : cols) {
+      const Index at = s.largest(r.rest, s.used_rows());
+      if (at >= 0 && pivot_magnitude(r.rest(at)) > in_col) i = at, in_col = pivot_magnitude(r.rest(at));
+      rest = std::max(rest, r.rest.norm() * std::sqrt(R(n)));
+    }
+    for (const CrossReference<S>& r : rows) {
+      const Index at = s.largest(r.rest, s.used_cols());
+      if (at >= 0 && pivot_magnitude(r.rest(at)) > in_row) j = at, in_row = pivot_magnitude(r.rest(at));
+      rest = std::max(rest, r.rest.norm() * std::sqrt(R(m)));
+    }
+    if (i < 0 || j < 0) break;
+    if (!s.significant(std::max(in_col, in_row)) || (small && rest <= limit * s.norm())) {
+      going = look_around();
+      continue;
     }
     if (s.rank() >= max_rank) {
       result = CrossResult::rank_limit;
       break;
     }
     // The residuals of the pivot row and of the pivot column, from the references where they are the same.
-    const auto take_row = [&] { i == i_ref ? void(row = ref_row) : s.residual_row(i, row); };
-    const auto take_col = [&] { j == j_ref ? void(col = ref_col) : s.residual_col(j, col); };
+    const auto take_row = [&] {
+      const CrossReference<S>* const r = find(rows, i);
+      r ? void(row = r->rest) : s.residual_row(i, row);
+    };
+    const auto take_col = [&] {
+      const CrossReference<S>* const r = find(cols, j);
+      r ? void(col = r->rest) : s.residual_col(j, col);
+    };
     if (in_col > in_row) {
       take_row();
       j = s.largest(row, s.used_cols());
@@ -404,15 +510,22 @@ CrossResult aca_plus(Index m, Index n, const Block& block, double tolerance, Ind
       take_row();
     }
     if (!s.significant(pivot_magnitude(row(j)))) {  // only rounding errors there
-      going = s.rank() > 0 ? verify() : explore();
+      going = look_around();
       continue;
     }
     small = s.add(i, j, row, col) <= limit * s.norm();
-    verified = verified && small;
-    ref_col.noalias() -= s.sum().last_u() * s.sum().last_w()(j_ref);
-    ref_row.noalias() -= s.sum().last_u()(i_ref) * s.sum().last_w();
-    if (s.col_used(j_ref)) going = new_column();
-    if (going && s.row_used(i_ref)) going = new_row();
+    if (!small) rounds = 0;
+    for (CrossReference<S>& r : cols) r.rest.noalias() -= s.sum().last_u() * s.sum().last_w()(r.at);
+    for (CrossReference<S>& r : rows) r.rest.noalias() -= s.sum().last_u()(r.at) * s.sum().last_w();
+    const auto leave = [](References& references, Index at) {
+      references.erase(std::remove_if(references.begin(), references.end(),
+                                      [&](const CrossReference<S>& r) { return r.at == at; }),
+                       references.end());
+    };
+    leave(cols, j);
+    leave(rows, i);
+    if (cols.empty()) going = new_column();
+    if (going && rows.empty()) going = new_row();
   }
   out = std::move(s).factors();
   return result;

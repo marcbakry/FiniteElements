@@ -179,7 +179,7 @@ TYPED_TEST(LinalgBlockDecomposition, ThreadsAndManyBlocks) {
     const BlockMatrix<S> copy = A.copy();
     const Matrix<S> one = solve<S>(std::move(A), factorization, b, options, 1);
     EXPECT_LE(test::relative_error<S>(Matrix<S>(a * one), b), test::eps<S>(20000));
-    options.threads = 0;
+    options.threads = 8;
     BlockMatrix<S> again = copy.copy();
     EXPECT_TRUE(test::same_results<S>(solve<S>(std::move(again), factorization, b, options, 0), one,
                                       test::eps<S>(20000)));

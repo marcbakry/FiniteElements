@@ -23,7 +23,7 @@ using C = std::complex<double>;
 template <class S, class Op, class Mass>
 S quotient_on_one(const Op& op, const Mass& mass, Index n) {
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   Matrix<S> a;
   Matrix<double> m;
   assemble(op, a, options);
@@ -105,7 +105,7 @@ TEST(BemDecay, CloseSpheres) {
   auto M = boundary_operator<double>(model, {{&p1}});
   M.add_local(0, Operator::value, 0, Operator::value);
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   Matrix<double> a, m;
   assemble(A, a, options);
   assemble(M, m);
@@ -133,7 +133,7 @@ TEST(BemDecay, BesideAnotherKernel) {
   auto L = boundary_operator<double>(model, {{&p0}});
   L.add(0, val, 0, val, Side::inside, laplace());
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   assemble(A, both, options);
   assemble(S, alone, options);
   assemble(L, plain, options);

@@ -28,7 +28,7 @@ TEST(LinalgThreads, EveryTaskRunsOnce) {
 TEST(LinalgThreads, SeveralThreadsTakePart) {
   if (std::thread::hardware_concurrency() < 2) GTEST_SKIP() << "one hardware thread";
   std::vector<std::thread::id> ids(64);
-  detail::parallel_for(64, detail::worker_count(0, "test"), [&](Index i) {
+  detail::parallel_for(64, 4, [&](Index i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
     ids[static_cast<std::size_t>(i)] = std::this_thread::get_id();
   });

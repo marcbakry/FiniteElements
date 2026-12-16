@@ -59,7 +59,7 @@ Solution<Model> solve(const MaxwellFormulation<Model>& f, bool with_condition = 
   Solution<Model> s;
   Matrix<std::complex<typename Model::Real>> A;
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   assemble(f.op(), A, options);
   f.right_sides(s.right);
   s.x = A.partialPivLu().solve(s.right);

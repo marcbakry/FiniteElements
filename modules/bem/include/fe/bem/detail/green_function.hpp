@@ -34,4 +34,22 @@ std::optional<GreenFunction> green_function(const ModifiedHelmholtz<T, SpaceDim>
   return GreenFunction{std::complex<double>(0, double(k.screening())), k.part()};
 }
 
+/// True for the kernels with K(y, x) = -K(x, y), such as the gradient of a function of |x - y|.
+template <class Kernel>
+bool is_odd(const Kernel&) {
+  return false;
+}
+template <class T, int SpaceDim>
+bool is_odd(const Laplace<T, SpaceDim>& k) {
+  return k.part() == KernelPart::gradient_x;
+}
+template <class T, int SpaceDim>
+bool is_odd(const Helmholtz<T, SpaceDim>& k) {
+  return k.part() == KernelPart::gradient_x;
+}
+template <class T, int SpaceDim>
+bool is_odd(const ModifiedHelmholtz<T, SpaceDim>& k) {
+  return k.part() == KernelPart::gradient_x;
+}
+
 }  // namespace fe::detail

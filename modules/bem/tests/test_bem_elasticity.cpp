@@ -70,7 +70,7 @@ double representation_residual(const Model& model, const FunctionSpace<double, S
   K.add(0, Operator::value, 0, Operator::value, Side::inside, family(KernelPart::normal_y));
   K.add_local(0, Operator::value, 0, Operator::value, S(0.5));
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   Matrix<S> v, k;
   assemble(V, v, options);
   assemble(K, k, options);
@@ -117,7 +117,7 @@ TEST(BemElasticity, RigidMotions) {
     auto M = boundary_operator<double>(model, {{&p1, 3}});
     M.add_local(0, Operator::value, 0, Operator::value, 0.5);
     MatrixOptions options;
-    options.threads = 0;
+    options.threads = 8;
     Matrix<double> k, m;
     assemble(K, k, options);
     assemble(M, m);

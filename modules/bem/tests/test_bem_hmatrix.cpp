@@ -54,10 +54,10 @@ Mesh<T, 2, 3> row_of_spheres(int count, int level, int order) {
   });
 }
 
-/// Small clusters, for meshes of a few hundred cells, on every thread.
+/// Small clusters, for meshes of a few hundred cells, on 8 threads.
 MatrixOptions fine(double tolerance = 1e-4, int leaf_size = 12) {
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   options.hierarchical.tolerance = tolerance;
   options.clusters.leaf_size = leaf_size;
   return options;
@@ -66,7 +66,7 @@ MatrixOptions fine(double tolerance = 1e-4, int leaf_size = 12) {
 template <class S>
 Matrix<S> entries(const HMatrix<S>& A) {
   Matrix<S> m(A.rows(), A.cols());
-  A.multiply(S(1), Matrix<S>::Identity(A.cols(), A.cols()), S(0), m, 0);
+  A.multiply(S(1), Matrix<S>::Identity(A.cols(), A.cols()), S(0), m, 8);
   return m;
 }
 template <class S>
@@ -81,6 +81,22 @@ double distance_to(const Matrix<S>& a, const Matrix<S>& b) {
   return double((a - b).norm()) / double(b.norm());
 }
 
+/// The largest relative error of a low-rank block, in its own norm: the error of the whole matrix hides that of a few
+/// blocks.
+template <class S>
+double worst_block(const HMatrix<S>& A, const Matrix<S>& exact) {
+  const Matrix<S> difference = entries(A) - exact;
+  const auto& rows = detail::ClusterAccess::order(*detail::HAccess<S>::rows(A));
+  const auto& cols = detail::ClusterAccess::order(*detail::HAccess<S>::cols(A));
+  double worst = 0;
+  for (const auto* leaf : detail::HAccess<S>::leaves(A)) {
+    if (leaf->kind != detail::HKind::low_rank || leaf->zero()) continue;
+    const IndexVector i = rows.segment(leaf->i, leaf->m), j = cols.segment(leaf->j, leaf->n);
+    worst = std::max(worst, double(Matrix<S>(difference(i, j)).norm()) / double(Matrix<S>(exact(i, j)).norm()));
+  }
+  return worst;
+}
+
 /// Assembles an operator into an H-matrix and compares it to its dense matrix, which is returned.
 template <class S, class Model>
 Matrix<S> check(const std::string& name, const BoundaryOperator<S, Model>& op, const MatrixOptions& options = fine(),
@@ -89,11 +105,13 @@ Matrix<S> check(const std::string& name, const BoundaryOperator<S, Model>& op, c
   assemble(op, reference, options);
   HMatrix<S> H;
   assemble(op, H, options);
-  const double error = distance_to(entries(H), reference);
-  std::printf("%-46s %5d x %5d: %3.0f %% of the memory, %4d low-rank blocks, error %.1e for %.0e\n", name.c_str(),
-              int(op.rows()), int(op.cols()), 100 * H.compression(), low_rank_blocks(H), error,
-              options.hierarchical.tolerance);
-  EXPECT_LT(error, 1.2 * options.hierarchical.tolerance) << name;  // the criterion of ACA+ is an estimate
+  const double error = distance_to(entries(H), reference), worst = worst_block(H, reference);
+  std::printf("%-46s %5d x %5d: %3.0f %% of the memory, %4d low-rank blocks, error %.1e for %.0e, %.1e in a block\n",
+              name.c_str(), int(op.rows()), int(op.cols()), 100 * H.compression(), low_rank_blocks(H), error,
+              options.hierarchical.tolerance, worst);
+  EXPECT_LT(error, options.hierarchical.tolerance) << name;
+  if (options.hierarchical.method != LowRank::aca)  // its criterion is an estimate
+    EXPECT_LT(worst, 1.5 * options.hierarchical.tolerance) << name;
   EXPECT_GE(low_rank_blocks(H), distant) << name;
   if (distant > 0) EXPECT_LT(H.compression(), 1) << name;
   return reference;
@@ -166,6 +184,27 @@ TEST(BemHMatrix, VectorOperators) {
   for (const int leaf_size : {18, 48})
     for (const double tolerance : {1e-3, 1e-4})
       check<double>("elastostatics, 3 copies of P1", U, fine(tolerance, leaf_size));
+}
+
+TEST(BemHMatrix, BlocksWithSeveralParts) {
+  // Blocks whose parts hardly see each other: the tangential directions of the currents on the faces of a cube, and the
+  // unknowns of a system between distant spheres. Each of them once had an error of 4 % to 36 % for 1e-4.
+  const auto cube = test::quadrangle_cube<double>(10, 1, false);
+  const auto waves = between<double, 3>(cube, 3);
+  const FunctionSpace<double, 2, 3> rt(cube, Family::RT, 0);
+  auto K = boundary_operator<C>(waves, {{&rt}});
+  K.add(0, val, 0, val, Side::outside, helmholtz(KernelPart::gradient_x), C(1), Product::cross);
+  for (const double tolerance : {1e-3, 1e-4}) check<C>("K, RT_0, cube", K, fine(tolerance, 24));
+  const auto spheres = row_of_spheres<double>(7, 1, 2);
+  const auto around = between<double, 3>(spheres, 3);
+  const FunctionSpace<double, 2, 3> p0(spheres, Family::DG, 0), p1(spheres, Family::Lagrange, 1);
+  auto system = boundary_operator<C>(around, {{&p1}, {&p0}});
+  system.add(0, Operator::curlS, 0, Operator::curlS, Side::outside, helmholtz())
+      .add(0, val, 0, val, Side::outside, helmholtz(KernelPart::normals), C(-9))
+      .add(0, val, 1, val, Side::outside, helmholtz(KernelPart::normal_x))
+      .add(1, val, 0, val, Side::outside, helmholtz(KernelPart::normal_y))
+      .add(1, val, 1, val, Side::outside, helmholtz());
+  for (const double tolerance : {1e-3, 1e-4}) check<C>("W, K', K and V, 7 spheres", system, fine(tolerance, 12));
 }
 
 TEST(BemHMatrix, InThePlane) {
@@ -325,9 +364,9 @@ TEST(BemHMatrix, LowRankBlocksFromTheEntries) {
     const auto g = block_generator(*op);
     Matrix<C> block(top.size(), bottom.size());
     g->entries(top, bottom, block);
-    bool single = true;
+    bool few = true;  // single rows and columns, and the entries that check them
     const auto part = generator<C>(top.size(), bottom.size(), [&](IndexList r, IndexList c, MatrixOut<C> out) {
-      single = single && (r.size() == 1) != (c.size() == 1);
+      few = few && ((r.size() == 1) != (c.size() == 1) || r.size() * c.size() <= 256);
       g->entries(IndexVector(top(r)), IndexVector(bottom(c)), out);
     });
     for (const double tolerance : {1e-3, 1e-5}) {
@@ -337,7 +376,7 @@ TEST(BemHMatrix, LowRankBlocksFromTheEntries) {
       const double error = distance_to(entries(H), block);
       std::printf("%s, tolerance %.0e: %.0f %% of the memory, error %.1e\n", op == &V ? "V" : "W", tolerance,
                   100 * H.compression(), error);
-      EXPECT_TRUE(single);
+      EXPECT_TRUE(few);
       EXPECT_EQ(low_rank_blocks(H), 1);
       EXPECT_LT(error, 1.2 * tolerance);  // the criterion of ACA+ is an estimate
     }
@@ -443,7 +482,7 @@ TEST(BemHMatrix, BlocksOfABlockMatrix) {
   EXPECT_EQ(blocks.format(2, 3), Format::hierarchical);
   const auto matrix = [&](const BlockMatrix<C>& b) {
     Matrix<C> m(b.rows(), b.cols());
-    b.multiply(C(1), Matrix<C>::Identity(b.cols(), b.cols()), C(0), m, 0);
+    b.multiply(C(1), Matrix<C>::Identity(b.cols(), b.cols()), C(0), m, 8);
     return m;
   };
   EXPECT_LT(distance_to(matrix(blocks), A), 1e-4);

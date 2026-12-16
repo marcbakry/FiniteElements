@@ -64,7 +64,7 @@ TEST(BemOperators, LaplaceSphere) {
     auto W = boundary_operator<double>(s.model, {{&s.p1}});
     W.add(0, Operator::curlS, 0, Operator::curlS, Side::inside, laplace());
     MatrixOptions options;
-    options.threads = 0;
+    options.threads = 8;
     Matrix<double> v, k, w;
     assemble(V, v, options);
     assemble(K, k, options);
@@ -171,7 +171,7 @@ TEST(BemOperators, HelmholtzSphere) {
     V.add(0, Operator::value, 0, Operator::value, Side::inside, Helmholtz<double, 3>(k));
     Matrix<C> v;
     MatrixOptions options;
-    options.threads = 0;
+    options.threads = 8;
     assemble(V, v, options);
     const C exact = std::sin(k) * std::exp(C(0, 1) * k) / k;
     const double error = std::abs(quotient(v, s.mass, s.one) - exact) / std::abs(exact);
@@ -298,7 +298,7 @@ TEST(BemOperators, CloseInterfaces) {
   auto M = boundary_operator<double>(model, {{&p1}});
   M.add_local(0, Operator::value, 0, Operator::value);
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   Matrix<double> v, k, m;
   assemble(A, v, options);
   assemble(B, k, options);
@@ -382,7 +382,7 @@ TEST(BemOperators, StoragesAndThreads) {
   Matrix<C> one;
   assemble(V, one);
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   Matrix<C> all;
   assemble(V, all, options);
   EXPECT_TRUE(all == one);

@@ -32,7 +32,7 @@ using test::LayeredBody;
 
 EvaluationOptions parallel() {
   EvaluationOptions o;
-  o.threads = 0;
+  o.threads = 8;
   return o;
 }
 
@@ -41,7 +41,7 @@ auto solve(const Formulation& f) {
   using S = typename Formulation::Complex;
   Matrix<S> A, B;
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   assemble(f.op(), A, options);
   f.right_sides(B);
   return Matrix<S>(A.partialPivLu().solve(B));

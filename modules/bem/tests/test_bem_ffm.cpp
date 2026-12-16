@@ -33,7 +33,7 @@ using test::pi;
 
 EvaluationOptions dense() {
   EvaluationOptions o;
-  o.threads = 0;
+  o.threads = 8;
   return o;
 }
 EvaluationOptions fast(double tolerance = 1e-6) {
@@ -378,7 +378,7 @@ template <class Formulation>
 Matrix<C> solve(const Formulation& f) {
   Matrix<C> A, B;
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   assemble(f.op(), A, options);
   f.right_sides(B);
   return A.partialPivLu().solve(B);

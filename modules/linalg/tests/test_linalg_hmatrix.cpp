@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <mutex>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -201,25 +202,149 @@ TYPED_TEST(LinalgHMatrix, PartsThatDoNotMeet) {
       for (const LowRank method : {LowRank::aca_plus, LowRank::svd}) {
         options.hierarchical.method = method;
         const HMatrix<S> A(rows, cols, g, options);
-        // The criterion of ACA+ is an estimate, from one row and one column.
+        // The criterion of ACA+ is an estimate.
         EXPECT_LT(distance_to(entries(A), matrix_of(g)), method == LowRank::svd ? 1e-3 : 2e-3)
             << groups << " groups, kind " << kind << ", method " << int(method);
       }
     }
 }
 
-/// The rows and the columns of a matrix, for the crosses.
+TYPED_TEST(LinalgHMatrix, PartsAlikeAtFirstOrder) {
+  // Two clusters so far from each other that every row of the block looks the same at first, while the details of each
+  // group are its own, as for the unknowns of a system between two distant surfaces. The references may all be in one
+  // group: only the entries that check the crosses see the details of the others.
+  using S = TypeParam;
+  const Eigen::Matrix3Xd x = test::sphere_points(420), y = test::sphere_points(420, 5);
+  MatrixOptions options = h_options(1e-3);
+  options.clusters.leaf_size = 420;
+  const auto rows = tree_of<S>(x, options.clusters), cols = tree_of<S>(y, options.clusters);
+  for (const int groups : {2, 3, 4})
+    for (const double detail_size : {0.3, 0.03}) {
+      const auto g = test::entries_of<S>(420, 420, [&](Index i, Index j) {
+        const Eigen::Vector3d d = x.col(i) - y.col(j);
+        return C(1 + (i % groups == j % groups ? detail_size * d(i % groups % 3) * 5 / d.norm() : 0));
+      });
+      const HMatrix<S> A(rows, cols, g, options);
+      EXPECT_LT(test::worst_block(A, matrix_of(g)), 2e-3) << groups << " groups, details of size " << detail_size;
+    }
+}
+
+/// A matrix as a block, for the crosses.
 template <class S>
-struct RowsAndColumns {
+struct WholeBlock {
   Matrix<S> a;
   void row(Index i, Vector<S>& out) const { out = a.row(i).transpose(); }
   void col(Index j, Vector<S>& out) const { out = a.col(j); }
+  void entries(const IndexVector& rows, const IndexVector& cols, Matrix<S>& out) const { out = a(rows, cols); }
 };
+
+/// The relative error of ACA+ on a matrix, after the truncation.
+template <class S>
+double error_of_crosses(const Matrix<S>& a, double tolerance) {
+  const WholeBlock<S> block{a};
+  detail::LowRankFactors<S> f;
+  detail::aca_plus<S>(a.rows(), a.cols(), block, tolerance / 3, std::min(a.rows(), a.cols()), f);
+  detail::truncate(f, tolerance, 0);
+  return double((a - f.u * f.v.adjoint()).norm() / a.norm());
+}
+
+TYPED_TEST(LinalgHMatrix, ManyParts) {
+  // Up to 7 groups of the same size that see only each other, or hardly more, in blocks of any shape: the references find
+  // them one after the other.
+  using S = TypeParam;
+  std::mt19937 random(5);
+  const auto uniform = [&] { return double(random()) / 4294967296.0; };
+  for (int groups = 2; groups <= 7; ++groups)
+    for (int kind = 0; kind < 8; ++kind) {
+      const Index m = 60 + 40 * (kind % 4), n = 300 - 30 * (kind % 4);
+      const double coupling = kind < 4 ? 0 : 0.02;
+      Eigen::Matrix3Xd x(3, m), y(3, n);
+      for (Index i = 0; i < m; ++i) x.col(i) << uniform(), uniform(), uniform();
+      for (Index j = 0; j < n; ++j) y.col(j) << 2.5 + uniform(), uniform(), uniform();
+      Matrix<S> a(m, n);
+      for (Index j = 0; j < n; ++j)
+        for (Index i = 0; i < m; ++i) {
+          const Index gi = kind % 2 ? i % groups : i * groups / m, gj = kind % 2 ? j % groups : j * groups / n;
+          const double r = (x.col(i) - y.col(j)).norm();
+          a(i, j) = S(RealOf<S>(gi == gj ? 1 / r : coupling * (x(gi % 3, i) - y(gj % 3, j)) / (r * r)));
+        }
+      for (const double tolerance : {1e-3, 1e-4})
+        EXPECT_LT(error_of_crosses<S>(a, tolerance), 2 * tolerance) << groups << " groups, kind " << kind;
+    }
+}
+
+TYPED_TEST(LinalgHMatrix, AFewEntriesInABlockOfZeros) {
+  // The four places where ACA+ looks for an entry are zero, and the check finds the part that is not.
+  using S = TypeParam;
+  Matrix<S> a = Matrix<S>::Zero(200, 200);
+  a.block(110, 110, 20, 20) = test::random_matrix<S>(20, 2, 1) * test::random_matrix<S>(2, 20, 2);
+  EXPECT_LT(error_of_crosses<S>(a, 1e-4), 1e-4);
+}
+
+TEST(LinalgCrosses, NoiseAroundTheTolerance) {
+  // A matrix of low rank, and a noise of about the tolerance. In these two cases, the check finds the rest of the block
+  // too large where the references find it small enough: the approximation must go on from there, and end.
+  for (const auto& [seed, level] : {std::pair<unsigned, double>{4112, 0.6}, {4318, 0.7}}) {
+    std::mt19937 generator(seed);
+    const auto random = [&](Index rows, Index cols) {
+      Matrix<double> a(rows, cols);
+      for (Index k = 0; k < a.size(); ++k) a.data()[k] = 2 * (double(generator()) / 4294967296.0) - 1;
+      return a;
+    };
+    const Index m = 72, n = 94;
+    const Matrix<double> left = random(m, 3), right = random(3, n), noise = random(m, n);
+    const Matrix<double> low = left * right;
+    const double tolerance = 1e-3, size = level * tolerance / 3 * low.norm() / noise.norm();
+    EXPECT_LT(error_of_crosses<double>(low + size * noise, tolerance), tolerance) << seed;
+  }
+}
+
+TEST(LinalgCrosses, PositionsSpreadOverABlock) {
+  for (const Index n : {1, 5, 8, 9, 17, 1000})
+    for (const Index count : {1, 8, 16}) {
+      IndexVector at = detail::spread_positions(count, n);
+      ASSERT_EQ(at.size(), std::min(count, n));
+      std::sort(at.data(), at.data() + at.size());
+      EXPECT_GE(at(0), 0);
+      EXPECT_LT(at(at.size() - 1), n);
+      for (Index k = 1; k < at.size(); ++k) EXPECT_GT(at(k), at(k - 1));  // different ones
+      if (n == 1000 && count == 16) {
+        for (Index k = 1; k < count; ++k) EXPECT_LT(at(k) - at(k - 1), 150);  // and no large gap
+      }
+    }
+}
+
+TYPED_TEST(LinalgHMatrix, RowsLikeNoReference) {
+  // Rows 0 to 9 follow one vector and rows 10 to 19 another one, which is orthogonal to it; row 20 is tiny.
+  using S = TypeParam;
+  using Reference = detail::CrossReference<S>;
+  Matrix<S> u = Matrix<S>::Zero(21, 2), w = Matrix<S>::Zero(30, 2);
+  for (Index i = 0; i < 10; ++i) u(i, 0) = S(RealOf<S>(1 + i)), u(10 + i, 1) = S(RealOf<S>(5));
+  u(20, 1) = S(RealOf<S>(1e-3));
+  for (Index j = 0; j < 15; ++j) w(j, 0) = S(1), w(15 + j, 1) = S(1);
+  if constexpr (test::is_complex<S>)  // phases, whose squares cancel
+    for (Index j = 0; j < 30; ++j) w.row(j) *= std::polar(RealOf<S>(1), RealOf<S>(2 * 3.14159265358979 * double(j) / 15));
+  std::vector<char> used(21, 0);
+  const Reference first{3, {}}, second{12, {}};
+  EXPECT_GE(detail::least_alike<S>(u, w, used, {first}), 10);
+  EXPECT_LT(detail::least_alike<S>(u, w, used, {first}), 20);
+  EXPECT_LT(detail::least_alike<S>(u, w, used, {second}), 10);
+  EXPECT_EQ(detail::least_alike<S>(u, w, used, {first, second}), -1);
+  std::fill(used.begin() + 10, used.begin() + 20, char(1));
+  EXPECT_EQ(detail::least_alike<S>(u, w, used, {first}), -1);  // those that are left are alike, or tiny
+  // Rows at 30 degrees are alike, and rows at 60 degrees are not.
+  for (const double degrees : {30.0, 60.0}) {
+    Matrix<S> two(2, 2);
+    const RealOf<S> angle = RealOf<S>(degrees * 3.14159265358979 / 180);
+    two << S(1), S(0), S(std::cos(angle)), S(std::sin(angle));
+    EXPECT_EQ(detail::least_alike<S>(two, w, {0, 0}, {Reference{0, {}}}), degrees < 45 ? -1 : 1);
+  }
+}
 
 TYPED_TEST(LinalgHMatrix, NormAndResidualsOfTheCrosses) {
   using S = TypeParam;
-  const RowsAndColumns<S> block{test::random_matrix<S>(60, 45, 3)};
-  detail::Crosses<S, RowsAndColumns<S>> crosses(60, 45, block);
+  const WholeBlock<S> block{test::random_matrix<S>(60, 45, 3)};
+  detail::Crosses<S, WholeBlock<S>> crosses(60, 45, block);
   Vector<S> row, col;
   for (const auto& [i, j] : {std::pair<Index, Index>{3, 7}, {40, 2}, {12, 44}, {59, 0}, {20, 20}}) {
     crosses.residual_row(i, row);
@@ -278,15 +403,19 @@ TYPED_TEST(LinalgHMatrix, FactorsGrowByBlocks) {
 
 TYPED_TEST(LinalgHMatrix, OneRowAndOneColumnPerCross) {
   // A distant block is asked for by single rows and single columns, about one of each per cross: the references of ACA+
-  // cost one more of each, and those that a pivot uses are not asked for again, but replaced.
+  // cost one more of each, and those that a pivot uses are not asked for again, but replaced. A few entries check it.
   using S = TypeParam;
   const Eigen::Matrix3Xd x = test::sphere_points(500), y = test::sphere_points(400, 4);
   const auto kernel = wave<S>(x, y, 3);
   std::vector<Index> all_rows, all_cols;  // those asked for
-  bool single = true;
+  Index checked = 0;
   const auto g = generator<S>(500, 400, [&](IndexList r, IndexList c, MatrixOut<S> out) {
-    single = single && (r.size() == 1) != (c.size() == 1);
-    (r.size() == 1 ? all_rows : all_cols).push_back(r.size() == 1 ? r[0] : c[0]);
+    if (r.size() == 1)
+      all_rows.push_back(r[0]);
+    else if (c.size() == 1)
+      all_cols.push_back(c[0]);
+    else
+      checked += r.size() * c.size();
     kernel.entries(r, c, out);
   });
   ClusterOptions one;  // a single block
@@ -296,16 +425,19 @@ TYPED_TEST(LinalgHMatrix, OneRowAndOneColumnPerCross) {
     MatrixOptions options = h_options(tolerance_for<S>(1e-6), 1);
     options.hierarchical.method = method;
     options.hierarchical.recompress = false;  // the rank is the number of crosses
-    all_rows.clear(), all_cols.clear();
+    all_rows.clear(), all_cols.clear(), checked = 0;
     const HMatrix<S> A(rows, cols, g, options);
     const Index rank = census(A).rank;
-    EXPECT_TRUE(single);
+    // The zeros of the real part of a wave make rows that are not alike: the block seems to have several parts.
+    const bool parts = !test::is_complex<S>;
+    const Index side = parts ? detail::cross_check_parts : detail::cross_check;
+    EXPECT_EQ(checked, method == LowRank::aca ? 0 : side * side);
     EXPECT_GT(rank, 5);
     EXPECT_LT(distance_to(entries(A), matrix_of(kernel)), 3 * tolerance_for<S>(1e-6)) << int(method);
     std::printf("method %d: %d crosses, %d rows, %d columns\n", int(method), int(rank), int(all_rows.size()),
                 int(all_cols.size()));
-    EXPECT_LE(Index(all_rows.size()), rank + 3) << int(method);
-    EXPECT_LE(Index(all_cols.size()), rank + 3) << int(method);
+    EXPECT_LE(Index(all_rows.size()), rank + (parts ? 3 : 1)) << int(method);
+    EXPECT_LE(Index(all_cols.size()), rank + (parts ? 3 : 1)) << int(method);
     for (std::vector<Index>* asked : {&all_rows, &all_cols}) {  // none twice
       std::sort(asked->begin(), asked->end());
       EXPECT_EQ(std::adjacent_find(asked->begin(), asked->end()), asked->end()) << int(method);
@@ -399,7 +531,7 @@ TYPED_TEST(LinalgHMatrix, Products) {
   Matrix<S> one = Y0, all = Y0, three = Y0;
   A.multiply(alpha, X, beta, one, 1);
   A.multiply(alpha, X, beta, three, 3);
-  A.multiply(alpha, X, beta, all, 0);
+  A.multiply(alpha, X, beta, all, 8);
   EXPECT_LT(distance_to(one, Matrix<S>(alpha * a * X + beta * Y0)), test::eps<S>(200));
   EXPECT_TRUE(test::same_results(one, all, test::eps<S>(100)));
   EXPECT_TRUE(test::same_results(one, three, test::eps<S>(100)));
@@ -408,7 +540,7 @@ TYPED_TEST(LinalgHMatrix, Products) {
   A.multiply(S(1), X, S(0), nan);
   EXPECT_LT(distance_to(nan, Matrix<S>(a * X)), test::eps<S>(200));
   Matrix<S> large = Matrix<S>::Zero(1200, 9);
-  A.multiply(S(1), X.leftCols(1), S(1), large.block(50, 3, 1100, 1), 0);
+  A.multiply(S(1), X.leftCols(1), S(1), large.block(50, 3, 1100, 1), 8);
   EXPECT_LT(distance_to(Matrix<S>(large.block(50, 3, 1100, 1)), Matrix<S>(a * X.leftCols(1))), test::eps<S>(200));
   EXPECT_EQ(large.topRows(50).norm() + large.bottomRows(50).norm() + large.leftCols(3).norm(), R(0));
   Matrix<S> none(1100, 0);
@@ -481,7 +613,7 @@ TYPED_TEST(LinalgHMatrix, Residence) {
     EXPECT_EQ(B.memory(), A.memory());
     Matrix<S> Y(1500, 3), Z(1500, 3);
     A.multiply(S(1), X, S(0), Y);
-    B.multiply(S(1), X, S(0), Z, 0);
+    B.multiply(S(1), X, S(0), Z, 8);
     EXPECT_LT(distance_to(Z, Y), test::eps<S>(50));
     EXPECT_LT(distance_to(entries(B), a), test::eps<S>(50));
   }
@@ -561,6 +693,82 @@ TYPED_TEST(LinalgHMatrix, Gmres) {
   options.tolerance = std::is_same_v<RealOf<S>, float> ? 1e-5 : 1e-10;
   for (const GmresResult& r : gmres(A, B, Y, nullptr, options)) EXPECT_TRUE(r.converged);
   EXPECT_LT(distance_to(Y, X), 10 * options.tolerance);
+}
+
+TYPED_TEST(LinalgHMatrix, SymmetricMatrix) {
+  using S = TypeParam;
+  const Index n = 700;
+  const Eigen::Matrix3Xd x = test::sphere_points(n);
+  const auto tree = tree_of<S>(x);
+  // Symmetric, and not Hermitian for the complex types: a conjugate too many would show.
+  std::atomic<long long> asked{0};
+  const auto g = generator<S>(n, n, [&](IndexList r, IndexList c, MatrixOut<S> out) {
+    asked += r.size() * c.size();
+    for (Index j = 0; j < c.size(); ++j)
+      for (Index i = 0; i < r.size(); ++i) {
+        const double d = (x.col(r[i]) - x.col(c[j])).norm();
+        const C value = std::exp(C(0, 3 * d)) / (d + 0.1);
+        if constexpr (test::is_complex<S>)
+          out(i, j) = S(value);
+        else
+          out(i, j) = S(value.real());
+      }
+  });
+  const Matrix<S> exact = matrix_of(g);
+  for (const LowRank method : {LowRank::aca, LowRank::aca_plus, LowRank::svd})
+    for (const bool on_disk : {false, true}) {
+      MatrixOptions options = h_options(1e-3);
+      options.hierarchical.method = method;
+      if (on_disk) options.memory.residence = Residence::out_of_core;
+      asked = 0;
+      const HMatrix<S> plain(tree, tree, g, options);
+      const long long whole = asked;
+      options.hierarchical.symmetric = true;
+      asked = 0;
+      const HMatrix<S> A(tree, tree, g, options);
+      EXPECT_LT(double(asked), 0.6 * double(whole)) << int(method);  // the diagonal blocks are whole
+      const Matrix<S> a = entries(A);
+      EXPECT_LT(distance_to(a, exact), 1.2e-3) << int(method);
+      EXPECT_LT((a - a.transpose()).norm(), test::eps<S>(100) * a.norm()) << int(method);
+      EXPECT_EQ(A.in_core(), !on_disk);
+      options.threads = 1;
+      EXPECT_EQ(entries(HMatrix<S>(tree, tree, g, options)), a);
+    }
+  // A rule of the user that only accepts the blocks of one side of the diagonal: those of the other side are cut down to
+  // the leaves, and have no twin, or one of another size at the same place.
+  MatrixOptions options = h_options(1e-3);
+  options.hierarchical.symmetric = true;
+  options.hierarchical.admissible = [](const Box& r, const Box& c) {
+    const double d = detail::distance(r, c);
+    return r.lower.sum() < c.lower.sum() && d > 0 && std::min(detail::diameter(r), detail::diameter(c)) <= 2 * d;
+  };
+  ClusterOptions leaves;
+  leaves.leaf_size = 20;
+  const auto fine_tree = tree_of<S>(x, leaves);
+  const HMatrix<S> one_side(fine_tree, fine_tree, g, options);
+  EXPECT_LT(distance_to(entries(one_side), exact), 1.2e-3);
+  Index alone = 0;
+  const auto leaves_of = HAccess<S>::leaves(one_side);
+  for (const HBlock<S>* a : leaves_of)
+    alone += std::none_of(leaves_of.begin(), leaves_of.end(), [&](const HBlock<S>* b) {
+      return a->i == b->j && a->j == b->i && a->m == b->n && a->n == b->m;
+    });
+  EXPECT_GT(alone, 0);
+  // The same clusters in two trees, and other clusters.
+  options = h_options(1e-3);
+  options.hierarchical.symmetric = true;
+  EXPECT_LT(distance_to(entries(HMatrix<S>(tree, tree_of<S>(x), g, options)), exact), 1.2e-3);
+  EXPECT_THROW(HMatrix<S>(tree, fine_tree, g, options), std::invalid_argument);
+  // The warning of the largest rank counts the blocks of both sides.
+  std::vector<std::string> warnings;
+  set_warning_handler([&](std::string_view message) { warnings.emplace_back(message); });
+  options.hierarchical.max_rank = 2;
+  const HMatrix<S> limited(tree, tree, g, options);
+  options.hierarchical.symmetric = false;
+  const HMatrix<S> limited_too(tree, tree, g, options);
+  set_warning_handler([](std::string_view message) { std::fprintf(stderr, "%s\n", std::string(message).c_str()); });
+  ASSERT_EQ(warnings.size(), 2u);
+  EXPECT_EQ(warnings[0], warnings[1]);
 }
 
 TYPED_TEST(LinalgHMatrix, EmptyAndErrors) {

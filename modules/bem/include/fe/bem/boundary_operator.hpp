@@ -40,22 +40,30 @@ struct BoundaryField {
 /// The rules of the double integrals. Every value can be changed; these are the defaults. The degrees and the numbers of
 /// points are those for functions of degree up to 2. Beyond, the assembly raises them for each pair of spaces: with e
 /// the mean degree of the two spaces (rounded up) minus 2, it adds e to singular_order and 2 e to degree and
-/// near_degree, which keeps about the same accuracy.
+/// near_degree, which keeps about the same accuracy. Those of the far pairs and of the pairs with a common vertex
+/// (singular_order[2]) are for functions of degree up to 1, and grow in the same way from there.
 struct BemQuadrature {
   /// Exactness degree of the rules of module 0 on each cell, for the distant pairs of cells.
   int degree = 4;
   /// Exactness degree for the pairs closer than `near` times the larger diameter but more than half of it apart.
   int near_degree = 8;
   double near = 2;
+  /// Exactness degree for the pairs of cells of a surface at least `far` times the larger diameter apart, on the cells
+  /// where it integrates the functions as `degree` does, to 1e-4: flat ones, or curved ones that are small for their
+  /// curvature. The other pairs keep `degree`, as they all do when far_degree is not below it. Not for lines, nor for
+  /// potentials.
+  int far_degree = 2;
+  double far = 4;
   /// The pairs closer than half the larger diameter, which do not touch, are integrated by a tree of sub-pairs: the
   /// pairs of parts of the two cells closer than half their size are split into the pairs of their children (4
   /// triangles or quadrangles, 2 lines), at most `subdivisions` times, and the others get the rules of degree
   /// near_degree, as whole cells half their diameter apart.
   int subdivisions = 6;
-  /// Points per direction of the rules of the touching pairs: identical cells, a common edge, a common vertex.
-  std::array<int, 3> singular_order{5, 5, 5};
-  /// A rule of the user, replacing degree, near_degree and near for the pairs more than half a diameter apart: the
-  /// degree of the rules of a pair from its distance and the diameters of its cells.
+  /// Points per direction of the rules of the touching pairs: identical cells, a common edge, a common vertex. Two lines
+  /// with a common vertex are as close as two cells with a common edge, and take the second number.
+  std::array<int, 3> singular_order{5, 5, 4};
+  /// A rule of the user, replacing degree, near_degree, near and the rule of the far pairs for the pairs more than half
+  /// a diameter apart: the degree of the rules of a pair from its distance and the diameters of its cells.
   std::function<int(double distance, double test_diameter, double trial_diameter)> degree_rule;
 };
 
@@ -78,6 +86,8 @@ class KernelEval {
   virtual bool equals(const KernelEval& other) const = 0;
   /// The part of the Green function of -lap - k^2 that the kernel is, if any.
   virtual std::optional<GreenFunction> green() const = 0;
+  /// True if K(y, x) = -K(x, y).
+  virtual bool odd() const = 0;
 };
 
 /// One entry of the matrix M of a term at a point: (A_test v)_alpha M_{alpha beta} (A_trial u)_beta, with

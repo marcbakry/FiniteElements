@@ -95,7 +95,7 @@ double extinction(const std::vector<std::pair<C, C>>& materials, const std::vect
   }
   BlockMatrix<S> blocks;
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   assemble(Z, blocks, {Format::dense}, options);
   Matrix<S> z(Z.rows(), Z.cols());
   for (int r = 0; r < blocks.block_rows(); ++r)
@@ -210,7 +210,7 @@ double flow(const Mesh<T, SpaceDim - 1, SpaceDim>& screen) {
   auto M = boundary_operator<T>(model, {{&p1, 1, &basis}}, {{&p0}});
   M.add_local(0, Operator::value, 0, Operator::value);
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   Matrix<T> w, m;
   assemble(W, w, options);
   assemble(M, m);

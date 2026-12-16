@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <fstream>
+#include <map>
 #include <string>
 #include <utility>
 
@@ -122,6 +123,12 @@ class GeneratorBlock {
     generator_.entries(rows_, cols_.segment(j, 1), out);
     check(out);
   }
+  /// The entries between some rows and some columns.
+  void entries(const IndexVector& rows, const IndexVector& cols, Matrix<S>& out) const {
+    const IndexVector i = rows_(rows), j = cols_(cols);
+    generator_.entries(i, j, out);
+    check(out);
+  }
   void dense(Matrix<S>& out) const {
     out.resize(rows_.size(), cols_.size());
     generator_.entries(rows_, cols_, out);
@@ -183,6 +190,44 @@ bool build_leaf(const GeneratorBlock<S>& block, const HBlock<S>& leaf, const HOp
   }
   if (options.recompress) truncate(f, options.tolerance, options.max_rank);
   return accurate;
+}
+
+/// A leaf to compute, and the one that is its transpose in a symmetric matrix, or null.
+template <class S>
+struct LeafTask {
+  HBlock<S>*leaf, *transpose;
+};
+
+/// The leaves to compute, in the order of the list. In a symmetric matrix, those below the diagonal go with their
+/// transposes above it, except where a rule of the user cuts the two sides in different blocks.
+template <class S>
+std::vector<LeafTask<S>> leaf_tasks(const std::vector<HBlock<S>*>& leaves, bool symmetric) {
+  std::map<std::pair<Index, Index>, HBlock<S>*> below;  // by their first row and column
+  if (symmetric)
+    for (HBlock<S>* leaf : leaves)
+      if (leaf->i > leaf->j) below.emplace(std::make_pair(leaf->i, leaf->j), leaf);
+  std::vector<LeafTask<S>> tasks;
+  for (HBlock<S>* leaf : leaves) {
+    if (leaf->i > leaf->j) continue;
+    const auto twin = below.find({leaf->j, leaf->i});
+    const bool found = twin != below.end() && twin->second->m == leaf->n && twin->second->n == leaf->m;
+    tasks.push_back({leaf, found ? twin->second : nullptr});
+    if (found) below.erase(twin);
+  }
+  for (HBlock<S>* leaf : leaves)
+    if (leaf->i > leaf->j && (!symmetric || below.count({leaf->i, leaf->j}) > 0)) tasks.push_back({leaf, nullptr});
+  return tasks;
+}
+
+/// The factors of the transpose of a leaf: (U V^H)^T = conj(V) conj(U)^H.
+template <class S>
+LowRankFactors<S> transposed(const LowRankFactors<S>& f, HKind kind) {
+  LowRankFactors<S> t;
+  if (kind == HKind::dense)
+    t.u = f.u.transpose();
+  else
+    t.u = f.v.conjugate(), t.v = f.u.conjugate();
+  return t;
 }
 
 /// The bytes of the blocks to build, from the ranks of a sample of the low-rank ones: at most 32, spread over the list,
@@ -316,26 +361,33 @@ struct HAccess {
     if (rows->size() != generator.rows() || cols->size() != generator.cols())
       invalid_argument(std::string(where) + ": the cluster trees have " + size_text(rows->size(), cols->size()) +
                        " indices for a generator of " + size_text(generator.rows(), generator.cols()));
+    const bool symmetric = options.hierarchical.symmetric;
+    if (symmetric && !ClusterAccess::same(*rows, *cols))
+      invalid_argument(std::string(where) + ": the rows and the columns of a symmetric matrix must have the same clusters");
     const std::uint64_t budget = read_budget(options.memory, where);
     std::vector<Block*> list;
     HMatrix<S> A = zeros(std::move(rows), std::move(cols), options.hierarchical, &generator, list);
-    // The largest first, so that the last tasks of the parallel loop are short.
-    std::stable_sort(list.begin(), list.end(),
-                     [](const Block* a, const Block* b) { return a->m * a->n > b->m * b->n; });
+    const auto larger = [](const Block* a, const Block* b) { return a->m * a->n > b->m * b->n; };
+    std::stable_sort(list.begin(), list.end(), larger);
     const IndexVector& row_order = ClusterAccess::order(*A.rows_);
     const IndexVector& col_order = ClusterAccess::order(*A.cols_);
     std::uint64_t bytes = storage_bytes(A.rows(), A.cols(), sizeof(S));
     if (bytes > budget && options.memory.residence != Residence::out_of_core)
       bytes = estimated_bytes(list, row_order, col_order, generator, options.hierarchical, threads);
     if (A.root_ && goes_out_of_core(options.memory, bytes, budget, where)) to_disk(A, options.memory.folder);
+    std::vector<LeafTask<S>> tasks = leaf_tasks(list, symmetric);
+    // The largest first, so that the last tasks of the parallel loop are short.
+    std::stable_sort(tasks.begin(), tasks.end(),
+                     [&](const LeafTask<S>& a, const LeafTask<S>& b) { return larger(a.leaf, b.leaf); });
     std::atomic<Index> limited{0};
-    parallel_for(static_cast<Index>(list.size()), threads, [&](Index k) {
-      Block& leaf = *list[static_cast<std::size_t>(k)];
+    parallel_for(static_cast<Index>(tasks.size()), threads, [&](Index k) {
+      const auto& [leaf, transpose] = tasks[static_cast<std::size_t>(k)];
       HKind kind = HKind::low_rank;
       LowRankFactors<S> f;
-      if (!build_leaf(GeneratorBlock<S>(generator, row_order, col_order, leaf), leaf, options.hierarchical, kind, f))
-        ++limited;
-      store(leaf, kind, std::move(f));
+      if (!build_leaf(GeneratorBlock<S>(generator, row_order, col_order, *leaf), *leaf, options.hierarchical, kind, f))
+        limited += transpose ? 2 : 1;
+      if (transpose) store(*transpose, kind, transposed(f, kind));
+      store(*leaf, kind, std::move(f));
     });
     if (limited > 0)
       warn(std::string(where) + ": " + std::to_string(limited.load()) + " blocks out of " +

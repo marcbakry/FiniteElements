@@ -31,7 +31,7 @@ template <class Model>
 Matrix<std::complex<typename Model::Real>> solve(const AcousticFormulation<Model>& f) {
   Matrix<std::complex<typename Model::Real>> A, B;
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   assemble(f.op(), A, options);
   f.right_sides(B);
   return A.partialPivLu().solve(B);
@@ -54,7 +54,7 @@ template <class Model>
 double condition(const AcousticFormulation<Model>& f) {
   Matrix<C> A;
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   assemble(f.op(), A, options);
   const Eigen::VectorXd s = Eigen::BDCSVD<Eigen::MatrixXcd>(A).singularValues();
   return s(0) / s(s.size() - 1);

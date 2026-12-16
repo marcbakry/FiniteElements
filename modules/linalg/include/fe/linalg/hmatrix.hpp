@@ -40,8 +40,9 @@ class HMatrix {
   /// The matrix of a generator, whose rows and columns are the indices of the trees. The blocks are built in parallel
   /// on options.threads threads, and the result does not depend on their number. The build estimates its memory from a
   /// sample of its low-rank blocks when the dense matrix would not fit in the budget. Throws std::invalid_argument for
-  /// null trees, sizes that do not fit, invalid options, and entries that are not finite. Warns when blocks reach
-  /// options.hierarchical.max_rank before the tolerance.
+  /// null trees, sizes that do not fit, invalid options (such as a symmetric matrix whose rows and columns have other
+  /// clusters), and entries that are not finite. Warns when blocks reach options.hierarchical.max_rank before the
+  /// tolerance.
   HMatrix(std::shared_ptr<const Tree> rows, std::shared_ptr<const Tree> cols, const MatrixGenerator<S>& generator,
           const MatrixOptions& options = {});
 

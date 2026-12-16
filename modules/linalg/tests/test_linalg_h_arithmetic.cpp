@@ -229,7 +229,7 @@ TYPED_TEST(LinalgHArithmetic, OutOfCoreAndThreads) {
     return product;
   };
   const Matrix<S> one = entries(compute(A, options));
-  options.threads = 0;
+  options.threads = 8;
   EXPECT_TRUE(test::same_results(one, entries(compute(A, options)), test::eps<S>(1000)));
   options.memory = test::on_disk(folder.path());
   const HMatrix<S> disk = A.copy(options.memory);

@@ -340,7 +340,7 @@ TEST(BemPotentials, RightSidesAndThreads) {
   Matrix<double> all = Matrix<double>::Zero(40, 70), parallel = all, one = Matrix<double>::Zero(40, 1);
   evaluate(p, x, X, all);
   EvaluationOptions options;
-  options.threads = 0;
+  options.threads = 8;
   evaluate(p, x, X, parallel, options);
   EXPECT_TRUE(all == parallel);
   evaluate(p, x, X.col(50), one);
@@ -433,7 +433,7 @@ TEST(BemLocate, NestedAndDisjoint) {
   const auto x = along_x({0, 0.9, 1.2, 2, 2.39, 2.6, 2.9999, 3.0001, 4.5, 6.5, 100, -2, -3.01});
   EXPECT_EQ(locate_media(model, x), (Places{2, 2, 1, 3, 3, 1, 1, 0, 0, 4, 0, 1, 0}));
   EvaluationOptions options;
-  options.threads = 0;
+  options.threads = 8;
   EXPECT_EQ(locate_media(model, x, options), locate_media(model, x));
 }
 

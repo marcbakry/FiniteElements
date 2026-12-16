@@ -12,6 +12,7 @@
 #include "fe/bem/boundary_operator.hpp"
 #include "fe/bem/detail/block_assembly.hpp"
 #include "fe/bem/detail/operator_generator.hpp"
+#include "fe/bem/detail/symmetry.hpp"
 #include "fe/linalg/block_matrix.hpp"
 #include "fe/linalg/dense_matrix.hpp"
 #include "fe/linalg/detail/budget.hpp"
@@ -30,7 +31,8 @@ namespace fe {
 ///   the centres of the supports of the functions, and the radii their half-sizes. The rows and the columns share their
 ///   tree when they have the same fields. The blocks far apart are compressed as options.hierarchical says, and are
 ///   zero where every kernel has decayed below its tolerance `negligible`. A filled one must have the trees that the
-///   operator builds with these options, and each block of the sum is truncated to the tolerance.
+///   operator builds with these options, and each block of the sum is truncated to the tolerance. Half of the blocks of
+///   a symmetric operator are computed: the assembly recognizes it, and does not read options.hierarchical.symmetric.
 /// The pairs of cells are integrated as the operator's BemQuadrature says, on options.threads threads, and the result
 /// is the same bits for any number of threads. The blocks whose fields have the same spaces share their integrals.
 template <class Scalar, class Model>
@@ -53,8 +55,9 @@ void assemble(const BoundaryOperator<Scalar, Model>& op, BlockMatrix<Scalar>& A,
 
 /// The block (test, trial) of an operator as a generator of module linalg, or the whole operator with -1 and -1: for an
 /// H-matrix on trees of the user, or a block of the user in a block matrix. It integrates the entries that it is asked
-/// for each time, and tells where the kernels that decay are negligible. The operator must outlive it. Throws
-/// std::invalid_argument for a field out of range.
+/// for each time, and tells where the kernels that decay are negligible. The operator must outlive it. An H-matrix built
+/// from it only knows a symmetric block when its options say so (HOptions::symmetric). Throws std::invalid_argument for
+/// a field out of range.
 template <class Scalar, class Model>
 std::shared_ptr<const MatrixGenerator<Scalar>> block_generator(const BoundaryOperator<Scalar, Model>& op, int test = -1,
                                                                int trial = -1);
@@ -134,7 +137,9 @@ void assemble(const BoundaryOperator<Scalar, Model>& op, HMatrix<Scalar>& A, con
   const auto [rows, cols] = detail::trees_of(generator, options.clusters);
   if (!empty && !detail::HAccess<Scalar>::has_trees(A, *rows, *cols))
     detail::invalid_argument("assemble: the H-matrix does not have the cluster trees that the operator builds");
-  HMatrix<Scalar> H(rows, cols, generator, options);
+  MatrixOptions build = options;
+  build.hierarchical.symmetric = detail::is_symmetric(op, -1, -1);
+  HMatrix<Scalar> H(rows, cols, generator, build);
   if (empty)
     A = std::move(H);
   else
@@ -228,6 +233,7 @@ void assemble(const BoundaryOperator<Scalar, Model>& op, BlockMatrix<Scalar>& A,
   std::uint64_t held = disk ? 0 : bytes;
   for (const auto& [i, j] : hierarchical) {
     rest.memory.budget = std::max<std::uint64_t>(budget > held ? budget - held : 0, 1);
+    rest.hierarchical.symmetric = detail::is_symmetric(op, i, j);
     const detail::OperatorGenerator<Scalar, Model> generator(op, i, j, threads);
     HMatrix<Scalar> block(tree_of(op.test(i)), tree_of(op.trial(j)), generator, rest);
     auto& to = detail::BlockAccess<Scalar>::block(A, i, j);

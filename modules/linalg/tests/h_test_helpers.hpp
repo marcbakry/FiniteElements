@@ -82,7 +82,7 @@ Matrix<S> matrix_of(const MatrixGenerator<S>& g) {
 template <class S>
 Matrix<S> entries(const HMatrix<S>& A) {
   Matrix<S> m(A.rows(), A.cols());
-  A.multiply(S(1), Matrix<S>::Identity(A.cols(), A.cols()), S(0), m, 0);
+  A.multiply(S(1), Matrix<S>::Identity(A.cols(), A.cols()), S(0), m, 8);
   return m;
 }
 
@@ -92,13 +92,30 @@ double distance_to(const Matrix<S>& a, const Matrix<S>& b) {
   return double((a - b).norm()) / double(b.norm());
 }
 
+/// The largest relative error of a low-rank block of an H-matrix, in the Frobenius norm of the block. The error of the
+/// whole matrix hides that of a few blocks.
+template <class S>
+double worst_block(const HMatrix<S>& A, const Matrix<S>& exact) {
+  const Matrix<S> difference = entries(A) - exact;
+  const auto& rows = detail::ClusterAccess::order(*detail::HAccess<S>::rows(A));
+  const auto& cols = detail::ClusterAccess::order(*detail::HAccess<S>::cols(A));
+  double worst = 0;
+  for (const auto* leaf : detail::HAccess<S>::leaves(A)) {
+    if (leaf->kind != detail::HKind::low_rank) continue;
+    const IndexVector i = rows.segment(leaf->i, leaf->m), j = cols.segment(leaf->j, leaf->n);
+    const double size = double(Matrix<S>(exact(i, j)).norm());
+    if (size > 0) worst = std::max(worst, double(Matrix<S>(difference(i, j)).norm()) / size);
+  }
+  return worst;
+}
+
 /// A tolerance that the precision of S can reach.
 template <class S>
 double tolerance_for(double tolerance) {
   return std::is_same_v<RealOf<S>, float> ? std::max(tolerance, 1e-3) : tolerance;
 }
 
-inline MatrixOptions h_options(double tolerance, int threads = 0) {
+inline MatrixOptions h_options(double tolerance, int threads = 8) {
   MatrixOptions o;
   o.threads = threads;
   o.hierarchical.tolerance = tolerance;

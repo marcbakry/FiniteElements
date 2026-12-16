@@ -25,7 +25,11 @@ class HypersingularByParts {
   explicit HypersingularByParts(Scalar wavenumber) : gradient_(wavenumber, KernelPart::gradient_x) {}
   int rows() const noexcept { return 1; }
   int cols() const noexcept { return SpaceDim == 3 ? 3 : 1; }
-  KernelInfo<T> info() const noexcept { return gradient_.info(); }
+  KernelInfo<T> info() const noexcept {
+    KernelInfo<T> info = gradient_.info();
+    info.difference_only = false;  // it reads n_x
+    return info;
+  }
   void operator()(const KernelPoints<T, SpaceDim>& p, MatrixOut<Scalar> values) const {
     Matrix<Scalar> g = Matrix<Scalar>::Zero(SpaceDim, p.d.cols());
     gradient_(p, g);

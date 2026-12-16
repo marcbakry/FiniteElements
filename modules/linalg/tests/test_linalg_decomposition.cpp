@@ -156,7 +156,7 @@ TYPED_TEST(LinalgDecomposition, ThreadsGiveTheSameBits) {
     options.tile = 300;
     const Matrix<S> one = solve<S>(a, b, kind, options, false, folder.path(), 1);
     EXPECT_LE(test::relative_error<S>(Matrix<S>(a * one), b), test::eps<S>(20000));
-    options.threads = 0;
+    options.threads = 8;
     EXPECT_TRUE(test::same_results<S>(solve<S>(a, b, kind, options, false, folder.path(), 0), one, test::eps<S>(20000)));
     options.threads = 3;
     EXPECT_TRUE(test::same_results<S>(solve<S>(a, b, kind, options, true, folder.path(), 5), one, test::eps<S>(20000)));

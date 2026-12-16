@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+
 #include <complex>
 #include <random>
 
@@ -207,6 +209,76 @@ TEST(BemKernels, ModifiedHelmholtz) {
   EXPECT_THROW((modified_helmholtz().kernel<double, 3>(Medium<C>::screened(0, C(2.5, 1)))), std::invalid_argument);
 }
 
+/// A kernel on a batch against the same pairs one by one, with the points and the values inside larger matrices.
+template <int D, class Kernel>
+void check_batches(const Kernel& kernel, const std::string& name) {
+  using S = typename Kernel::Scalar;
+  for (const Index n : {1, 63, 64, 65, 200}) {
+    const Pairs<D> p(static_cast<int>(n));
+    const Index rows = Index(kernel.rows()) * kernel.cols();
+    Matrix<S> batch = Matrix<S>::Constant(rows + 2, n + 1, S(7)), alone(rows, n);
+    const bool difference = kernel.info().difference_only;
+    const PointMatrix<double, D> none(D, 0);
+    if (difference)  // such a kernel must not read the others
+      kernel(KernelPoints<double, D>{none, none, none, none, p.d}, batch.block(1, 1, rows, n));
+    else
+      kernel(p.points(), batch.block(1, 1, rows, n));
+    for (Index j = 0; j < n; ++j) {
+      Matrix<S> one(rows, 1);
+      kernel(KernelPoints<double, D>{p.x.middleCols(j, 1), p.y.middleCols(j, 1), p.nx.middleCols(j, 1),
+                                     p.ny.middleCols(j, 1), p.d.middleCols(j, 1)},
+             one);
+      alone.col(j) = one;
+    }
+    EXPECT_LE((batch.block(1, 1, rows, n) - alone).norm(), 1e-14 * alone.norm()) << name << ", " << n << " pairs";
+    batch.block(1, 1, rows, n).setConstant(S(7));
+    EXPECT_EQ((batch.array() - S(7)).matrix().norm(), 0) << name << " writes beside its values";
+  }
+}
+
+TEST(BemKernels, BatchesOfAnySize) {
+  for (const KernelPart part : {KernelPart::value, KernelPart::normal_y, KernelPart::normal_x, KernelPart::gradient_x,
+                                KernelPart::normals}) {
+    const std::string name = "part " + std::to_string(int(part));
+    check_batches<2>(Laplace<double, 2>(part), "Laplace 2D, " + name);
+    check_batches<3>(Laplace<double, 3>(part), "Laplace 3D, " + name);
+    check_batches<2>(Helmholtz<double, 2>(C(3, 1), part), "Helmholtz 2D, " + name);
+    check_batches<3>(Helmholtz<double, 3>(C(3), part), "Helmholtz 3D, " + name);
+    check_batches<3>(Helmholtz<double, 3>(C(3, 1), part), "lossy Helmholtz 3D, " + name);
+    check_batches<3>(ModifiedHelmholtz<double, 3>(2, part), "modified Helmholtz 3D, " + name);
+    if (int(part) > 2) continue;
+    check_batches<2>(Lame<double, 2>(2, 1, part), "Lame 2D, " + name);
+    check_batches<3>(Lame<double, 3>(2, 1, part), "Lame 3D, " + name);
+    check_batches<3>(Stokes<double, 3>(2, part), "Stokes 3D, " + name);
+    check_batches<3>(Navier<double, 3>(C(2), C(1), C(1), 1, part), "Navier 3D, " + name);
+  }
+  check_batches<3>(Maxwell<double>(C(3, 1)), "Maxwell, value");
+  check_batches<3>(Maxwell<double>(C(3, 1), KernelPart::gradient_x), "Maxwell, curl");
+}
+
+TEST(BemKernels, WavesAtEveryDistance) {
+  // The sine and the cosine against those of the standard library, whose argument has a rounding error of its own.
+  const auto check = [](auto type, double epsilon) {
+    using T = decltype(type);
+    const Index n = 4000;
+    PointMatrix<T, 3> d = PointMatrix<T, 3>::Zero(3, n);
+    for (Index j = 0; j < n; ++j) d(0, j) = T(std::pow(10.0, -6 + 10 * double(j) / n));  // k r from 1e-6 to 1e4
+    const PointMatrix<T, 3> none(3, 0);
+    Matrix<std::complex<T>> v(1, n);
+    Helmholtz<T, 3>{std::complex<T>(1)}(KernelPoints<T, 3>{none, none, none, none, d}, v);
+    double worst = 0;
+    for (Index j = 0; j < n; ++j) {
+      const double r = double(d(0, j));
+      const C exact = std::polar(1.0, r), value = C(v(0, j)) * (4 * test::pi * r);
+      worst = std::max(worst, std::abs(value - exact) / (epsilon * (1 + r)));
+    }
+    std::printf("exp(i k r): at most %.1f epsilon (1 + k r)\n", worst);
+    EXPECT_LT(worst, 8);
+  };
+  check(double(0), std::numeric_limits<double>::epsilon());
+  check(float(0), std::numeric_limits<float>::epsilon());
+}
+
 TEST(BemKernels, Information) {
   using L2 = Laplace<double, 2>;
   using L3 = Laplace<double, 3>;
@@ -218,6 +290,11 @@ TEST(BemKernels, Information) {
   EXPECT_EQ(L2(KernelPart::gradient_x).rows(), 2);
   EXPECT_EQ(H3(C(1, 0.5)).info().decay, 0.5);
   EXPECT_EQ(H3(C(1, 0)).info().decay, 0);
+  // What the kernel reads.
+  for (const KernelPart part : {KernelPart::value, KernelPart::gradient_x}) EXPECT_TRUE(L3(part).info().difference_only);
+  for (const KernelPart part : {KernelPart::normal_y, KernelPart::normal_x, KernelPart::normals})
+    EXPECT_FALSE(L3(part).info().difference_only);
+  EXPECT_FALSE(KernelInfo<double>().difference_only);  // a kernel of the user that says nothing
   // The families read the wavenumber of the medium.
   const Medium<C> water = Medium<C>::acoustic(0, 1500, 1500, 1000);
   const Helmholtz<double, 3> h = helmholtz(KernelPart::normal_x).kernel<double, 3>(water);

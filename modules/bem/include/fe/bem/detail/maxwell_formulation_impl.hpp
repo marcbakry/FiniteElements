@@ -61,6 +61,11 @@ class DynamicGradient {
   bool dynamic_;
 };
 
+template <class T>
+bool is_odd(const DynamicGradient<T>&) {
+  return true;
+}
+
 /// The far fields of a current of density u in a medium of wavenumber k, for a unit vector e in the place of x, with
 /// g = exp(-i k e . y) / (4 pi): the part of G u across e, (I - e e^T) g u, and that of grad G x u, i k g e x u.
 template <class T>

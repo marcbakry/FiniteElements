@@ -49,6 +49,10 @@ struct HOptions {
   std::function<bool(const Box& rows, const Box& cols)> admissible;
   /// Tolerance given to MatrixGenerator::negligible; 0: `tolerance`.
   double negligible = 0;
+  /// The matrix of the generator is symmetric, A = A^T without conjugation: the build asks for the blocks on one side of
+  /// the diagonal only, and stores their transposes on the other side. The rows and the columns must have the same
+  /// clusters. The caller is trusted: nothing checks the entries. The sums and the products do not read this option.
+  bool symmetric = false;
 };
 
 /// Options of a build (memory.hpp).

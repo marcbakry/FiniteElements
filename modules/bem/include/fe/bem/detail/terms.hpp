@@ -98,6 +98,7 @@ class KernelHolder final : public KernelEval<Scalar, T, SpaceDim> {
   }
 
   std::optional<GreenFunction> green() const override { return green_function(kernel_); }
+  bool odd() const override { return is_odd(kernel_); }
 
  private:
   K kernel_;

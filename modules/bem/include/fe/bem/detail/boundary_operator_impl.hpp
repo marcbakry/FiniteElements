@@ -16,6 +16,7 @@ BoundaryOperator<Scalar, Model>::BoundaryOperator(const Model& model, std::vecto
   detail::check_fields(model, tests_, "BoundaryOperator: test field");
   detail::check_fields(model, trials_, "BoundaryOperator: trial field");
   if (quadrature_.degree < 0 || quadrature_.near_degree < 0 || !(quadrature_.near >= 0) ||
+      quadrature_.far_degree < 0 || !(quadrature_.far >= 0) ||
       quadrature_.subdivisions < 0 || quadrature_.singular_order[0] < 1 || quadrature_.singular_order[1] < 1 ||
       quadrature_.singular_order[2] < 1)
     detail::invalid_argument("BoundaryOperator: invalid BemQuadrature");

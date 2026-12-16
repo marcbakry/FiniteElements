@@ -46,7 +46,7 @@ double sphere_error(const Mesh<T, 2, 3>& mesh, int order, const BemQuadrature& q
   W.add(0, curl, 0, curl, Side::inside, laplace());
   M.add_local(0, val, 0, val);
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   Matrix<T> v, k, w, m;
   assemble(V, v, options);
   assemble(K, k, options);
@@ -79,7 +79,7 @@ double gauss_residual(const Mesh<T, 2, 3>& mesh, int order, const BemQuadrature&
     auto K = boundary_operator<T>(model, {{&space}}, quadrature);
     K.add(0, val, 0, val, Side::inside, laplace(part)).add_local(0, val, 0, val, T(0.5));
     MatrixOptions options;
-    options.threads = 0;
+    options.threads = 8;
     k.resize(0, 0);
     assemble(K, k, options);
     if (part == KernelPart::normal_x) k.transposeInPlace();
@@ -100,7 +100,7 @@ double rigid_residual(const Mesh<double, 2, 3>& mesh, const Medium<double>& medi
   K.add_local(0, Operator::value, 0, Operator::value, 0.5);
   M.add_local(0, Operator::value, 0, Operator::value, 0.5);
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   Matrix<double> k, m;
   assemble(K, k, options);
   assemble(M, m);
@@ -185,7 +185,7 @@ TEST(BemHighOrder, HelmholtzOnTheSphere) {
       auto M = boundary_operator<double>(model, {{&space}});
       M.add_local(0, Operator::value, 0, Operator::value);
       MatrixOptions options;
-      options.threads = 0;
+      options.threads = 8;
       Matrix<C> v;
       Matrix<double> m;
       assemble(V, v, options);

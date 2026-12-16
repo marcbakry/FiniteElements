@@ -100,7 +100,7 @@ TYPED_TEST(BemBlocks, EveryStorage) {
 
   // A block matrix in RAM: the same bits, and no storage for the blocks without term.
   MatrixOptions options;
-  options.threads = 0;
+  options.threads = 8;
   BlockMatrix<T> blocks;
   assemble(op, blocks, {Format::dense}, options);
   ASSERT_EQ(blocks.block_rows(), n);
