@@ -309,7 +309,7 @@ void multiply_leaves(const std::vector<const HBlock<S>*>& leaves, const std::vec
     for (Index p = i / row_piece; p * row_piece < i + m; ++p) of_piece[static_cast<std::size_t>(p)].push_back(k);
   }
   parallel_for(pieces, threads, [&](Index p) {
-    const Index begin = p * row_piece, end = std::min(begin + row_piece, y.rows());
+    const Index begin = p * row_piece, end = std::min<Index>(begin + row_piece, y.rows());
     for (const std::size_t k : of_piece[static_cast<std::size_t>(p)]) {
       const HBlock<S>& leaf = *leaves[k];
       const auto [i, m] = written(leaf);

@@ -19,6 +19,38 @@
 namespace fe {
 namespace detail {
 
+/// Access of the derivative and trace matrices to the orientation transforms of a space (internal).
+struct SpaceAccess {
+  /// True if some cell of the space has signs or dense blocks.
+  template <class T, int Dim, int SpaceDim>
+  static bool transformed(const FunctionSpace<T, Dim, SpaceDim>& space) noexcept {
+    return space.transformed_;
+  }
+
+  /// Applies the transform of a cell to the rows of m, one row per function of its element, as CellValues applies it to
+  /// its values: the closure corrections (sub-entities of higher dimension first), the signs, the dense blocks. Row i
+  /// then holds the global function cell_dofs(cell)[i] in the reference functions that the rows held.
+  template <class T, int Dim, int SpaceDim>
+  static void transform_rows(const FunctionSpace<T, Dim, SpaceDim>& space, Index cell, Matrix<T>& m) {
+    space.transform_rows(cell, m);
+  }
+
+  /// Replaces the rows of m, one per function of the element of a cell after transform_rows, by the rows of the global
+  /// functions of the cell, one per cell_dofs(cell): changes nothing outside the cells with hanging sub-entities.
+  template <class T, int Dim, int SpaceDim>
+  static void constrain_rows(const FunctionSpace<T, Dim, SpaceDim>& space, Index cell, Matrix<T>& m) {
+    space.constrain_rows(cell, m);
+  }
+
+  /// rows[i]: the global DOF of function i of the element of a cell, after the transforms; -1 for the functions of its
+  /// hanging sub-entities, which are no global function.
+  template <class T, int Dim, int SpaceDim>
+  static void own_rows(const FunctionSpace<T, Dim, SpaceDim>& space, Index cell, std::vector<Index>& rows) {
+    rows.assign(static_cast<std::size_t>(space.element_of(cell).size()), -1);
+    space.for_each_own(cell, [&rows](int i, Index dof) { rows[static_cast<std::size_t>(i)] = dof; });
+  }
+};
+
 /// True if the rows of I outside `owned` read none of the given points.
 template <class T>
 bool read_only_by(const Matrix<T>& I, int value_size, Indices owned, const std::vector<int>& points) {
@@ -488,38 +520,6 @@ template <class T, int Dim, int SpaceDim>
 bool cellwise(const FunctionSpace<T, Dim, SpaceDim>& space) noexcept {
   return space.options().broken || is_dg_family(space.family());
 }
-
-/// Access of the derivative and trace matrices to the orientation transforms of a space (internal).
-struct SpaceAccess {
-  /// True if some cell of the space has signs or dense blocks.
-  template <class T, int Dim, int SpaceDim>
-  static bool transformed(const FunctionSpace<T, Dim, SpaceDim>& space) noexcept {
-    return space.transformed_;
-  }
-
-  /// Applies the transform of a cell to the rows of m, one row per function of its element, as CellValues applies it to
-  /// its values: the closure corrections (sub-entities of higher dimension first), the signs, the dense blocks. Row i
-  /// then holds the global function cell_dofs(cell)[i] in the reference functions that the rows held.
-  template <class T, int Dim, int SpaceDim>
-  static void transform_rows(const FunctionSpace<T, Dim, SpaceDim>& space, Index cell, Matrix<T>& m) {
-    space.transform_rows(cell, m);
-  }
-
-  /// Replaces the rows of m, one per function of the element of a cell after transform_rows, by the rows of the global
-  /// functions of the cell, one per cell_dofs(cell): changes nothing outside the cells with hanging sub-entities.
-  template <class T, int Dim, int SpaceDim>
-  static void constrain_rows(const FunctionSpace<T, Dim, SpaceDim>& space, Index cell, Matrix<T>& m) {
-    space.constrain_rows(cell, m);
-  }
-
-  /// rows[i]: the global DOF of function i of the element of a cell, after the transforms; -1 for the functions of its
-  /// hanging sub-entities, which are no global function.
-  template <class T, int Dim, int SpaceDim>
-  static void own_rows(const FunctionSpace<T, Dim, SpaceDim>& space, Index cell, std::vector<Index>& rows) {
-    rows.assign(static_cast<std::size_t>(space.element_of(cell).size()), -1);
-    space.for_each_own(cell, [&rows](int i, Index dof) { rows[static_cast<std::size_t>(i)] = dof; });
-  }
-};
 
 /// Replaces y (one row per function of a cell of `space`) by T^-T y, T being the transform of the cell
 /// (SpaceAccess::transform_rows). T is the identity outside the rows and the columns that it touches: only that block is

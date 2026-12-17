@@ -872,7 +872,7 @@ void systems() {
 
 void errors() {
   cout << "\n--- 37.11 Errors ---\n";
-  constexpr double pi = 3.141592653589793;
+  static constexpr double pi = 3.141592653589793;
   using Row = Eigen::Array<double, 1, Eigen::Dynamic>;
   // u = cos(pi x) cos(pi y), whose normal derivative vanishes on the boundary, and its interpolant in P2
   fe::Mesh<double, 2> mesh = square(8, fe::Shape::triangle);
