@@ -1,9 +1,9 @@
-# 40.11 H-matrices of operators
+# H-matrices of operators
 
-A dense matrix of 50,000 complex unknowns takes 40 GB. The H-matrix of the same operator ([section 39.6](../linalg/h-matrices.md)) takes 1 to 3 GB, and its assembly time grows almost like the number of unknowns. `fe::assemble` fills an `fe::HMatrix` like any other storage:
+A dense matrix of 50,000 complex unknowns takes 40 GB. The H-matrix of the same operator ([H-matrices](../linalg/h-matrices.md)) takes 1 to 3 GB, and its assembly time grows almost like the number of unknowns. `fe::assemble` fills an `fe::HMatrix` like any other storage:
 
 ```cpp
-// The rigid sphere of section 40.9: the same system in an H-matrix, solved by GMRES.
+// The rigid sphere of the post-processing example: the same system in an H-matrix, solved by GMRES.
 options.hierarchical.tolerance = 1e-5;
 options.clusters.leaf_size = 32;
 fe::HMatrix<C> H;  // empty: the operator builds its cluster tree
@@ -59,7 +59,7 @@ The new hierarchical blocks are built one after the other, and each goes to RAM 
 
 ## Solving
 
-The decompositions of H-matrices ([section 39.7](../linalg/h-matrix-decompositions.md)) solve these systems directly, or precondition GMRES. The matrix of a first-kind equation such as the EFIE is badly conditioned, and GMRES alone needs hundreds of iterations.
+The decompositions of H-matrices ([Decompositions of H-matrices](../linalg/h-matrix-decompositions.md)) solve these systems directly, or precondition GMRES. The matrix of a first-kind equation such as the EFIE is badly conditioned, and GMRES alone needs hundreds of iterations.
 
 ```cpp
 // A coarse H-LU as a preconditioner.

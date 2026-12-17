@@ -1,4 +1,4 @@
-# 39.6 H-matrices
+# H-matrices
 
 In many matrices, the entries between two groups of points that are far from each other vary slowly: the block between these groups is nearly a product $U V^H$ of two thin matrices. A hierarchical matrix, or H-matrix, stores such blocks by their factors, and the other ones, between close groups, as dense blocks. A matrix of $n$ rows then takes about $n \log n$ entries instead of $n^2$, and a product with a vector takes as many operations. The points are those of the problem: the nodes of a mesh, the centres of the supports of functions, or any other position that tells which rows are close to which columns.
 
@@ -37,7 +37,7 @@ A.apply(1, X, exact);
 
 ## The matrix
 
-`fe::HMatrix<Scalar>(rows, cols, generator, options)` builds the matrix of a generator ([section 39.3](dense-matrices.md)) on two cluster trees. Row $i$ of the matrix is row $i$ of the generator: the order of the points inside the trees stays internal. The build asks the generator for whole dense blocks, and for a few rows and columns of the others. These requests come from several threads at once.
+`fe::HMatrix<Scalar>(rows, cols, generator, options)` builds the matrix of a generator ([Dense matrices and matrices defined by their entries](dense-matrices.md)) on two cluster trees. Row $i$ of the matrix is row $i$ of the generator: the order of the points inside the trees stays internal. The build asks the generator for whole dense blocks, and for a few rows and columns of the others. These requests come from several threads at once.
 
 When the matrix is symmetric ($A = A^T$, without conjugation), say so with `options.hierarchical.symmetric = true`. The build then asks the generator for the blocks on one side of the diagonal only, and stores their transposes on the other side, which halves its time. The H-matrix code knows nothing of the origin of the entries, so it trusts you: nothing checks that they are symmetric. The rows and the columns must have the same clusters, otherwise the constructor throws `std::invalid_argument`. The memory of the matrix does not change, since both sides are stored.
 
@@ -48,7 +48,7 @@ The members of an H-matrix are the following.
 - `scale(alpha)` multiplies the matrix by a number, exactly.
 - `memory()` gives the bytes of its blocks, and `compression()` the same number divided by the bytes of the dense matrix.
 - `copy(memory)` makes an explicit copy, which shares the trees.
-- `save(file)` and `HMatrix<Scalar>::load(file, memory)` write and read the matrix with its trees ([section 39.4](decompositions.md)). The trees of a matrix read back are equal to those of the matrix saved, so the two can be added and multiplied.
+- `save(file)` and `HMatrix<Scalar>::load(file, memory)` write and read the matrix with its trees ([Decompositions, files and GMRES](decompositions.md)). The trees of a matrix read back are equal to those of the matrix saved, so the two can be added and multiplied.
 
 ## The criteria
 
@@ -61,7 +61,7 @@ The members of an H-matrix are the following.
 | `recompress` | a QR and an SVD after the approximation, which give each block its smallest rank | true |
 | `max_rank` | the largest rank of a block; 0 for no limit | 0 |
 | `eta` | a block is low rank when $\min(\operatorname{diam} I, \operatorname{diam} J) \le \eta \operatorname{dist}(I, J)$ for its two clusters | 2 |
-| `admissible` | a function of the two boxes (`fe::Box`, [section 39.3](dense-matrices.md)) that replaces this rule: true for a low-rank block | none |
+| `admissible` | a function of the two boxes (`fe::Box`, [Dense matrices and matrices defined by their entries](dense-matrices.md)) that replaces this rule: true for a low-rank block | none |
 | `negligible` | the tolerance given to the `negligible` path of the generator; 0 for `tolerance` | 0 |
 | `symmetric` | the matrix is symmetric: half of its blocks are computed | false |
 | `clusters.leaf_size` | clusters of at most this size are not split; any value from 1 | 64 |
@@ -86,7 +86,7 @@ A block that a low rank would not make smaller is stored as a dense block. A blo
 
 ## Memory
 
-The build follows the rule of [section 39.2](memory.md). When the dense matrix would not fit in the budget, the build estimates the memory of the H-matrix from the ranks of a sample of 32 blocks. Beyond the budget, the blocks go to a scratch file, one by one as they are built. Every function works in the same way then. A product reads each block once, and the sums and products of H-matrices keep the blocks that they read several times in a cache of half the budget.
+The build follows the rule of the section [Memory and out-of-core storage](memory.md). When the dense matrix would not fit in the budget, the build estimates the memory of the H-matrix from the ranks of a sample of 32 blocks. Beyond the budget, the blocks go to a scratch file, one by one as they are built. Every function works in the same way then. A product reads each block once, and the sums and products of H-matrices keep the blocks that they read several times in a cache of half the budget.
 
 ## Arithmetic
 
@@ -122,7 +122,7 @@ The truncations are relative to the blocks of the result, and to the partial sum
 
 `fe::dense_leaves(H, threads)` returns the leaves of $H$ that are stored as dense blocks, in an `Eigen::SparseMatrix<Scalar>` of the size of $H$. $H$ is this sparse matrix plus its low-rank blocks. Most of these leaves are the blocks between close clusters. The others are the few far blocks that a low rank would not make smaller. The rows and the columns are those of the matrix, not those of the trees, and every entry of these leaves is stored, zeros included.
 
-The result is always in RAM, and the leaves of an H-matrix on disk are read one by one. An `Eigen::SparseMatrix` has `int` indices, so the function throws `std::runtime_error` beyond $2^{31} - 1$ entries. For the EFIE of [section 40.11](../bem/h-matrices.md) with 49,152 unknowns and leaves of 64, the result has 62 million entries, or 1,266 per row, and takes 1.2 GB and 0.2 s on 8 threads.
+The result is always in RAM, and the leaves of an H-matrix on disk are read one by one. An `Eigen::SparseMatrix` has `int` indices, so the function throws `std::runtime_error` beyond $2^{31} - 1$ entries. For the EFIE of the section [H-matrices of operators](../bem/h-matrices.md) with 49,152 unknowns and leaves of 64, the result has 62 million entries, or 1,266 per row, and takes 1.2 GB and 0.2 s on 8 threads.
 
 ```cpp
 // The dense blocks of H, those between close clusters, as a sparse matrix.

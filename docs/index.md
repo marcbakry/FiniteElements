@@ -5,8 +5,8 @@ FE is a C++17 framework for finite elements and boundary elements. This guide de
 ## Where to start
 
 - [Installation](getting-started/installation.md) explains how to build the framework and how to use it in a program.
-- [Section 26](tutorials/first-program.md) is a first complete program, which solves a Poisson problem.
-- The [tutorials](tutorials/index.md) solve complete problems and compare the results with exact solutions.
+- [Tutorial 1](tutorials/finite-elements/first-program.md) is a first complete program, which solves a Poisson problem.
+- The [tutorials](tutorials/index.md) solve complete problems and compare the results with exact solutions. Some use [finite elements only](tutorials/finite-elements/index.md), and the others [boundary elements only](tutorials/boundary-elements/index.md).
 - [Notations](getting-started/notations.md) defines the symbols and the words of the guide.
 
 ## The modules
@@ -28,17 +28,17 @@ Each module has its own tab at the top of the page. A module uses only the modul
 
 All the snippets are in the programs of the folder `examples`, which are built with the project (option `FE_BUILD_EXAMPLES`) and run by ctest. Each program also needs the option of its module.
 
-| Sections | Program | Option | Name in ctest |
+| Pages | Program | Option | Name in ctest |
 |---|---|---|---|
-| [1](getting-started/index.md) to [13](getting-started/warnings.md) | `user_guide_examples.cpp` | | `UserGuideExamples` |
-| [14](mesh/index.md) to [24](tutorials/using-the-pieces.md) | `user_guide_mesh_examples.cpp` | `FE_ENABLE_MESH` | `UserGuideMeshExamples` |
-| [25](space/index.md) to [34](space/prisms-pyramids/index.md) | `user_guide_space_examples.cpp` | `FE_ENABLE_SPACE` | `UserGuideSpaceExamples` |
-| [35.1](constraints/definition.md) to [35.10](constraints/complex.md) | `user_guide_constraints_examples.cpp` | `FE_ENABLE_CONSTRAINTS` | `UserGuideConstraintsExamples` |
-| [35.11](constraints/products.md) and [36](space/products/index.md) | `user_guide_product_examples.cpp` | `FE_ENABLE_CONSTRAINTS` | `UserGuideProductExamples` |
-| [37](assembly/index.md) | `user_guide_assembly_examples.cpp` | `FE_ENABLE_ASSEMBLY` | `UserGuideAssemblyExamples` |
-| [38](tutorials/finite-elements/index.md) | `user_guide_convergence_examples.cpp` | `FE_ENABLE_ASSEMBLY` | `UserGuideConvergenceExamples` |
-| [39](linalg/index.md) | `user_guide_linalg_examples.cpp` | `FE_ENABLE_LINALG` | `UserGuideLinalgExamples` |
-| [40](bem/index.md) | `user_guide_bem_examples.cpp` | `FE_ENABLE_BEM` | `UserGuideBemExamples` |
-| [41](tutorials/scattering/index.md) | `user_guide_scattering_examples.cpp` | `FE_ENABLE_BEM` | `UserGuideScatteringExamples` |
+| [Getting started](getting-started/index.md), [`reference`](reference/index.md) and [`elements`](elements/index.md) | `user_guide_examples.cpp` | | `UserGuideExamples` |
+| [`mesh`](mesh/index.md) and [tutorial 2](tutorials/finite-elements/using-the-pieces.md) | `user_guide_mesh_examples.cpp` | `FE_ENABLE_MESH` | `UserGuideMeshExamples` |
+| [`space`](space/index.md) and [tutorial 1](tutorials/finite-elements/first-program.md) | `user_guide_space_examples.cpp` | `FE_ENABLE_SPACE` | `UserGuideSpaceExamples` |
+| [`constraints`](constraints/index.md) | `user_guide_constraints_examples.cpp` | `FE_ENABLE_CONSTRAINTS` | `UserGuideConstraintsExamples` |
+| [Product spaces](space/products/index.md) and [Constraints on the fields of a product](constraints/products.md) | `user_guide_product_examples.cpp` | `FE_ENABLE_CONSTRAINTS` | `UserGuideProductExamples` |
+| [`assembly`](assembly/index.md) | `user_guide_assembly_examples.cpp` | `FE_ENABLE_ASSEMBLY` | `UserGuideAssemblyExamples` |
+| [Tutorials 3 to 8](tutorials/finite-elements/index.md) | `user_guide_convergence_examples.cpp` | `FE_ENABLE_ASSEMBLY` | `UserGuideConvergenceExamples` |
+| [`linalg`](linalg/index.md) | `user_guide_linalg_examples.cpp` | `FE_ENABLE_LINALG` | `UserGuideLinalgExamples` |
+| [`bem`](bem/index.md) | `user_guide_bem_examples.cpp` | `FE_ENABLE_BEM` | `UserGuideBemExamples` |
+| [Tutorials 9 to 12](tutorials/boundary-elements/index.md) | `user_guide_scattering_examples.cpp` | `FE_ENABLE_BEM` | `UserGuideScatteringExamples` |
 
 The last eight programs also check the results they print, so ctest fails if one changes. The values in the comments are the results the programs print. When you change a snippet here, change it there too.

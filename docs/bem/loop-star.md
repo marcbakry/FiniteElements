@@ -1,4 +1,4 @@
-# 40.7 Loop-star decompositions, for low frequencies
+# Loop-star decompositions, for low frequencies
 
 The operator $T$ of electromagnetism has two parts,
 
@@ -35,7 +35,7 @@ Together, the three families are a basis of the space, so the solution is the sa
 
 ## In an operator
 
-Each family is the basis of a field ([section 40.6](several-interfaces.md)). The current becomes two fields on the same space, or three when there are global loops, and the fields share their integrals, since they differ only by their bases. Here is the electric field integral equation (EFIE) of a perfectly conducting sphere of radius 1 m at 1 MHz:
+Each family is the basis of a field ([Several interfaces](several-interfaces.md)). The current becomes two fields on the same space, or three when there are global loops, and the fields share their integrals, since they differ only by their bases. Here is the electric field integral equation (EFIE) of a perfectly conducting sphere of radius 1 m at 1 MHz:
 
 ```cpp
 // A perfectly conducting sphere of radius 1 m at 1 MHz: k = 0.021.
@@ -58,7 +58,7 @@ Two points matter here. First, the term of the divergence is added to the block 
 
 The diagonal blocks then have limits when $k$ tends to zero, the blocks between them vanish, and the condition number stays bounded. On a surface with global loops, a third field `{&rt, 1, &ls.globals, true}` gets the same terms and the same scale as the loops.
 
-The right side and the solution go through the same bases and scales. `incident` holds the integrals of $E_{\text{inc}} \cdot v$ for the $\mathrm{RT}_0$ functions $v$, a linear form of module 5 like the one of [section 40.6](several-interfaces.md):
+The right side and the solution go through the same bases and scales. `incident` holds the integrals of $E_{\text{inc}} \cdot v$ for the $\mathrm{RT}_0$ functions $v$, a linear form of module 5 like the one of the section [Several interfaces](several-interfaces.md):
 
 ```cpp
 fe::Matrix<C> x(efie.rows(), 1);
@@ -74,7 +74,7 @@ const fe::Matrix<C> J = scale[0] * (ls.loops * x.middleRows(efie.row_offset(0), 
 
 The magnetic dipole is half the integral of $x \times J$, along $y$ and for an incident field $H$ of unit amplitude. A small sphere has the static dipole $-2 \pi$, up to a relative error of the order of $k^2$.
 
-This right side is accurate at any frequency for a plane wave, whose static part is uniform and integrated exactly. For a source whose static $E$ field is not, such as an electric dipole, the integration error of $L^T b$ grows like $1 / k^2$ compared with its value, and the rows of the loops must come from $H$ instead, by the theorem of Stokes: the ready-made formulation of [section 40.8](formulations.md) does this.
+This right side is accurate at any frequency for a plane wave, whose static part is uniform and integrated exactly. For a source whose static $E$ field is not, such as an electric dipole, the integration error of $L^T b$ grows like $1 / k^2$ compared with its value, and the rows of the loops must come from $H$ instead, by the theorem of Stokes: the [ready-made formulation](formulations.md) does this.
 
 The tests also go down to $k = 10^{-9}$. With 128 triangles, both the electric and the magnetic dipole keep their errors of 0.3 % and 0.2 %, while the magnetic dipole computed in the $\mathrm{RT}_0$ functions is wrong by 97 %.
 

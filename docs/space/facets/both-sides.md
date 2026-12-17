@@ -1,4 +1,4 @@
-# 30.4 Both sides of a facet
+# Both sides of a facet
 
 Terms on interior facets (jumps, averages, interior penalty and discontinuous Galerkin methods) need the functions of the two cells at the same points. `reinit_across(c, f, rule)` evaluates the cell on the other side of facet $f$ of cell $c$, at the points that `reinit(c, f, rule)` places, in the same order. The weights are those of the facet of $c$, and the normals point out of the cell across. It requires exactly one cell across. It therefore throws on the boundary, at a junction, and from the coarse side of a hanging facet, where the fine sides must be used instead.
 

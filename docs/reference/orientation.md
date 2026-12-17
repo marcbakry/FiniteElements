@@ -1,6 +1,6 @@
-# 5. Orientation of shared sub-entities
+# Orientation of shared sub-entities
 
-Two cells that share an edge or a face usually list its vertices in different orders. The orientation index identifies the permutation between the local order of a cell and the order that every cell agrees on, which is the order of increasing global vertex numbers. It is what `dof_transformation` ([section 9.5](../elements/members/conformity.md)) needs. The following functions deal with orientations:
+Two cells that share an edge or a face usually list its vertices in different orders. The orientation index identifies the permutation between the local order of a cell and the order that every cell agrees on, which is the order of increasing global vertex numbers. It is what `dof_transformation` ([Conformity](../elements/members/conformity.md)) needs. The following functions deal with orientations:
 
 - `fe::num_orientations(shape)` returns the number of orientations of a shape: 1 for the point, 2 for the line, 6 for the triangle, 8 for the quadrangle, 24 for the tetrahedron and 48 for the hexahedron.
 - `fe::orientation(shape, global_vertices)` returns the orientation index of a sub-entity, from the global numbers of its vertices, given in the local order of the cell. The index 0 means that both orders agree. This function exists for the point, the line, the triangle and the quadrangle.

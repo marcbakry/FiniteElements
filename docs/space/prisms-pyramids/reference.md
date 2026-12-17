@@ -1,6 +1,6 @@
-# 34.1 Reference elements, quadrature and polynomials
+# Reference elements, quadrature and polynomials
 
-The reference prism is the reference triangle times $[0, 1]$, and the reference pyramid stands on the reference quadrangle, with its apex at (0,0,1). [Section 4](../../reference/reference-elements.md) gives their vertices and the numbering of their edges and faces. Their faces are triangles and quadrangles, so the orientations of [section 5](../../reference/orientation.md) apply to them without change.
+The reference prism is the reference triangle times $[0, 1]$, and the reference pyramid stands on the reference quadrangle, with its apex at (0,0,1). The section [Reference elements](../../reference/reference-elements.md) gives their vertices and the numbering of their edges and faces. Their faces are triangles and quadrangles, so the [orientations](../../reference/orientation.md) apply to them without change.
 
 ```cpp
 const fe::ReferenceElement<double, 3>& prism = fe::reference_element<double, 3>(fe::Shape::prism);

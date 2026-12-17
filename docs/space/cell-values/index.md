@@ -1,4 +1,4 @@
-# 29. Values on cells
+# Values on cells
 
 ```cpp
 explicit CellValues(const FunctionSpace<T, Dim, SpaceDim>& space);
@@ -12,9 +12,9 @@ There are six `reinit` functions:
 
 - `reinit(cell, rule)` uses the points of a quadrature rule on the shape of the cell. The basis at these points is computed once per element and rule, and the space keeps it.
 - `reinit(cell, xi)` uses any reference points of the cell, given as a `Dim x n` matrix. The basis is then evaluated at each call, and the weights are the measure factors alone, as if every rule weight were 1.
-- `reinit(cell, facet, rule)` uses the points of a rule on the facet `facet` of the cell, given by its local number ([section 30](../facets/index.md)). The points are taken in the reference orientation of the mesh facet, so the two cells of an interior facet get the same physical points in the same order.
+- `reinit(cell, facet, rule)` uses the points of a rule on the facet `facet` of the cell, given by its local number ([Facets and edges of a cell](../facets/index.md)). The points are taken in the reference orientation of the mesh facet, so the two cells of an interior facet get the same physical points in the same order.
 - `reinit(cell, facet, eta)` uses any points of the reference element of the facet, given as a `(Dim - 1) x n` matrix.
-- `reinit_across(cell, facet, rule)` and `reinit_across(cell, facet, eta)` evaluate the cell on the other side of the facet, at the points that `reinit(cell, facet, ...)` places ([section 30](../facets/index.md)).
+- `reinit_across(cell, facet, rule)` and `reinit_across(cell, facet, eta)` evaluate the cell on the other side of the facet, at the points that `reinit(cell, facet, ...)` places ([Facets and edges of a cell](../facets/index.md)).
 
 ## What reinit fixed
 

@@ -54,7 +54,7 @@ if(FE_ENABLE_ASSEMBLY)
   if(FE_BUILD_TESTS)
     add_test(NAME UserGuideAssemblyExamples COMMAND fe_user_guide_assembly_examples)
   endif()
-  # The complete examples of the guide, with their orders of convergence (section 38)
+  # The complete examples of the guide, with their orders of convergence (tutorials 3 to 8)
   add_executable(fe_user_guide_convergence_examples user_guide_convergence_examples.cpp)
   target_link_libraries(fe_user_guide_convergence_examples PRIVATE fe::fe)
   fe_set_warnings(fe_user_guide_convergence_examples PRIVATE)
@@ -81,8 +81,8 @@ if(FE_ENABLE_BEM)
   if(FE_BUILD_TESTS)
     add_test(NAME UserGuideBemExamples COMMAND fe_user_guide_bem_examples)
   endif()
-  # The complete scattering problems of the guide, with their orders of convergence (section 41). The exact series are
-  # those of the tests of the module.
+  # The complete scattering problems of the guide, with their orders of convergence (tutorials 9 to 12). The exact
+  # series are those of the tests of the module.
   add_executable(fe_user_guide_scattering_examples user_guide_scattering_examples.cpp)
   target_include_directories(fe_user_guide_scattering_examples PRIVATE "${PROJECT_SOURCE_DIR}/modules/bem/tests")
   target_link_libraries(fe_user_guide_scattering_examples PRIVATE fe::fe)

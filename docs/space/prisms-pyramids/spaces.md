@@ -1,8 +1,8 @@
-# 34.4 Function spaces
+# Function spaces
 
 A `FunctionSpace` on a mesh with prisms and pyramids works as on any other 3D mesh, for the families that exist on these shapes. A Lagrange space is continuous across every face that two cells share, whatever their shapes, because the elements of the four shapes have the same traces on their triangles and on their quadrangles. The serendipity family is Lagrange on tetrahedra, prisms and pyramids. From the order 2, the faces of a serendipity hexahedron have fewer DOFs than those of its Lagrange neighbours, and the space throws. A vector family throws as soon as the mesh has a prism or a pyramid.
 
-The loops of [section 29](../cell-values/index.md) do not change, because they take a rule on the shape of each cell. The loops over faces of [section 30.2](../facets/faces-3d.md) do not change either, because they take a rule on the shape of each face: a triangle for the bottom and top faces of a prism and for the sides of a pyramid, and a quadrangle for the other faces. The example below assembles the mass matrix of Lagrange 2 with the function of [section 32.3](../non-conforming/mass-matrix.md), computes the flux of $(x, y, z)$ out of the hybrid mesh, which is 3 times its volume, and looks at a function of Lagrange 3 from both sides of each interior face.
+The loops of the section [Values on cells](../cell-values/index.md) do not change, because they take a rule on the shape of each cell. The loops over faces of the section [The faces of a 3D cell](../facets/faces-3d.md) do not change either, because they take a rule on the shape of each face: a triangle for the bottom and top faces of a prism and for the sides of a pyramid, and a quadrangle for the other faces. The example below assembles the mass matrix of Lagrange 2 with the function of the section [A space and a mass matrix](../non-conforming/mass-matrix.md), computes the flux of $(x, y, z)$ out of the hybrid mesh, which is 3 times its volume, and looks at a function of Lagrange 3 from both sides of each interior face.
 
 ```cpp
 const fe::FunctionSpace<double, 3> p2(hybrid, fe::Family::Lagrange, 2);

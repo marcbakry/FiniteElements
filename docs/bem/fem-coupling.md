@@ -1,4 +1,4 @@
-# 40.12 Coupling with finite elements
+# Coupling with finite elements
 
 Boundary elements need a constant medium. Where the medium varies, finite elements in its volume (module 5) and boundary elements on its surface solve the problem together, in one block matrix of module `linalg` whose blocks are sparse or hierarchical. The example is a transparent cube in a fluid, lit by the plane wave $e^{i k z}$. The square of its index of refraction, $m(x)$, grows from 1 on its surface to 2 at its centre.
 
@@ -14,9 +14,9 @@ $$
 
 - The first equation is that of the finite elements in the cube.
 - The second equation makes $w$ the trace of $u$.
-- The third equation is that of the boundary elements for the fluid outside, whose normal points into the cube ([section 40.4](boundary-operators.md)). Its right side is the incident wave.
+- The third equation is that of the boundary elements for the fluid outside, whose normal points into the cube ([Boundary operators and their assembly](boundary-operators.md)). Its right side is the incident wave.
 
-The parentheses are integrals over the cube, and the brackets are integrals over its surface. Module 5 gives the first two lines as sparse matrices, with a `System` of the three spaces ([section 37.10](../assembly/systems.md)), and module `bem` gives the last one as H-matrices.
+The parentheses are integrals over the cube, and the brackets are integrals over its surface. Module 5 gives the first two lines as sparse matrices, with a `System` of the three spaces ([Systems](../assembly/systems.md)), and module `bem` gives the last one as H-matrices.
 
 ```cpp
 const fe::DerivedMesh<T, 2, 3> surface = fe::boundary(body);                // body: a cube of 216 hexahedra
@@ -80,6 +80,6 @@ A cube without contrast, $m = 1$, checks the coupling: the wave must cross it un
 Four points matter.
 
 - The order of the blocks is that of the elimination, and no row is exchanged between blocks. The three diagonal blocks must stay invertible. The finite element matrix alone is singular at the frequencies where the cube resonates with a rigid wall, such as $k = \pi$ without contrast. GMRES makes up for it here: it needs 5 to 15 iterations for every $k$ tried from 3.1 to 5.6, the resonances included.
-- The equation of the fluid has no unique solution at the resonances of the inside with $u = 0$ on the surface, as the direct equations of [section 40.8](formulations.md). At the first of them, $k = 5.44$, the error of the cube without contrast is $5.6 \times 10^{-3}$, against $1.5 \times 10^{-3}$ around it. A large body has many of these frequencies, and needs the combination of Burton and Miller with the normal derivative of the equation.
+- The equation of the fluid has no unique solution at the resonances of the inside with $u = 0$ on the surface, as the direct equations of the [ready-made formulations](formulations.md). At the first of them, $k = 5.44$, the error of the cube without contrast is $5.6 \times 10^{-3}$, against $1.5 \times 10^{-3}$ around it. A large body has many of these frequencies, and needs the combination of Burton and Miller with the normal derivative of the equation.
 - The right side of `fe::assemble` has the rows of the whole system, so the loads of every field go into the same matrix.
 - `fe::assemble(op, A, formats, options)` adds into the blocks that an operator reaches and leaves the others, sparse ones included. It throws `std::invalid_argument` where the operator has terms on a sparse block.

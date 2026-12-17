@@ -1,6 +1,6 @@
-# 31.4 Trace matrices
+# Trace matrices
 
-`trace_matrix(space, trace, derived)` gives the matrix $R$ (`trace.num_dofs() x space.num_dofs()`) such that the trace of the function with coefficients $a$ is the function with coefficients $R a$ in `trace`. Here `derived` is the boundary or the entities of the mesh (`fe::boundary`, `fe::entities`, [section 22](../../mesh/derived-meshes.md)), and `trace` is a space on `derived.mesh`. Each cell of `derived` takes the trace from its source cell, `link.cell`. The trace is chosen from the families of the two spaces:
+`trace_matrix(space, trace, derived)` gives the matrix $R$ (`trace.num_dofs() x space.num_dofs()`) such that the trace of the function with coefficients $a$ is the function with coefficients $R a$ in `trace`. Here `derived` is the boundary or the entities of the mesh (`fe::boundary`, `fe::entities`, [Meshes from meshes](../../mesh/derived-meshes.md)), and `trace` is a space on `derived.mesh`. Each cell of `derived` takes the trace from its source cell, `link.cell`. The trace is chosen from the families of the two spaces:
 
 - When both spaces are $H^1$ spaces or $L^2$ spaces without `l2_piola`, the trace is made of the values, on entities of any dimension.
 - From $H(\mathrm{div})$ into $L^2$ with `l2_piola`, on facets, the trace is the normal component, with the normal that points out of the source cell.

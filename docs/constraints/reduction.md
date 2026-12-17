@@ -1,4 +1,4 @@
-# 35.3 Solving by reduction
+# Solving by reduction
 
 The functions of `fe/constraints/linear_system.hpp` apply closed constraints to a system. The first method, the reduction, builds the system of the free unknowns. It has three functions:
 
@@ -6,7 +6,7 @@ The functions of `fe/constraints/linear_system.hpp` apply closed constraints to 
 - `reduce_rhs(constraints, A, B)` returns $C^T (B - A g)$, the right sides of the free unknowns. The term $A g$ moves the known values to the right side. The matrix $A$ is the original one, and it is read only when some value $g_i$ is not zero.
 - `expand(constraints, Xr)` returns $C X_r + g$, every unknown from the free ones. This is the full solution, which you can write to a file or pass to the functions of module 3.
 
-The matrix $A$ and the right sides $B$ are left unchanged. Multiplying by $C^T$ on the left adds the equation of each constrained unknown to the equations of its masters, which is what the variational form requires, whether $A$ is symmetric or not. For a Dirichlet condition, which has no master, it simply drops the equation of the constrained unknown. With complex scalars, $C^T$ becomes the conjugate transpose $C^H$ in this section and the following ones, as [section 35.10](complex.md) explains. For real scalars the two are the same.
+The matrix $A$ and the right sides $B$ are left unchanged. Multiplying by $C^T$ on the left adds the equation of each constrained unknown to the equations of its masters, which is what the variational form requires, whether $A$ is symmetric or not. For a Dirichlet condition, which has no master, it simply drops the equation of the constrained unknown. With complex scalars, $C^T$ becomes the conjugate transpose $C^H$ in this section and the following ones, as the section [Complex scalars](complex.md) explains. For real scalars the two are the same.
 
 The example solves $-u'' = f$ on $[0, 1]$ by finite differences on 5 nodes, with $u(0) = 1$ and $u(1) = 3$, for two right sides at once:
 

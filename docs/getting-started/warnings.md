@@ -1,4 +1,4 @@
-# 13. Warnings
+# Warnings
 
 Some diagnostics are warnings, not errors: by default they are printed to `std::cerr`.
 

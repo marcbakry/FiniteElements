@@ -1,4 +1,4 @@
-# 31.3 Derivative matrices
+# Derivative matrices
 
 `derivative_matrix(from, to)` gives the matrix $D$ (`to.num_dofs() x from.num_dofs()`) such that the derivative of the function with coefficients $a$ in `from` is the function with coefficients $D a$ in `to`. The derivative is chosen from the families of the two spaces:
 

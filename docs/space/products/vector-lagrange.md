@@ -1,8 +1,8 @@
-# 36.3 A vector Lagrange field
+# A vector Lagrange field
 
 A vector Lagrange field is a scalar Lagrange space with one copy per component. The function `fe::interpolate(product, field, f, u)` interpolates a function into one field of a vector $u$ of `num_dofs()` entries and leaves the other entries of $u$ unchanged.
 
-The function $f$ receives the physical points, as for the interpolation of a space ([section 31](../operations/index.md)), and writes `copies(f)` times `value_size` rows, `value_size` being 1 for a scalar space and SpaceDim for an $H(\mathrm{div})$ or $H(\mathrm{curl})$ space. Rows $c \, \mathtt{value\_size}$ to $(c + 1) \, \mathtt{value\_size} - 1$ are those of copy $c$.
+The function $f$ receives the physical points, as for the interpolation of a space ([Interpolation](../operations/interpolation.md)), and writes `copies(f)` times `value_size` rows, `value_size` being 1 for a scalar space and SpaceDim for an $H(\mathrm{div})$ or $H(\mathrm{curl})$ space. Rows $c \, \mathtt{value\_size}$ to $(c + 1) \, \mathtt{value\_size} - 1$ are those of copy $c$.
 
 Each copy is interpolated by the interpolation of module 3, so $f$ is called once per copy at each set of points. The function `fe::interpolate_boundary(product, field, f, u, colors)` does the same on the boundary DOFs of the field only, those of `space(field).boundary_dofs(colors)` in each copy.
 
@@ -52,4 +52,4 @@ const fe::Matrix<double> at_nodes = fe::node_values(product, 0, u);  // 2 x 25: 
 fe::write_mesh(mesh, "guide_vector.vtu", {{"u", at_nodes}});          // at node 24, the corner (1, 1): (1, 1)
 ```
 
-Module 3 is real. A complex solution of module 4 ([section 35.10](../../constraints/complex.md)) is written as two fields, from its real part `u.real()` and its imaginary part `u.imag()`.
+Module 3 is real. A complex solution of module 4 ([Complex scalars](../../constraints/complex.md)) is written as two fields, from its real part `u.real()` and its imaginary part `u.imag()`.

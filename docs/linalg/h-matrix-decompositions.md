@@ -1,11 +1,11 @@
-# 39.7 Decompositions of H-matrices
+# Decompositions of H-matrices
 
-`fe::Decomposition<Scalar>(std::move(H), kind, options)` computes the factors of an H-matrix as an H-matrix: H-LU, H-Cholesky or H-$LDL^T$. The interface is the one of [section 39.4](decompositions.md), with the same three factorizations, the same `solve` and the same files. The products between the blocks are truncated during the computation, so the factors are approximate, and `options.hierarchical.tolerance` sets their accuracy.
+`fe::Decomposition<Scalar>(std::move(H), kind, options)` computes the factors of an H-matrix as an H-matrix: H-LU, H-Cholesky or H-$LDL^T$. The interface is the one of the section [Decompositions, files and GMRES](decompositions.md), with the same three factorizations, the same `solve` and the same files. The products between the blocks are truncated during the computation, so the factors are approximate, and `options.hierarchical.tolerance` sets their accuracy.
 
 This tolerance is yours to choose, independently of the one of the matrix, and it leads to two uses: a direct solver at a fine tolerance, and a preconditioner of GMRES at a coarse one.
 
 ```cpp
-// The H-LU of a copy of H (section 39.6), at the tolerance of H itself, 1e-5: a direct solver.
+// The H-LU of a copy of the H-matrix H, at the tolerance of H itself, 1e-5: a direct solver.
 const fe::Decomposition<C> lu(H.copy(), fe::Factorization::lu, options);
 solution = exact;  // A 1, whose solution is 1
 lu.solve(solution, options.threads);
@@ -26,7 +26,7 @@ The rows and the columns must have the same cluster tree, otherwise the construc
 
 ## The choice of the tolerance
 
-The error of a solution is at most about the tolerance times the condition number of the matrix. For a direct solver, take the tolerance of the matrix, or a finer one when the matrix is badly conditioned. When GMRES finishes the work, a tolerance between $10^{-1}$ and $10^{-2}$ is usually the fastest for a few right sides. With many right sides, a finer one saves iterations on each of them. [Section 40.11](../bem/h-matrices.md) gives measures on boundary operators.
+The error of a solution is at most about the tolerance times the condition number of the matrix. For a direct solver, take the tolerance of the matrix, or a finer one when the matrix is badly conditioned. When GMRES finishes the work, a tolerance between $10^{-1}$ and $10^{-2}$ is usually the fastest for a few right sides. With many right sides, a finer one saves iterations on each of them. The section [H-matrices of operators](../bem/h-matrices.md) gives measures on boundary operators.
 
 ## The pivots
 
@@ -90,7 +90,7 @@ The next table gives the time of H-$LDL^T$ on 8 threads for the Laplacian minus 
 
 With the decomposition at $10^{-2}$, GMRES reaches $10^{-8}$ in 7 or 8 iterations. At $10^{-5}$, the error of the solution is about $10^{-4}$, and GMRES needs 2 iterations.
 
-[Section 40.12](../bem/fem-coupling.md) couples finite elements and boundary elements in this way. Some limits remain. A zero block on the diagonal throws `std::runtime_error`, so a saddle point problem needs another form. The clusters come from the points and not from the pattern of the matrix, so a sparse matrix whose entries link distant points loses the gain.
+The section [Coupling with finite elements](../bem/fem-coupling.md) couples finite elements and boundary elements in this way. Some limits remain. A zero block on the diagonal throws `std::runtime_error`, so a saddle point problem needs another form. The clusters come from the points and not from the pattern of the matrix, so a sparse matrix whose entries link distant points loses the gain.
 
 ## On disk
 

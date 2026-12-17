@@ -1,4 +1,4 @@
-# 18. Geometry of cells
+# Geometry of cells
 
 The geometry of a cell is evaluated at reference points of its shape (a `Dim x n` matrix), or at the points of a quadrature rule of module 0. For a rule, the mesh evaluates the basis once per kind of cell and keeps it, so later calls only multiply it by the coordinates of the nodes. Each function either writes into storage given by the caller, or returns its result.
 
@@ -30,7 +30,7 @@ $$
 n = \frac{J_0 \times J_1}{|J_0 \times J_1|},
 $$
 
-where $J_0$ and $J_1$ are the columns of $J$. On a line, it is the normal to the right of the line. The boundary of [section 22](derived-meshes.md) is oriented outwards:
+where $J_0$ and $J_1$ are the columns of $J$. On a line, it is the normal to the right of the line. The boundary of a mesh ([Meshes from meshes](derived-meshes.md)) is oriented outwards:
 
 ```cpp
 const fe::DerivedMesh<double, 1, 2> skin = fe::boundary(mesh);

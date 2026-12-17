@@ -1,4 +1,4 @@
-# 36.6 Elasticity
+# Elasticity
 
 Linear elasticity seeks the displacement $u$ with
 
@@ -47,4 +47,4 @@ const Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> ldlt(Ar);
 const fe::Vector<double> x = fe::expand(constraints, ldlt.solve(fe::reduce_rhs(constraints, A, b)));
 ```
 
-The loop is what `fe::constrain_trace(constraints, product, 0, fe::all_copies, f)` of [section 35.11](../../constraints/products.md) does in one call, with $f$ writing both components. The discrete solution is exact, since $u$ lies in the space: the largest difference with the interpolated solution is $1.4 \times 10^{-15}$. The same code with the numbering by component, which changes only the construction of the product, gives $1.3 \times 10^{-15}$, and the displacements of the two numberings at the nodes differ by $5.6 \times 10^{-16}$.
+The loop is what `fe::constrain_trace(constraints, product, 0, fe::all_copies, f)` of the section [Constraints on the fields of a product](../../constraints/products.md) does in one call, with $f$ writing both components. The discrete solution is exact, since $u$ lies in the space: the largest difference with the interpolated solution is $1.4 \times 10^{-15}$. The same code with the numbering by component, which changes only the construction of the product, gives $1.3 \times 10^{-15}$, and the displacements of the two numberings at the nodes differ by $5.6 \times 10^{-16}$.

@@ -1,4 +1,4 @@
-// Every snippet of the sections of the guide in docs/ on module bem (section 40), compiled and run; the printed values are
+// Every snippet of the pages docs/bem/ on module bem, compiled and run; the printed values are
 // those quoted in the guide, and each result is also checked, so that the ctest run fails if one changes. Built as the
 // target fe_user_guide_bem_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_BEM) and run by ctest as
 // UserGuideBemExamples. When a snippet of the guide changes, change it here too.
@@ -42,7 +42,7 @@ S quotient(const fe::Matrix<S>& A, const fe::Matrix<T>& M, const fe::Vector<T>& 
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 40.2: media and models
+// docs/bem/media-models.md: media and models
 // ---------------------------------------------------------------------------------------------------------------------
 
 void media(const fe::Mesh<T, 2, 3>& sphere) {
@@ -65,7 +65,7 @@ void media(const fe::Mesh<T, 2, 3>& sphere) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 40.3: kernels
+// docs/bem/kernels.md: kernels
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// A kernel of the user: the Helmholtz kernel above a sound-soft plane z = 0, G(x, y) - G(x, y*) with y* the image of y.
@@ -112,7 +112,7 @@ void kernels() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 40.4: boundary operators and their assembly
+// docs/bem/boundary-operators.md: boundary operators and their assembly
 // ---------------------------------------------------------------------------------------------------------------------
 
 void operators(const fe::Mesh<T, 2, 3>& sphere) {
@@ -162,7 +162,7 @@ void operators(const fe::Mesh<T, 2, 3>& sphere) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 40.5: more kernels, and kernels that decay
+// docs/bem/more-kernels.md: more kernels, and kernels that decay
 // ---------------------------------------------------------------------------------------------------------------------
 
 void more_kernels() {
@@ -250,7 +250,7 @@ void decaying(const fe::Mesh<T, 2, 3>& sphere) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 40.6: several interfaces, and the formulations of the medium level
+// docs/bem/several-interfaces.md: several interfaces, and the formulations of the medium level
 // ---------------------------------------------------------------------------------------------------------------------
 
 void coated_sphere() {
@@ -530,7 +530,7 @@ void ready_made_maxwell(const fe::Mesh<T, 2, 3>& sphere) {
 
 void fields_around(const fe::Mesh<T, 2, 3>& sphere) {
   cout << "--- 40.9 fields\n";
-  // The rigid sphere of section 40.8 in a plane wave: 0 is the water, 1 the rigid ball.
+  // The rigid sphere of docs/bem/formulations.md in a plane wave: 0 is the water, 1 the rigid ball.
   const fe::BemModel<T, 3> model({fe::Medium<C>::acoustic(0, 500, 1500, 1000), fe::Medium<C>::rigid(1)}, {{&sphere, 1, 0}});
   const fe::AcousticPlaneWave<T, 3> wave(1, 0, {0, 0, 1});
   fe::AcousticOptions acoustic_options;
@@ -584,7 +584,7 @@ void fields_around(const fe::Mesh<T, 2, 3>& sphere) {
        << text(std::abs(values(2)), "%.0e") << " inside\n";
   check((values - p).topRows(2).norm() < 1e-12 && std::abs(values(2)) < 1e-3, "representation formula by hand");
 
-  // The same system in an H-matrix, solved by GMRES (section 40.11).
+  // The same system in an H-matrix, solved by GMRES (docs/bem/h-matrices.md).
   cout << "--- 40.11 H-matrices\n";
   options.hierarchical.tolerance = 1e-5;
   options.clusters.leaf_size = 32;
@@ -641,7 +641,7 @@ void fields_around(const fe::Mesh<T, 2, 3>& sphere) {
 }
 
 void fields_in_glass(const fe::Mesh<T, 2, 3>& sphere) {
-  // The sphere of lossy glass of section 40.8 in a plane wave of amplitude 1.
+  // The sphere of lossy glass of docs/bem/formulations.md in a plane wave of amplitude 1.
   const T frequency = 299792458 / (2 * pi);
   const fe::BemModel<T, 3> model({fe::Medium<C>::electromagnetic(0, frequency, 1),
                                   fe::Medium<C>::electromagnetic(1, frequency, C(2.25, 0.3))},
@@ -669,7 +669,7 @@ void fields_in_glass(const fe::Mesh<T, 2, 3>& sphere) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 40.12: coupling with finite elements
+// docs/bem/fem-coupling.md: coupling with finite elements
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The cube of side 1 around the origin, cut into n x n x n hexahedra of order 1.

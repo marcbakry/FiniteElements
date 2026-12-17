@@ -1,6 +1,6 @@
 // Tests of the error functions of module 5 (errors.hpp): no error for the functions of the spaces, every operator
-// against squares computed apart from the module, known integrals, the formula from assembled forms of section 37.11
-// of the guide, products in both numberings and blocks of x, colours, derived meshes, complex coefficients, threads,
+// against squares computed apart from the module, known integrals, the formula from assembled forms of
+// error-norms.md, products in both numberings and blocks of x, colours, derived meshes, complex coefficients, threads,
 // and the errors.
 
 #include <gtest/gtest.h>
@@ -525,7 +525,7 @@ TYPED_TEST(AssemblyErrorsReal, KnownIntegrals) {
   EXPECT_GT(std::abs(double(error_norm(V, zero, Operator::value, mesh, x, 0)) - 4.0 / std::sqrt(3.0)), 1e-2);
 }
 
-/// The formula from assembled forms of section 37.11 of the guide: the square of the error is x^T M x - 2 x^T b + c.
+/// The formula from assembled forms of docs/assembly/error-norms.md: the squared error is x^T M x - 2 x^T b + c.
 template <class T, class Space, class F, class G>
 double forms_error(const Space& space, const Vector<T>& x, Operator op, const Mesh<T, 2>& mesh, const F& exact,
                    const G& squared, int degree) {

@@ -1,4 +1,4 @@
-# 40.5 More kernels, and kernels that decay
+# More kernels, and kernels that decay
 
 Besides Laplace and Helmholtz, the module has the fundamental solutions of five more equations, each with its family:
 
@@ -20,7 +20,7 @@ $$
 G = \frac{K_0(\kappa r)}{2 \pi} \ \text{ (2D)}, \qquad G = \frac{e^{-\kappa r}}{4 \pi r} \ \text{ (3D)},
 $$
 
-with the five parts of the Laplace kernel. It is the Helmholtz kernel at $k = i \kappa$, real, and $\kappa = 0$ in 3D gives the Laplace kernel; $\kappa < 0$, and $\kappa = 0$ in 2D, throw `std::invalid_argument`. $K_0$ and $K_1$ come from the Hankel functions of [section 40.3](kernels.md) on the imaginary axis, $K_\nu(x) = (i \pi / 2) \, i^\nu H_\nu^{(1)}(i x)$.
+with the five parts of the Laplace kernel. It is the Helmholtz kernel at $k = i \kappa$, real, and $\kappa = 0$ in 3D gives the Laplace kernel; $\kappa < 0$, and $\kappa = 0$ in 2D, throw `std::invalid_argument`. $K_0$ and $K_1$ come from the Hankel functions of the section [Kernels](kernels.md) on the imaginary axis, $K_\nu(x) = (i \pi / 2) \, i^\nu H_\nu^{(1)}(i x)$.
 
 ## Elastostatics and Stokes flow
 
@@ -39,7 +39,7 @@ The tensor kernels are $\mathrm{SpaceDim} \times \mathrm{SpaceDim}$ matrices, wh
     u(x) = \int_\Gamma U \, t - \int_\Gamma T \, u
     $$
 
-    in a medium whose normal points out of it, the same form as Green's representation of [section 40.4](boundary-operators.md).
+    in a medium whose normal points out of it, the same form as Green's representation of the section [Boundary operators and their assembly](boundary-operators.md).
 
 - `normal_x` is $T'$, whose entry $(i, j)$ is component $i$ of the traction at $x$, on the normal $n_x$, of the displacement $U(\cdot - y) \, e_j$. It is the adjoint double layer.
 
@@ -116,7 +116,7 @@ $$
 \left( I + \frac{1}{k^2} \nabla \nabla \right) G, \qquad G = \frac{e^{i k r}}{4 \pi r}.
 $$
 
-The electric field at $x$ of a unit current element at $y$ is $i \omega \mu$ times it. The part `gradient_x` gives its curl, the matrix of the cross product with $\nabla_x G$, which is the magnetic field of the current element. The dyadic function goes like $1 / r^3$, so its information declares it `Singularity::hyper`, and the boundary operators refuse it with `std::invalid_argument`: it serves the potentials of [section 40.9](post-processing.md), away from the interfaces. The operators of electromagnetism on the interfaces use the scalar Helmholtz kernel with surface divergences and curls instead.
+The electric field at $x$ of a unit current element at $y$ is $i \omega \mu$ times it. The part `gradient_x` gives its curl, the matrix of the cross product with $\nabla_x G$, which is the magnetic field of the current element. The dyadic function goes like $1 / r^3$, so its information declares it `Singularity::hyper`, and the boundary operators refuse it with `std::invalid_argument`: it serves the [potentials](post-processing.md), away from the interfaces. The operators of electromagnetism on the interfaces use the scalar Helmholtz kernel with surface divergences and curls instead.
 
 ```cpp
 fe::Maxwell<T>{2.0, fe::KernelPart::gradient_x}(p, curl);
@@ -127,9 +127,9 @@ E.add(0, fe::Operator::value, 0, fe::Operator::value, fe::Side::outside, fe::max
 
 ## Kernels that decay
 
-A kernel that declares a positive decay, `info().decay`, decays like $e^{-\delta r}$, where $\delta$ is the decay: the modified Helmholtz kernel ($\kappa$), the Helmholtz kernel in a lossy medium ($\operatorname{Im} k$), and Navier in a damped solid. When the decay is fast compared with the cells, such as a skin depth smaller than the cells, the rules of the touching pairs of [section 40.4](boundary-operators.md) cannot follow the kernel. The assembly then does two things, which use the declared decay and nothing else of the kernel:
+A kernel that declares a positive decay, `info().decay`, decays like $e^{-\delta r}$, where $\delta$ is the decay: the modified Helmholtz kernel ($\kappa$), the Helmholtz kernel in a lossy medium ($\operatorname{Im} k$), and Navier in a damped solid. When the decay is fast compared with the cells, such as a skin depth smaller than the cells, the rules of the touching pairs of the section [Boundary operators and their assembly](boundary-operators.md) cannot follow the kernel. The assembly then does two things, which use the declared decay and nothing else of the kernel:
 
-- the pairs of cells where every kernel of the operator is below $10^{-12}$ of its value at contact are skipped, and so are the sub-pairs of the tree of [section 40.4](boundary-operators.md);
+- the pairs of cells where every kernel of the operator is below $10^{-12}$ of its value at contact are skipped, and so are the sub-pairs of the tree of the section [Boundary operators and their assembly](boundary-operators.md);
 - the touching pairs get radial pieces along the rays of their relative coordinates, $1 + \lceil \log_2(\delta h) \rceil$ of them for cells of size $h$: the first, of length about $1 / (\delta h)$, keeps the singular rule, and the others, each twice as long as the one before up to $[1/2, 1]$, get Gauss-Legendre rules, so that the cost grows like the logarithm of $\delta h$.
 
 The other pairs need nothing more. Their rules cannot follow the kernel across a cell, but a part of a cell at least half its size away from the other part, which the tree of sub-pairs ensures, is damped there by $e^{-\delta h / 2}$, with $h$ the size of the part. Requiring in addition parts of at most $2 / \delta$ changed the matrices below by at most $10^{-7}$, and made the assembly of the close spheres below 20 times slower.

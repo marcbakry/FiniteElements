@@ -1,4 +1,4 @@
-# 38.3 Helmholtz with Floquet-Bloch periodicity
+# Tutorial 4: Helmholtz with Floquet-Bloch periodicity
 
 The plane wave
 
@@ -21,7 +21,7 @@ $$
 
 for every $v$ such that $v(1, y) = e^{-i k_x} \, v(0, y)$, for which the terms of the two periodic sides cancel.
 
-The impedance is a boundary term of the bilinear form, and the data $g$ and $h$ are boundary terms of the linear form. The periodic sides need no term, since the constraints tie them ([section 37.8](../../assembly/constraints.md)). The functions `wave`, `impedance` and `incident` write $u$, $g$ and $h$ as complex values, and `shift` maps $x = 1$ onto $x = 0$:
+The impedance is a boundary term of the bilinear form, and the data $g$ and $h$ are boundary terms of the linear form. The periodic sides need no term, since the constraints tie them ([Constraints during assembly](../../assembly/constraints.md)). The functions `wave`, `impedance` and `incident` write $u$, $g$ and $h$ as complex values, and `shift` maps $x = 1$ onto $x = 0$:
 
 ```cpp
 using C = std::complex<double>;

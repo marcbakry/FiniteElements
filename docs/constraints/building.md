@@ -1,4 +1,4 @@
-# 35.2 Building the constraints
+# Building the constraints
 
 The class `fe::AffineConstraints<T>`, declared in `fe/constraints/affine_constraints.hpp`, holds the constraints of a system with a given number of unknowns. You add constraints with `constrain`, in any order, and then you call `close` before using them.
 

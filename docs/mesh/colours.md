@@ -1,4 +1,4 @@
-# 17. Colours
+# Colours
 
 Every cell, face, edge and node has a colour, which is an `int`: the physical group of a file, or `fe::no_color` (`-1`). The function `colors(d)` returns the colours of the entities of dimension `d`. For `d = Dim`, which is the default, it gives one colour per cell. For `0 < d < Dim`, it gives one colour per face or edge, numbered as in the topology. For `d = 0`, it gives one colour per node, for the vertices and the high-order nodes alike, so the colour of vertex $v$ is `colors(0)[vertex_node(v)]`.
 

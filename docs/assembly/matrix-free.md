@@ -1,4 +1,4 @@
-# 37.12 Products without a matrix
+# Products without a matrix
 
 The functions `fe::apply` and `fe::diagonal` of `fe/assembly/matrix_free.hpp`, included by `fe/fe.hpp`, give the product of the matrix of a bilinear form with vectors, and its diagonal, without storing the matrix. The function `apply` visits the cells and facets that the terms of the form reach, as `assemble` does, and adds the local product of each to the output instead of adding its local matrix to a storage. On each cell, the values of the spaces are placed at the points of the rules as for the assembly, with the same Jacobians, Piola transforms, normals and engineering shears. For a term written with operators,
 
@@ -8,12 +8,12 @@ $$
 
 the local product is computed at the points without the local matrix. The trial operator is applied to the entries of $X$ at the DOFs of the cell, the result is multiplied by the weight and by $K$ at each point, and the test operator is applied to it.
 
-A kernel fills its local matrix, as in the assembly, and its product with those entries is added. Every term of sections [37.1](poisson.md) to [37.9](integration-meshes.md) applies, on the mesh of the spaces and on derived meshes, with products of spaces and complex scalars.
+A kernel fills its local matrix, as in the assembly, and its product with those entries is added. Every term of the sections from [A Poisson problem](poisson.md) to [Integration meshes](integration-meshes.md) applies, on the mesh of the spaces and on derived meshes, with products of spaces and complex scalars.
 
 The functions keep nothing between two calls, so the values of the cells are computed again at each product. They are the following.
 
 - `apply(a, X, Y, options)` adds $A X$ to $Y$, $A$ being the matrix that `assemble(a, A)` builds. $X$ has one row per DOF of the trial space and $Y$ one row per DOF of the test space, with the same number of columns. The spaces may live on different meshes, as for `assemble(a, A)`.
-- `apply(a, constraints, X, Y, options)` adds $C^H A C X$ to $Y$, the matrix of the free unknowns that `assemble(a, constraints, fe::ConstraintMethod::reduction, A)` builds ([section 37.8](constraints.md)). $X$ and $Y$ have one row per free unknown, free unknown $r$ being `constraints.free_dofs()[r]`. On each cell, a constrained DOF takes the combination of its masters, without its value $g$, and a constrained row goes to its masters, times the conjugates of their coefficients. The values $g$ are therefore not used, and the product is linear in $X$.
+- `apply(a, constraints, X, Y, options)` adds $C^H A C X$ to $Y$, the matrix of the free unknowns that `assemble(a, constraints, fe::ConstraintMethod::reduction, A)` builds ([Constraints during assembly](constraints.md)). $X$ and $Y$ have one row per free unknown, free unknown $r$ being `constraints.free_dofs()[r]`. On each cell, a constrained DOF takes the combination of its masters, without its value $g$, and a constrained row goes to its masters, times the conjugates of their coefficients. The values $g$ are therefore not used, and the product is linear in $X$.
 - `diagonal(a, d, options)` adds the diagonal of $A$ to $d$, one entry per DOF, and `diagonal(a, constraints, d, options)` adds the diagonal of $C^H A C$, one entry per free unknown. The test and the trial spaces of the form must be the same object.
 - `assemble(a, l, constraints, method, B, options)`, of `fe/assembly/assemble.hpp`, gives the right sides of the constrained system without its matrix: the $B$ that `assemble(a, l, constraints, method, A, B)` gives, to the bit, which is $C^H (L - A g)$ for the reduction. $B$ is sized when it is empty and added to otherwise.
 
@@ -23,7 +23,7 @@ With constraints, the test and the trial spaces of the form have the same type, 
 
 ## A solve without the matrix
 
-The Poisson problem of [section 37.1](poisson.md) is solved here on the square cut into $16 \times 16$ pairs of triangles, with its forms $a$ and $l$, its constraints and $P_3$, which gives 2401 DOFs and 2209 free unknowns. The conjugate gradient with a Jacobi preconditioner needs the right side of the free unknowns, the diagonal and a product per iteration:
+The [first Poisson problem](poisson.md) is solved here on the square cut into $16 \times 16$ pairs of triangles, with its forms $a$ and $l$, its constraints and $P_3$, which gives 2401 DOFs and 2209 free unknowns. The conjugate gradient with a Jacobi preconditioner needs the right side of the free unknowns, the diagonal and a product per iteration:
 
 ```cpp
 const fe::Index n = static_cast<fe::Index>(constraints.free_dofs().size());  // 2209 free unknowns
@@ -50,7 +50,7 @@ const fe::Vector<double> u = fe::expand(constraints, x);  // every unknown, the 
 // 264 iterations; the largest difference with the interpolated exact solution: 7.9e-12
 ```
 
-The right side and the diagonal are those of `assemble(a, l, constraints, fe::ConstraintMethod::reduction, Ar, Br)` of [section 37.8](constraints.md), to the bit, and $x$ differs from the direct solve of that system by $7.8 \times 10^{-12}$, the order of the tolerance of the iterations. The conjugate gradient is written by hand, as in [section 38.4](../tutorials/finite-elements/stokes.md), since Eigen's iterative solvers take a matrix.
+The right side and the diagonal are those of `assemble(a, l, constraints, fe::ConstraintMethod::reduction, Ar, Br)` of the section [Constraints during assembly](constraints.md), to the bit, and $x$ differs from the direct solve of that system by $7.8 \times 10^{-12}$, the order of the tolerance of the iterations. The conjugate gradient is written by hand, as in [tutorial 5](../tutorials/finite-elements/stokes.md), since Eigen's iterative solvers take a matrix.
 
 The diagonal is computed from the local matrices, at about the cost of an assembly, so it is computed once per solve. With constraints, it includes the entries of the local matrices between two DOFs that the constraints combine into one free unknown, as the assembly does. The right sides alone follow the passes of the overload with the matrix and discard its entries.
 
@@ -81,7 +81,7 @@ fe::apply(a, X, Y);
 
 ## Systems
 
-Since `apply` adds and takes blocks, a system is applied form by form, at the offsets of its members. Here is the system of [section 37.10](systems.md) on the same mesh,
+Since `apply` adds and takes blocks, a system is applied form by form, at the offsets of its members. Here is the system of the section [Systems](systems.md) on the same mesh,
 
 $$
 \begin{pmatrix} A & B^T \\ B & 0 \end{pmatrix},
@@ -100,7 +100,7 @@ fe::apply(b, s.segment(system.offset(0), system.size(0)), y.segment(system.offse
 
 ## Complex scalars and threads
 
-A complex form applies to complex vectors, and the threads share the cells and facets in rounds, as for the assembly ([section 37.6](threads.md)). Each thread records its local products, and the records are added in the order of the cells, so the result is the same for any number of threads, to the bit. Here `helmholtz` is the form of [section 37.7](complex.md) on $V$, and $w$ a complex vector:
+A complex form applies to complex vectors, and the threads share the cells and facets in rounds, as for the assembly ([Threads](threads.md)). Each thread records its local products, and the records are added in the order of the cells, so the result is the same for any number of threads, to the bit. Here `helmholtz` is the form of the section [Complex scalars](complex.md) on $V$, and $w$ a complex vector:
 
 ```cpp
 fe::Vector<std::complex<double>> W = fe::Vector<std::complex<double>>::Zero(V.num_dofs());

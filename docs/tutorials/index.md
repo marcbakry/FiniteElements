@@ -1,28 +1,25 @@
 # Tutorials
 
-Each tutorial solves one problem, from the mesh to the result, on its own page.
+Each tutorial solves one problem, from the mesh to the result, on its own page. The tutorials are in two groups. Those of the first group use finite elements only, and those of the second group use boundary elements only.
 
-## First steps
+## Finite elements only
 
-- [Section 24](using-the-pieces.md) builds a mass matrix with the modules `reference`, `elements` and `mesh` only. It shows what the function spaces do for you.
-- [Section 26](first-program.md) reads a mesh and solves a Poisson problem with the module `space`, with the loops over the cells written by hand.
+These tutorials use the modules [`reference`](../reference/index.md) to [`assembly`](../assembly/index.md). The page [Finite element tutorials](finite-elements/index.md) introduces them and explains how they measure their errors.
 
-## Finite elements
+- [Tutorial 1](finite-elements/first-program.md), *A first program*, reads a mesh and solves a Poisson problem with the module `space`, with the loops over the cells written by hand.
+- [Tutorial 2](finite-elements/using-the-pieces.md), *Using the pieces together*, builds a mass matrix with the modules `reference`, `elements` and `mesh` only. It shows what the function spaces do for you.
+- [Tutorial 3](finite-elements/poisson.md), *Poisson*, solves the Poisson problem with Dirichlet and Neumann conditions.
+- [Tutorial 4](finite-elements/helmholtz-floquet-bloch.md), *Helmholtz with Floquet-Bloch periodicity*, solves the Helmholtz equation with a Floquet-Bloch condition and an impedance condition, in complex numbers.
+- [Tutorial 5](finite-elements/stokes.md), *Stokes, as one matrix and as blocks*, solves the Stokes problem as one matrix, and then from its blocks with the Schur complement of the pressure.
+- [Tutorial 6](finite-elements/anisotropic-elasticity.md), *Anisotropic elasticity*, computes the displacement of an orthotropic elastic cube.
+- [Tutorial 7](finite-elements/mixed-poisson.md), *Mixed Poisson*, solves the mixed form of the Poisson problem, with the flux as an unknown.
+- [Tutorial 8](finite-elements/boundary-multiplier.md), *A multiplier on the boundary*, imposes a Dirichlet condition with a multiplier on the boundary.
 
-These tutorials use the modules `constraints` and `assembly`. [Section 38](finite-elements/index.md) introduces them.
+## Boundary elements only
 
-- [Section 38.2](finite-elements/poisson.md) solves the Poisson problem with Dirichlet and Neumann conditions.
-- [Section 38.3](finite-elements/helmholtz-floquet-bloch.md) solves the Helmholtz equation with a Floquet-Bloch condition and an impedance condition, in complex numbers.
-- [Section 38.4](finite-elements/stokes.md) solves the Stokes problem as one matrix, and then from its blocks with the Schur complement of the pressure.
-- [Section 38.5](finite-elements/anisotropic-elasticity.md) computes the displacement of an orthotropic elastic cube.
-- [Section 38.6](finite-elements/mixed-poisson.md) solves the mixed form of the Poisson problem, with the flux as an unknown.
-- [Section 38.7](finite-elements/boundary-multiplier.md) imposes a Dirichlet condition with a multiplier on the boundary.
+These tutorials use the modules [`linalg`](../linalg/index.md) and [`bem`](../bem/index.md), and solve scattering problems. The page [Boundary element tutorials](boundary-elements/index.md) introduces them and explains which accuracy to expect.
 
-## Scattering by boundary elements
-
-These tutorials use the modules `linalg` and `bem`. [Section 41](scattering/index.md) introduces them.
-
-- [Section 41.2](scattering/rigid-sphere.md) computes the pressure of a sound wave around a rigid sphere.
-- [Section 41.3](scattering/coated-rod.md) computes the pressure around a rod with a fluid coat, in 2D.
-- [Section 41.4](scattering/glass-sphere.md) computes the currents and the far field of a sphere of glass lit by an electromagnetic wave.
-- [Section 41.5](scattering/coated-conductor.md) computes the radar cross-section of a coated conductor with H-matrices.
+- [Tutorial 9](boundary-elements/rigid-sphere.md), *A rigid sphere in water*, computes the pressure of a sound wave around a rigid sphere.
+- [Tutorial 10](boundary-elements/coated-rod.md), *A coated rod, in 2D*, computes the pressure around a rod with a fluid coat.
+- [Tutorial 11](boundary-elements/glass-sphere.md), *A sphere of glass*, computes the currents and the far field of a sphere of glass lit by an electromagnetic wave.
+- [Tutorial 12](boundary-elements/coated-conductor.md), *A conductor with an absorbing coat*, computes the radar cross-section of a coated conductor with H-matrices.

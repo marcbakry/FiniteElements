@@ -1,10 +1,10 @@
-# 9.5 Conformity: `dof_transformation`, `dof_conversion`
+# Conformity: `dof_transformation`, `dof_conversion`
 
 ## `dof_transformation(d, i, o)`
 
 On a mesh, neighbouring cells must agree on the DOFs of the vertices, edges and faces they share. They may see a shared edge or face in different orientations.
 
-`dof_transformation(d, i, o)` returns the matrix $T$ that recombines the basis functions owned by sub-entity `(d, i)`, when that sub-entity has orientation `o` in the cell (`fe::orientation`, [section 5](../../reference/orientation.md)). After recombination, owned function `a` is the function of DOF `a` in the agreed orientation, which is the same in every cell.
+`dof_transformation(d, i, o)` returns the matrix $T$ that recombines the basis functions owned by sub-entity `(d, i)`, when that sub-entity has orientation `o` in the cell (`fe::orientation`, [Orientation of shared sub-entities](../../reference/orientation.md)). After recombination, owned function `a` is the function of DOF `a` in the agreed orientation, which is the same in every cell.
 
 If $\Phi$ holds the values of the owned functions, one row each in the order of `entity_dofs(d, i)`, the recombined functions are `T * Phi`. The matrix $T$ is a permutation, possibly with sign changes, for Lagrange, Serendipity and most point versions. It is a small dense block for the integral versions on faces, and for the faces of hexahedra whose points are not symmetric. For the vertices and for the interior, $T$ is the identity, and only the orientation 0 exists. `dof_transformation` throws for an orientation that swaps the axes of a face with different orders per direction.
 

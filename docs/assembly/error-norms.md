@@ -1,6 +1,6 @@
-# 37.11 Error norms
+# Error norms
 
-The functions `fe::error_norm` and `fe::cell_errors` of `fe/assembly/errors.hpp`, included by `fe/fe.hpp`, measure the error of a discrete function against a function that the user knows, such as an exact solution. Given an operator $A$ of [section 37.2](operators.md), the function $u_h$ of coefficients $x$ in a space or in a field of a product, and the values of $A u$, `error_norm` returns the $L^2$ norm over the cells of a domain $D$,
+The functions `fe::error_norm` and `fe::cell_errors` of `fe/assembly/errors.hpp`, included by `fe/fe.hpp`, measure the error of a discrete function against a function that the user knows, such as an exact solution. Given an operator $A$ of the section [Operators](operators.md), the function $u_h$ of coefficients $x$ in a space or in a field of a product, and the values of $A u$, `error_norm` returns the $L^2$ norm over the cells of a domain $D$,
 
 $$
 \left( \int_D |A u_h - A u|^2 \right)^{1/2},
@@ -15,11 +15,11 @@ and `cell_errors` writes the square of that norm on each cell. On each cell, $A 
 The arguments are those of a term of a linear form, with the coefficients in addition.
 
 - The vector $x$ holds the coefficients of every DOF of the space or of the product, constrained or not. It is a `fe::Vector<T>`, or a `fe::Vector<std::complex<T>>` for complex coefficients, and it is read through a view, so a column of a matrix or a block of a vector, such as `x.head(n)`, is read without copy. The result is real in both cases.
-- The operator `op` is one of [section 37.2](operators.md), with the checks of `add` of the forms. The operators `normal_derivative`, `normal_component` and `tangential_component` need a domain of dimension SpaceDim - 1.
-- The domain is the mesh of the space or a mesh derived from it by `boundary` or `entities`, with the rules of [section 37.9](integration-meshes.md), and the rule is that of its cells.
-- The argument `exact` gives $A u$ as the datum of a linear form ([section 37.3](materials.md)). A number needs an operator of 1 component, a matrix has the components of the operator as rows and 1 column, and a function `f(x, values)` or `f(cell, x, values)` writes one row per component at each point. A function with the cell first receives the index of the cell of the domain, and a function must be callable as const, since several threads call it at once.
+- The operator `op` is one of the section [Operators](operators.md), with the checks of `add` of the forms. The operators `normal_derivative`, `normal_component` and `tangential_component` need a domain of dimension SpaceDim - 1.
+- The domain is the mesh of the space or a mesh derived from it by `boundary` or `entities`, with the rules of the section [Integration meshes](integration-meshes.md), and the rule is that of its cells.
+- The argument `exact` gives $A u$ as the datum of a linear form ([Materials](materials.md)). A number needs an operator of 1 component, a matrix has the components of the operator as rows and 1 column, and a function `f(x, values)` or `f(cell, x, values)` writes one row per component at each point. A function with the cell first receives the index of the cell of the domain, and a function must be callable as const, since several threads call it at once.
 - The degree of the rule must be given, as for the forms. It should exceed twice the degree of the space, since the squared error is not a polynomial.
-- The argument `colors` selects the cells of the domain by their colours, all of them when it is empty, and `options` gives the number of threads ([section 37.6](threads.md)). Both may be omitted.
+- The argument `colors` selects the cells of the domain by their colours, all of them when it is empty, and `options` gives the number of threads ([Threads](threads.md)). Both may be omitted.
 
 The library does not differentiate the function of the user: for the operator `grad`, the datum is $\nabla u$, for `div`, it is $\operatorname{div} u$, and for `symmetric_gradient`, it is the strain in Voigt notation. In the examples below, $u = \cos(\pi x) \cos(\pi y)$ on the unit square, whose normal derivative vanishes on the boundary, and the functions `exact` and `gradient` write $u$ and $\nabla u$. The discrete function is the interpolant of $u$ in $P_2$, so the errors are those of the interpolation:
 
@@ -101,7 +101,7 @@ The four sides have the same error, by symmetry, so the side $x = 1$ has half of
 
 ## Errors of the cells
 
-The squares of the cells serve as error indicators, for adaptive refinement ([section 23](../mesh/refinement.md)). Here the cells whose squares exceed a tenth of the largest one are refined:
+The squares of the cells serve as error indicators, for adaptive refinement ([Refinement](../mesh/refinement.md)). Here the cells whose squares exceed a tenth of the largest one are refined:
 
 ```cpp
 fe::Vector<double> squares(mesh.num_cells());
@@ -126,7 +126,7 @@ const double h1_parallel = fe::error_norm(V, u, fe::Operator::grad, mesh, gradie
 // h1_parallel == h1
 ```
 
-The functions integrate $|A u_h - A u|^2$ itself, so they measure errors down to the rounding of the integrand, as the error of $5.36 \times 10^{-15}$ of [section 38.5](../tutorials/finite-elements/anisotropic-elasticity.md) shows. The same integral can be written with assembled forms, as
+The functions integrate $|A u_h - A u|^2$ itself, so they measure errors down to the rounding of the integrand, as the error of $5.36 \times 10^{-15}$ of [tutorial 6](../tutorials/finite-elements/anisotropic-elasticity.md) shows. The same integral can be written with assembled forms, as
 
 $$
 x^T M x - 2 \, x^T b + c,

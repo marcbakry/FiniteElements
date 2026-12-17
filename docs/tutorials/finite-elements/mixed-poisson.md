@@ -1,6 +1,6 @@
-# 38.6 Mixed Poisson
+# Tutorial 7: Mixed Poisson
 
-The mixed form of the problem of [section 38.2](poisson.md) has the unknowns $\sigma = -\nabla u$ and $u$, with $u = u_D$ given on the whole boundary. The weak form is
+The mixed form of the problem of [tutorial 3](poisson.md) has the unknowns $\sigma = -\nabla u$ and $u$, with $u = u_D$ given on the whole boundary. The weak form is
 
 $$
 \begin{aligned}
@@ -9,7 +9,7 @@ $$
 \end{aligned}
 $$
 
-The condition on $u$ is natural in this form: it is the term on the boundary, which belongs to the linear form on the boundary mesh. The product and the forms are those of [section 37.9](../../assembly/integration-meshes.md), with the data of [section 38.2](poisson.md). The functions `flux` and `minus_exact` write $\sigma$ and $-u$:
+The condition on $u$ is natural in this form: it is the term on the boundary, which belongs to the linear form on the boundary mesh. The product and the forms are those of the section [Integration meshes](../../assembly/integration-meshes.md), with the data of [tutorial 3](poisson.md). The functions `flux` and `minus_exact` write $\sigma$ and $-u$:
 
 ```cpp
 fe::SpaceOptions piola;

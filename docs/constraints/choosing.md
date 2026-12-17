@@ -1,4 +1,4 @@
-# 35.5 Choosing a method
+# Choosing a method
 
 Both methods give the same solution, so the choice depends on what you need around the solve:
 

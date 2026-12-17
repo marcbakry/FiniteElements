@@ -1,6 +1,6 @@
-# 30.2 The faces of a 3D cell
+# The faces of a 3D cell
 
-The volume of these examples is the L-shaped part of the square made of the three steel quadrangles, extruded along $z$ in two layers of 0.5 (6 hexahedra, [section 22](../../mesh/derived-meshes.md)). The extrusion gives the side faces the colours of the edges they come from (1 to 4). The faces at $z = 0$ and $z = 1$, and the faces along the triangles that were left out, have no colour. The function below colours them by the height of their centre: it shows how to write colours, and how to find a point of a face.
+The volume of these examples is the L-shaped part of the square made of the three steel quadrangles, extruded along $z$ in two layers of 0.5 (6 hexahedra, [Meshes from meshes](../../mesh/derived-meshes.md)). The extrusion gives the side faces the colours of the edges they come from (1 to 4). The faces at $z = 0$ and $z = 1$, and the faces along the triangles that were left out, have no colour. The function below colours them by the height of their centre: it shows how to write colours, and how to find a point of a face.
 
 ```cpp
 fe::Mesh<double, 3> l_shaped_volume(const fe::Mesh<double, 2>& square) {

@@ -1,4 +1,4 @@
-# 11.4 Mapping to a physical cell
+# Mapping to a physical cell
 
 Consider an affine cell
 

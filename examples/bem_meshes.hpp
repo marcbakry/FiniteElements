@@ -1,7 +1,7 @@
 #pragma once
 /// \file
-/// The meshes of the examples of module bem: spheres and circles made of curved cells (sections 40 and 41 of the user
-/// guide). Any other mesh would do, such as one read from a file.
+/// The meshes of the examples of module bem: spheres and circles made of curved cells (docs/bem/ and
+/// docs/tutorials/boundary-elements/). Any other mesh would do, such as one read from a file.
 
 #include <fe/fe.hpp>
 

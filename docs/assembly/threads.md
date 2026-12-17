@@ -1,4 +1,4 @@
-# 37.6 Threads
+# Threads
 
 The last argument of every `assemble` is a `fe::AssemblyOptions`, whose member `threads` is the number of threads that share the cells: 1 by default, and 0 for one per hardware thread. The threads compute the local matrices of consecutive cells and facets into buffers, and the buffers are added to the storage in the order of the cells. The result is therefore the same as with one thread, to the last bit, whatever the number of threads:
 

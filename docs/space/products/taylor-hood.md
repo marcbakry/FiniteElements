@@ -1,4 +1,4 @@
-# 36.4 Taylor-Hood
+# Taylor-Hood
 
 The Stokes problem
 
@@ -53,7 +53,7 @@ Eigen::SparseMatrix<double> A(product.num_dofs(), product.num_dofs());
 A.setFromTriplets(entries.begin(), entries.end());
 ```
 
-By component, copy $c$ of the velocity occupies the DOFs from `product.dof(velocity, c, 0)` to that DOF plus the number of DOFs of $P_2$, minus 1, in the order of $P_2$. The functions of [section 35.8](../../constraints/function-space.md) take this first DOF as their last argument, so they set the Dirichlet conditions of each component. The pressure is defined up to a constant, which the value at the DOF at (0, 0) fixes:
+By component, copy $c$ of the velocity occupies the DOFs from `product.dof(velocity, c, 0)` to that DOF plus the number of DOFs of $P_2$, minus 1, in the order of $P_2$. The functions of the section [Constraints from a function space](../../constraints/function-space.md) take this first DOF as their last argument, so they set the Dirichlet conditions of each component. The pressure is defined up to a constant, which the value at the DOF at (0, 0) fixes:
 
 ```cpp
 fe::AffineConstraints<double> constraints(product.num_dofs());
@@ -75,4 +75,4 @@ const fe::Vector<double> x = fe::expand(constraints, lu.solve(fe::reduce_rhs(con
 
 The largest difference with the exact solution interpolated into the product is $9.9 \times 10^{-15}$ on the velocity and $1.6 \times 10^{-12}$ on the pressure, which the indefinite system determines less accurately. Both are rounding errors.
 
-This shortcut needs the numbering by component, where a copy is a contiguous range. The versions of [section 35.11](../../constraints/products.md) take the field and the copy instead, and work in any numbering: `fe::constrain_trace(constraints, product, velocity, fe::all_copies, f)`, with $f$ writing $u_x$ and $u_y$, replaces the two calls. [Section 36.6](elasticity.md) also sets the conditions of a product in any numbering, through `dof`.
+This shortcut needs the numbering by component, where a copy is a contiguous range. The versions of the section [Constraints on the fields of a product](../../constraints/products.md) take the field and the copy instead, and work in any numbering: `fe::constrain_trace(constraints, product, velocity, fe::all_copies, f)`, with $f$ writing $u_x$ and $u_y$, replaces the two calls. The section [Elasticity](elasticity.md) also sets the conditions of a product in any numbering, through `dof`.

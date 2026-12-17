@@ -1,9 +1,9 @@
-# 7. Orthonormal polynomials and 1D tools
+# Orthonormal polynomials and 1D tools
 
 The following functions give orthonormal polynomials and 1D tools:
 
 - `fe::orthonormal_size(shape, degrees, space)` returns the number of polynomials of the space.
-- `fe::orthonormal_polynomials<T, Dim>(shape, degrees, space, x, out, derivative = 0)` writes the values (`derivative = 0`), the first derivatives (1) or the second derivatives (2) of the orthonormal basis at the points `x`, with the layouts of [section 2](../getting-started/conventions.md).
+- `fe::orthonormal_polynomials<T, Dim>(shape, degrees, space, x, out, derivative = 0)` writes the values (`derivative = 0`), the first derivatives (1) or the second derivatives (2) of the orthonormal basis at the points `x`, with the layouts of the section [Conventions](../getting-started/conventions.md).
 - `fe::jacobi<T>(n, alpha, beta, x, out, derivative = 0)` writes the Jacobi polynomials $P_0$ to $P_n$ on $[-1, 1]$, which are the Legendre polynomials when $\alpha = \beta = 0$.
 - `fe::gauss_jacobi<T>(n, alpha, beta, points, weights)` computes the $n$-point Gauss-Jacobi rule on $[-1, 1]$.
 - `fe::gauss_lobatto_jacobi<T>(n, alpha, beta, points, weights)` computes the $n$-point Gauss-Lobatto-Jacobi rule on $[-1, 1]$.
@@ -16,7 +16,7 @@ $$
 
 so $\varphi_0 = 1$.
 
-The polynomial space `fe::PolynomialSpace` is either `total_degree` ($P_p$, on every shape) or `tensor`. On the line, the quadrangle and the hexahedron, `tensor` is $Q_p$, with one degree per direction. On the prism and the pyramid, `tensor` is the space of the Lagrange element of the shape ([section 34](../space/prisms-pyramids/index.md)), with one degree only.
+The polynomial space `fe::PolynomialSpace` is either `total_degree` ($P_p$, on every shape) or `tensor`. On the line, the quadrangle and the hexahedron, `tensor` is $Q_p$, with one degree per direction. On the prism and the pyramid, `tensor` is the space of the Lagrange element of the shape ([Prisms and pyramids](../space/prisms-pyramids/index.md)), with one degree only.
 
 ```cpp
 const auto& tri = fe::reference_element<double, 2>(fe::Shape::triangle);

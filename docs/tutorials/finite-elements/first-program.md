@@ -1,6 +1,6 @@
-# 26. A first program
+# Tutorial 1: A first program
 
-This section solves the Poisson problem
+This tutorial solves the Poisson problem
 
 $$
 \begin{aligned}
@@ -22,9 +22,9 @@ for every $v$ that vanishes on these three sides.
 
 The program reads the mesh, builds a space, loops over the cells with a quadrature rule, adds the Neumann term on the right side with a loop over the edges of the cells, sets the Dirichlet values with `interpolate_boundary`, solves, and measures the error.
 
-## 26.1 Reading the mesh
+## Reading the mesh
 
-The file is in the text format 2.2 of Gmsh ([section 21](../mesh/files.md) lists the formats). Each line of `$Elements` gives a number, a type (1 = line, 2 = triangle, 3 = quadrangle), the number of tags, the physical tag (the colour), the elementary tag, and the nodes. The elements of dimension 2 become the cells. The lines colour the edges of the cells that they cover. The names of `$PhysicalNames` become the names of the colours.
+The file is in the text format 2.2 of Gmsh (the section [Files](../../mesh/files.md) lists the formats). Each line of `$Elements` gives a number, a type (1 = line, 2 = triangle, 3 = quadrangle), the number of tags, the physical tag (the colour), the elementary tag, and the nodes. The elements of dimension 2 become the cells. The lines colour the edges of the cells that they cover. The names of `$PhysicalNames` become the names of the colours.
 
 ```
 $MeshFormat
@@ -80,9 +80,9 @@ mesh.colors(1);        // the colour of each edge, numbered as mesh.cell_entitie
 
 The $z$ coordinate of the file is dropped, because the mesh is a `Mesh<double, 2>`. Reading the same file as a `Mesh<double, 2, 3>` gives the same cells in space.
 
-## 26.2 Solving
+## Solving
 
-The function below is the whole solver. It accepts any mesh of the square, whether it is made of triangles, of quadrangles or of both, and whether its cells are curved or not. It also accepts meshes with hanging facets ([section 32](../space/non-conforming/index.md)).
+The function below is the whole solver. It accepts any mesh of the square, whether it is made of triangles, of quadrangles or of both, and whether its cells are curved or not. It also accepts meshes with hanging facets ([Non-conforming meshes](../../space/non-conforming/index.md)).
 
 ```cpp
 #include <fe/fe.hpp>
@@ -209,7 +209,7 @@ PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order) {
 }
 ```
 
-Uniform refinement ([section 23](../mesh/refinement.md)) gives each child the colour of its parent cell or edge, so the colours of the sides still hold on the finer meshes. The error of $P_2$ falls by 8, that is $2^3$, each time the cells are halved:
+Uniform refinement ([Refinement](../../mesh/refinement.md)) gives each child the colour of its parent cell or edge, so the colours of the sides still hold on the finer meshes. The error of $P_2$ falls by 8, that is $2^3$, each time the cells are halved:
 
 ```cpp
 fe::Mesh<double, 2> fine = fe::refine(mesh).mesh;
@@ -222,9 +222,9 @@ for (int level = 1; level <= 3; ++level) {
 // level 3: 1280 cells, 4225 unknowns, L2 error 8.58735e-07 (ratio 7.99)
 ```
 
-A few remarks on the solver follow. The vector `values.dofs()` has `values.size()` entries, one per row of every quantity of the cell. Always use `size()` and `dofs()` to build the local matrices, and not the number of functions of the element, because the two can differ along a hanging facet ([section 32](../space/non-conforming/index.md)).
+A few remarks on the solver follow. The vector `values.dofs()` has `values.size()` entries, one per row of every quantity of the cell. Always use `size()` and `dofs()` to build the local matrices, and not the number of functions of the element, because the two can differ along a hanging facet ([Non-conforming meshes](../../space/non-conforming/index.md)).
 
-The loop over the edges in step 2 is the general way to reach the boundary. The list `neighbours(c, f)` is empty when facet $f$ of cell $c$ is on the boundary, and `colors(Dim - 1)` gives the colour of the facet. [Section 30](../space/facets/index.md) explains this loop in detail, in 2D and in 3D.
+The loop over the edges in step 2 is the general way to reach the boundary. The list `neighbours(c, f)` is empty when facet $f$ of cell $c$ is on the boundary, and `colors(Dim - 1)` gives the colour of the facet. The section [Facets and edges of a cell](../../space/facets/index.md) explains this loop in detail, in 2D and in 3D.
 
 The function `boundary_dofs(colors)` lists every DOF whose basis function is not zero on the sides of the given colours. Here, these are the DOFs of the vertices and of the edges of the sides of colours 1, 3 and 4, including the corners that these sides share with the right side.
 

@@ -1,4 +1,4 @@
-# 33. Threads and performance
+# Threads and performance
 
 ## Threads
 

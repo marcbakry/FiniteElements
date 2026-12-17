@@ -1,6 +1,6 @@
-# 29.4 Surfaces
+# Surfaces
 
-On a surface in space (`Mesh<T, 2, 3>`) or a line in the plane (`Mesh<T, 1, 2>`), the gradients are tangential, and `normals()` after a cell reinit gives the normal of the cell. `curlS_bf()` gives $\nabla \varphi \times n$, the surface curl of boundary element methods. Here the surface is the closed boundary of the L-shaped volume of [section 30](../facets/index.md). The integral of the surface curl of a continuous function over a closed surface is zero:
+On a surface in space (`Mesh<T, 2, 3>`) or a line in the plane (`Mesh<T, 1, 2>`), the gradients are tangential, and `normals()` after a cell reinit gives the normal of the cell. `curlS_bf()` gives $\nabla \varphi \times n$, the surface curl of boundary element methods. Here the surface is the closed boundary of the L-shaped volume of the section [Facets and edges of a cell](../facets/index.md). The integral of the surface curl of a continuous function over a closed surface is zero:
 
 ```cpp
 const fe::DerivedMesh<double, 2, 3> skin = fe::boundary(volume);   // 22 quadrangles in space, oriented outwards

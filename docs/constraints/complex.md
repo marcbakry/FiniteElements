@@ -1,10 +1,10 @@
-# 35.10 Complex scalars
+# Complex scalars
 
 The class `AffineConstraints` and every function of `fe/constraints/linear_system.hpp` also accept the complex scalars `std::complex<float>` and `std::complex<double>`, which are precompiled like `float` and `double`. Complex matrices arise in time-harmonic problems, such as the Helmholtz equation, eddy currents and impedance conditions, and with Floquet-Bloch conditions, where a wave crosses a periodic cell with a change of phase. The spaces of module 3 stay real: their basis functions, their geometry and `CellValues` are real, and only the matrices, the right sides and the coefficients and values of the constraints are complex. A `fe::AffineConstraints<std::complex<double>>` therefore goes with a `fe::FunctionSpace<double, Dim, SpaceDim>`. The macro `FE_FOR_EACH_COMPLEX` of `fe/reference/config.hpp` lists the two complex types, as `FE_FOR_EACH_SCALAR` lists the real ones, for code that instantiates templates for each of them.
 
 The matrices and right sides passed to the functions have the scalar of the constraints. A real matrix assembled for a complex problem is therefore stored as complex, or converted with `A.cast<std::complex<double>>()`.
 
-With complex coefficients, the reduction builds $C^H A C$ and $C^H (B - A g)$, where $C^H$ is the conjugate transpose of $C$, and the elimination adds the row of a constrained unknown to the rows of its masters times the conjugates of the coefficients. For real scalars, $C^H$ is $C^T$, so sections [35.3](reduction.md) to [35.7](sparse-matrices.md) hold as they are written.
+With complex coefficients, the reduction builds $C^H A C$ and $C^H (B - A g)$, where $C^H$ is the conjugate transpose of $C$, and the elimination adds the row of a constrained unknown to the rows of its masters times the conjugates of the coefficients. For real scalars, $C^H$ is $C^T$, so the sections from [Solving by reduction](reduction.md) to [Sparse matrices](sparse-matrices.md) hold as they are written.
 
 The conjugate comes from the variational form. The test functions of the constrained space are combined like the solution, and the Hermitian product of complex problems conjugates them. A sesquilinear form and the bilinear form give the same matrix with real basis functions, so the rule does not depend on which one you assembled.
 
@@ -12,7 +12,7 @@ Take the chain of $n$ elements $P_1$ on $[0, 1]$ with $x_n = e^{i \theta} x_0$. 
 
 A Hermitian $A$ gives a Hermitian reduced matrix, which is positive definite when $A$ is positive definite on the constrained space, so a Cholesky or LDLT factorization applies. The eliminated matrix is Hermitian as well. A symmetric $A$ stays symmetric with real coefficients but not with complex ones: in the first example below, the stiffness matrix is real and symmetric, and the entries (0, 11) and (11, 0) of the reduced matrix are conjugate, not equal. Where $A_{ii}$ is zero, the elimination puts on the diagonal the mean of the moduli of the non-zero diagonal entries, a real number.
 
-The space functions of sections [35.8](function-space.md) and [35.9](periodic.md) take complex constraints with a real space. The function $f$ of `constrain_trace` writes complex values: `f(x, values)` receives the real points $x$, `fe::PointsIn<double, SpaceDim>`, and writes into values, a `fe::MatrixOut<std::complex<double>>`. Its real part and its imaginary part are interpolated separately by the real interpolation of module 3, so $f$ is called twice at each set of points, and the result is the same as two real calls, one per part. This holds for every family, the scalar flux of an $H(\mathrm{div})$ space included.
+The space functions of the sections [Constraints from a function space](function-space.md) and [Periodic conditions](periodic.md) take complex constraints with a real space. The function $f$ of `constrain_trace` writes complex values: `f(x, values)` receives the real points $x$, `fe::PointsIn<double, SpaceDim>`, and writes into values, a `fe::MatrixOut<std::complex<double>>`. Its real part and its imaginary part are interpolated separately by the real interpolation of module 3, so $f$ is called twice at each set of points, and the result is the same as two real calls, one per part. This holds for every family, the scalar flux of an $H(\mathrm{div})$ space included.
 
 The factor of `constrain_periodic` may be complex. When the colours lie at $x + L$, the target colours at $x$ and the transform subtracts $L$, the factor $e^{i k \cdot L}$ gives the Floquet-Bloch condition
 
@@ -59,7 +59,7 @@ $$
 -\Delta u + u = f
 $$
 
-on the unit square with $Q_2$ elements, for the exact solution $u = e^{i (2 x - 1.3 y)}$, so $f = (2^2 + 1.3^2 + 1) \, u = 6.69 \, u$. The solution is quasi-periodic in $x$, $u(1, y) = e^{2 i} u(0, y)$, and its values are given on $y = 0$ and $y = 1$. The sides have the colours of [section 35.8](function-space.md), and the matrix $A$ of $-\Delta u + u$, real, is assembled as complex triplets, as in [section 35.9](periodic.md), with a complex load $b$:
+on the unit square with $Q_2$ elements, for the exact solution $u = e^{i (2 x - 1.3 y)}$, so $f = (2^2 + 1.3^2 + 1) \, u = 6.69 \, u$. The solution is quasi-periodic in $x$, $u(1, y) = e^{2 i} u(0, y)$, and its values are given on $y = 0$ and $y = 1$. The sides have the colours of the section [Constraints from a function space](function-space.md), and the matrix $A$ of $-\Delta u + u$, real, is assembled as complex triplets, as in the section [Periodic conditions](periodic.md), with a complex load $b$:
 
 ```cpp
 const double kx = 2.0, ky = -1.3;

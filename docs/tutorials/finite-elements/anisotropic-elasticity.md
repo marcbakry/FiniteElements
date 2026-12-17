@@ -1,6 +1,6 @@
-# 38.5 Anisotropic elasticity
+# Tutorial 6: Anisotropic elasticity
 
-An orthotropic material whose axes are $x$, $y$ and $z$ has the Young moduli $E_x = 10$, $E_y = 5$ and $E_z = 2$, the Poisson ratios $\nu_{yz} = 0.25$, $\nu_{xz} = 0.3$ and $\nu_{xy} = 0.2$, and the shear moduli $G_{yz} = 1.5$, $G_{xz} = 2$ and $G_{xy} = 3$. Its stiffness in Voigt notation, in the order of the operator `symmetric_gradient` ([section 37.2](../../assembly/operators.md)), is the inverse of its compliance:
+An orthotropic material whose axes are $x$, $y$ and $z$ has the Young moduli $E_x = 10$, $E_y = 5$ and $E_z = 2$, the Poisson ratios $\nu_{yz} = 0.25$, $\nu_{xz} = 0.3$ and $\nu_{xy} = 0.2$, and the shear moduli $G_{yz} = 1.5$, $G_{xz} = 2$ and $G_{xy} = 3$. Its stiffness in Voigt notation, in the order of the operator `symmetric_gradient` ([Operators](../../assembly/operators.md)), is the inverse of its compliance:
 
 ```cpp
 fe::Matrix<double> orthotropic(const Eigen::Vector3d& E, const Eigen::Vector3d& nu, const Eigen::Vector3d& G) {
@@ -33,7 +33,7 @@ $$
 
 for every $v$ that vanishes on the face $x = 0$, where the sum runs over the five other faces and $\sigma n$ is the given traction.
 
-The helper `cube(k)` extrudes `square(k, fe::Shape::quadrangle)` along $z$ into $k \times k \times k$ hexahedra ([section 22](../../mesh/derived-meshes.md)) and colours the faces of the cube: 1 on $x = 0$, 2 on $x = 1$, 3 on $y = 0$, 4 on $y = 1$, 5 on $z = 0$ and 6 on $z = 1$. The displacement is given on the face $x = 0$, and the five other faces carry the traction $\sigma n$, with one term per face.
+The helper `cube(k)` extrudes `square(k, fe::Shape::quadrangle)` along $z$ into $k \times k \times k$ hexahedra ([Meshes from meshes](../../mesh/derived-meshes.md)) and colours the faces of the cube: 1 on $x = 0$, 2 on $x = 1$, 3 on $y = 0$, 4 on $y = 1$, 5 on $z = 0$ and 6 on $z = 1$. The displacement is given on the face $x = 0$, and the five other faces carry the traction $\sigma n$, with one term per face.
 
 The function `traction(n)` returns the function that writes $\sigma n$ at the points of a face of normal $n$, and `exact` writes $u$. The assembly uses the elimination and every hardware thread, and the product numbers the three components of a node together:
 

@@ -1,4 +1,4 @@
-# 37.4 Kernels
+# Kernels
 
 A kernel is a function `kernel(c, local)` written by the user that adds to the local matrix of a cell or a facet. The functions `add_cells(kernel, colors)`, `add_boundary(kernel, colors)` and `add_interior(kernel, colors)` of both forms call it on the cells, the boundary facets and the interior facets of the given colours, all when the list is empty. The context $c$ of a bilinear form, a `fe::BilinearContext`, has the following members.
 
@@ -10,7 +10,7 @@ The context of a linear form, a `fe::LinearContext`, has the same members withou
 
 For a linear form, it has one column per right side.
 
-A boundary facet has one cell and no neighbour. An interior facet is visited once, from the first cell of `mesh.entity_cells(Dim - 1, f)`, or from the fine side of a hanging facet ([section 32](../space/non-conforming/index.md)), whose coarse side is not visited. A facet shared by three cells or more, which interior kernels do not handle, throws if a kernel selects it. In 1D, the facets are the end points of the lines and their colours are those of the nodes.
+A boundary facet has one cell and no neighbour. An interior facet is visited once, from the first cell of `mesh.entity_cells(Dim - 1, f)`, or from the fine side of a hanging facet ([Non-conforming meshes](../space/non-conforming/index.md)), whose coarse side is not visited. A facet shared by three cells or more, which interior kernels do not handle, throws if a kernel selects it. In 1D, the facets are the end points of the lines and their colours are those of the nodes.
 
 The example writes the stiffness of $\mathrm{DG}_1$ with a penalty on the jumps across the interior facets,
 

@@ -1,4 +1,4 @@
-# 40.9 Post-processing: potentials, fields and media
+# Post-processing: potentials, fields and media
 
 Once the traces or the currents are known, the fields follow everywhere from the representation formulas. The ready-made formulations give them directly. The class `fe::Potential` lets the user write any other formula, term by term, like an operator with one integral instead of two.
 
@@ -7,7 +7,7 @@ Once the traces or the currents are known, the fields follow everywhere from the
 `pressure` gives the total pressure of an acoustic formulation at any points, and `fields` the total $E$ and $H$ of an electromagnetic one. They find the medium of each point, evaluate what its interfaces radiate into it, and add the incident waves of the sources of this medium. They take the solutions with one column per source, and write one column per source too. `far_field` gives the radiated field in the far zone.
 
 ```cpp
-// The rigid sphere of section 40.8 in a plane wave; x is the solution of the formulation `acoustics`.
+// A rigid sphere in water, in a plane wave; x is the solution of the formulation `acoustics`.
 // In front of the ball, behind it, inside it, and on its surface.
 fe::PointMatrix<T, 3> points(3, 4);
 points.col(0) << 0, 0, -1.5;
@@ -39,7 +39,7 @@ acoustics.far_field(x, directions, far, evaluation);
 In electromagnetism, each point has three rows, its three components, in $E$ and in $H$:
 
 ```cpp
-// The sphere of lossy glass of section 40.8 in a plane wave; x is the solution of the formulation `maxwell`.
+// A sphere of lossy glass in a plane wave; x is the solution of the formulation `maxwell`.
 const fe::PointMatrix<T, 3> centre = Eigen::Vector3d(0, 0, 0);
 fe::Matrix<C> E(3, 1), H(3, 1);  // 3 rows per point, one column per source
 maxwell.fields(x, centre, E, H);
@@ -96,7 +96,7 @@ The gradient is the hardest case: its kernel goes like $1 / r^3$, and loses its 
 
 By default, the evaluation has no matrix: every point meets every cell, in parallel over the points, with the same bits for any number of threads. The densities are computed once, and the kernels are evaluated once for up to 32 right sides. On the machine of the tests, with the Helmholtz double layer, a point costs about 15 ns per point of the rules on one thread: 0.19 ms for 2048 triangles.
 
-A point close to the surface takes 0.5 to 2 ms, and a limit on the surface 5 to 10 ms, on one thread. Eight threads divide these times by 4 to 6. For many points and many cells, [section 40.10](ffm.md) gives a faster method.
+A point close to the surface takes 0.5 to 2 ms, and a limit on the surface 5 to 10 ms, on one thread. Eight threads divide these times by 4 to 6. For many points and many cells, the section [Fast evaluation with the FFM](ffm.md) gives a faster method.
 
 ## The medium of a point
 

@@ -1,4 +1,4 @@
-# 40.8 Sources and ready-made formulations
+# Sources and ready-made formulations
 
 The high level chooses the equations from the media of the model. `fe::AcousticFormulation` treats fluids, rigid and soft bodies in 2D and 3D, and `fe::MaxwellFormulation` treats dielectric, lossy, magnetic and perfectly conducting media in 3D. A formulation is built on the medium level: it makes the spaces on the meshes of the model, fills a `BoundaryOperator`, which the user assembles into any storage, and computes the right sides of its sources.
 
@@ -89,7 +89,7 @@ The default rules of `BemQuadrature` suit cells shorter than about a third of th
 
 ## Electromagnetism
 
-`fe::MaxwellFormulation` is the PMCHWT formulation of [section 40.6](several-interfaces.md) on every interface. Its unknowns are the currents $J = n \times H$, then $M = E \times n$. By default they are the classical ones: both currents in the Raviart-Thomas space $\mathrm{RT}_k$ of order `MaxwellOptions::order`, 0 by default and any order on request.
+`fe::MaxwellFormulation` is the [PMCHWT formulation](several-interfaces.md) on every interface. Its unknowns are the currents $J = n \times H$, then $M = E \times n$. By default they are the classical ones: both currents in the Raviart-Thomas space $\mathrm{RT}_k$ of order `MaxwellOptions::order`, 0 by default and any order on request.
 
 ```cpp
 // A sphere of lossy glass, of radius 1, in the vacuum where k = 1, lit by a plane wave.
@@ -116,7 +116,7 @@ On an interface with a perfect conductor, $M$ vanishes, and the equations reduce
 
 ## The loop-star option
 
-The classical currents suit the frequencies where the cells are not very small compared with the wavelength. For low frequencies, `MaxwellOptions::loop_star` splits each current into its loops, its stars and its global loops ([section 40.7](loop-star.md)), one unknown each, without the empty ones. It is off by default, and it needs $\mathrm{RT}_0$.
+The classical currents suit the frequencies where the cells are not very small compared with the wavelength. For low frequencies, `MaxwellOptions::loop_star` splits each current into its loops, its stars and its global loops ([Loop-star decompositions](loop-star.md)), one unknown each, without the empty ones. It is off by default, and it needs $\mathrm{RT}_0$.
 
 ```cpp
 // The same with the loop-star decomposition, for low frequencies.

@@ -1,4 +1,4 @@
-// Every snippet of the constraint sections of the guide in docs/ (section 35), compiled and run; the printed values are
+// Every snippet of the pages docs/constraints/, except products.md, compiled and run; the printed values are
 // those quoted in the guide, and each result is also checked, so that the ctest run fails if one changes. Built as the
 // target fe_user_guide_constraints_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_CONSTRAINTS) and run by ctest as
 // UserGuideConstraintsExamples. When a snippet of the guide changes, change it here too.
@@ -59,7 +59,7 @@ bool same(const fe::Matrix<double>& a, const fe::Matrix<double>& b, double tol =
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 35.2: building the constraints
+// docs/constraints/building.md: building the constraints
 // ---------------------------------------------------------------------------------------------------------------------
 
 void building() {
@@ -112,7 +112,7 @@ void building() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Sections 35.3 and 35.4: reduction and elimination
+// docs/constraints/reduction.md and elimination.md: reduction and elimination
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// -u'' = f on [0, 1] by finite differences on 5 nodes (h = 0.25). Every row is (-1, 2, -1) / h^2, the first and last
@@ -168,7 +168,7 @@ void reduction_and_elimination() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 35.5: a constraint with a master, on a matrix that is not symmetric
+// docs/constraints/choosing.md: a constraint with a master, on a matrix that is not symmetric
 // ---------------------------------------------------------------------------------------------------------------------
 
 void periodic_convection() {
@@ -211,7 +211,7 @@ void periodic_convection() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 35.6: a Poisson problem with a function space
+// docs/constraints/poisson.md: a Poisson problem with a function space
 // ---------------------------------------------------------------------------------------------------------------------
 
 void poisson() {
@@ -234,7 +234,7 @@ void poisson() {
     u.row(0) = (x.row(0).array().square() - x.row(1).array().square() + 1).matrix();
   };
 
-  // The stiffness matrix, dense, assembled cell by cell (section 26 does the same with a sparse matrix).
+  // The stiffness matrix, dense, assembled cell by cell (tutorial 1 does the same with a sparse matrix).
   fe::Matrix<double> A = fe::Matrix<double>::Zero(n, n);
   fe::CellValues<double, 2> values(space);
   for (fe::Index c = 0; c < mesh.num_cells(); ++c) {
@@ -265,7 +265,7 @@ void poisson() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 35.7: sparse matrices
+// docs/constraints/sparse-matrices.md: sparse matrices
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The unit square cut into k x k quadrangles.
@@ -292,7 +292,7 @@ void sparse_matrices() {
   const fe::FunctionSpace<double, 2> space(mesh, fe::Family::Lagrange, 2);
   const fe::Index n = space.num_dofs();
 
-  // The cell matrices as triplets, as in section 26: the entries of the DOFs shared by several cells are repeated.
+  // The cell matrices as triplets, as in tutorial 1: the entries of the DOFs shared by several cells are repeated.
   std::vector<Eigen::Triplet<double>> entries;
   fe::Vector<double> b = fe::Vector<double>::Zero(n);
   fe::CellValues<double, 2> values(space);
@@ -409,7 +409,7 @@ void sparse_matrices() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 35.8: constraints from a function space
+// docs/constraints/function-space.md: constraints from a function space
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// Colours the sides of the unit square, as a mesh file would: 1 on y = 0, 2 on x = 1, 3 on y = 1 and 4 on x = 0.
@@ -426,7 +426,7 @@ void colour_sides(fe::Mesh<double, 2>& mesh) {
   }
 }
 
-/// Errors in L2 of sigma and u for the mixed Poisson problem of section 35.8 on the unit square cut into k x k
+/// Errors in L2 of sigma and u for the mixed Poisson problem of function-space.md on the unit square cut into k x k
 /// quadrangles, with RT_1 x DG_1; also the numbers of DOFs and of constrained DOFs.
 struct MixedResult {
   double sigma_error, u_error;
@@ -442,7 +442,7 @@ MixedResult mixed_poisson(int k) {
   const fe::Index n_rt = rt.num_dofs(), n = n_rt + dg.num_dofs();
   const auto exact = [](double x, double y) { return std::exp(x + y / 2); };  // u; sigma = -(u, u / 2)
 
-  // [M -B^T; B 0] and the right side (f, v) - <u, tau . n> on the sides 2 and 4, assembled as triplets (section 26).
+  // [M -B^T; B 0] and the right side (f, v) - <u, tau . n> on the sides 2 and 4, assembled as triplets (tutorial 1).
   std::vector<Eigen::Triplet<double>> entries;
   fe::Vector<double> b = fe::Vector<double>::Zero(n);
   fe::CellValues<double, 2> vr(rt), vd(dg);
@@ -530,7 +530,7 @@ MixedResult mixed_poisson(int k) {
 
 void space_constraints() {
   cout << "--- 35.8 constraints from a space\n";
-  // 1. The Poisson problem of section 35.6: one call replaces the loop over boundary_dofs.
+  // 1. The Poisson problem of docs/constraints/poisson.md: one call replaces the loop over boundary_dofs.
   {
     const fe::Mesh<double, 2> mesh = square(2);
     const fe::FunctionSpace<double, 2> space(mesh, fe::Family::Lagrange, 2);
@@ -615,7 +615,7 @@ void space_constraints() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 35.9: periodic conditions
+// docs/constraints/periodic.md: periodic conditions
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The translations of the unit square onto itself: (x, y) -> (x - 1, y) and (x, y) -> (x, y - 1).
@@ -642,7 +642,7 @@ PeriodicResult doubly_periodic(int k) {
   const double pi = 3.14159265358979323846;
   const auto exact = [pi](double x, double y) { return std::cos(2 * pi * (x + y)); };
 
-  // The stiffness and mass matrices as triplets, and the load of f = (8 pi^2 + 1) u (section 26).
+  // The stiffness and mass matrices as triplets, and the load of f = (8 pi^2 + 1) u (tutorial 1).
   std::vector<Eigen::Triplet<double>> entries;
   fe::Vector<double> b = fe::Vector<double>::Zero(n);
   fe::CellValues<double, 2> values(space);
@@ -689,7 +689,7 @@ PeriodicResult doubly_periodic(int k) {
 
 void periodic_conditions() {
   cout << "--- 35.9 periodic conditions\n";
-  // 1. The constraints of section 35.7 in two calls: periodic in x, then u = 0 on y = 0 and y = 1, added last.
+  // 1. The constraints of sparse-matrices.md in two calls: periodic in x, then u = 0 on y = 0 and y = 1, added last.
   {
     fe::Mesh<double, 2> mesh = square(4);
     colour_sides(mesh);
@@ -700,7 +700,7 @@ void periodic_conditions() {
     fe::constrain_trace(constraints, space, {1, 3});                // u = 0 on y = 0 and y = 1
     constraints.close();
 
-    // The loop of section 35.7, for the comparison.
+    // The loop of sparse-matrices.md, for the comparison.
     const fe::PointMatrix<double, 2> points = space.dof_points();
     const auto near = [](double a, double b) { return std::abs(a - b) < 1e-12; };
     fe::AffineConstraints<double> loop(n);
@@ -716,9 +716,9 @@ void periodic_conditions() {
         fe::Matrix<double>::Random(static_cast<fe::Index>(constraints.free_dofs().size()), 1);
     const bool equal = constraints.free_dofs() == loop.free_dofs() &&
                        same(fe::expand(constraints, free), fe::expand(loop, free));
-    cout << "section 35.7: " << constraints.num_constrained() << " constrained, the same constraints as the loop: "
+    cout << "sparse matrices: " << constraints.num_constrained() << " constrained, the same constraints as the loop: "
          << equal << "\n";
-    check(constraints.num_constrained() == 25 && equal, "the constraints of section 35.7");
+    check(constraints.num_constrained() == 25 && equal, "the constraints of sparse-matrices.md");
   }
 
   // 2. Doubly periodic: the four corners tied together; the errors decrease at order 3.
@@ -791,7 +791,7 @@ void periodic_conditions() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 35.10: complex scalars
+// docs/constraints/complex.md: complex scalars
 // ---------------------------------------------------------------------------------------------------------------------
 
 using Complex = std::complex<double>;
@@ -813,7 +813,7 @@ WaveResult quasi_periodic_wave(int k) {
   const double kx = 2.0, ky = -1.3;
   const auto exact = [kx, ky](double x, double y) { return std::polar(1.0, kx * x + ky * y); };
 
-  // The matrix of -laplacian(u) + u, real but stored as complex, and the complex load (section 26).
+  // The matrix of -laplacian(u) + u, real but stored as complex, and the complex load (tutorial 1).
   std::vector<Eigen::Triplet<Complex>> entries;
   fe::Vector<Complex> b = fe::Vector<Complex>::Zero(n);
   fe::CellValues<double, 2> values(space);

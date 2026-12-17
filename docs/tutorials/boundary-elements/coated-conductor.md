@@ -1,4 +1,4 @@
-# 41.5 A conductor with an absorbing coat
+# Tutorial 12: A conductor with an absorbing coat
 
 A conducting sphere of radius 0.8 has a coat of relative permittivity and permeability $2 + i$ up to the radius 1, in a vacuum where $k = 3$. The quantity of interest is the monostatic radar cross-section
 
@@ -8,7 +8,7 @@ $$
 
 in the direction of the source, for a wave of amplitude 1. It is 0.1446 for this sphere, against 1.636 for a conducting sphere of radius 1 without coat. The program computes it for 8 directions with two polarizations each. A sphere has the same cross-section from every side, so the 16 values must all be the exact one, which checks the columns of the sources as well.
 
-The unknowns are the currents $J_1$ and $M_1$ on the outer interface and $J_2$ on the conductor, where $M$ vanishes. With the index 0 for the vacuum and 1 for the coat, and the operators of [section 41.4](glass-sphere.md), the system is
+The unknowns are the currents $J_1$ and $M_1$ on the outer interface and $J_2$ on the conductor, where $M$ vanishes. With the index 0 for the vacuum and 1 for the coat, and the operators of [tutorial 11](glass-sphere.md), the system is
 
 $$
 \begin{aligned}
@@ -18,7 +18,7 @@ $$
 \end{aligned}
 $$
 
-The first two equations are the continuity of $E$ and $H$ across the outer interface. The last one says that the tangential part of $E$ is zero on the conductor. The signs are those of the oriented fields of [section 40.6](../../bem/several-interfaces.md): the coat is inside the outer interface and outside the inner one.
+The first two equations are the continuity of $E$ and $H$ across the outer interface. The last one says that the tangential part of $E$ is zero on the conductor. The signs are those of the oriented fields of the section [Several interfaces](../../bem/several-interfaces.md): the coat is inside the outer interface and outside the inner one.
 
 The program follows the path for large problems: the blocks are H-matrices, and GMRES solves for the 16 sources together, with an H-LU at $10^{-2}$ as its preconditioner.
 

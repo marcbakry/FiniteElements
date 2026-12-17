@@ -1,6 +1,6 @@
-# 41.2 A rigid sphere in water
+# Tutorial 9: A rigid sphere in water
 
-A plane wave along $z$ meets a rigid sphere of radius 1 m in water. The frequency is 750 Hz, so $k = \pi$. At this frequency, the inside of the sphere resonates, and the equation without the combination of Burton and Miller has no unique solution. The formulation uses this combination by default ([section 40.8](../../bem/formulations.md)).
+A plane wave along $z$ meets a rigid sphere of radius 1 m in water. The frequency is 750 Hz, so $k = \pi$. At this frequency, the inside of the sphere resonates, and the equation without the combination of Burton and Miller has no unique solution. The formulation uses this combination by default ([Sources and ready-made formulations](../../bem/formulations.md)).
 
 The unknown is the pressure $p$ on the sphere $\Gamma$. With $n$ the normal out of the water, the integral equation is
 
@@ -8,7 +8,7 @@ $$
 \frac{p}{2} + K p - \frac{1}{i k} \, W p = p_{\text{inc}} + \frac{1}{i k} \frac{\partial p_{\text{inc}}}{\partial n},
 $$
 
-where $K$ is the double layer and $W$ the hypersingular operator of the Helmholtz kernel $G$ of the water ([section 40.3](../../bem/kernels.md)). The Galerkin method tests it with every function $v$ of the space, and uses Maue's form of $W$:
+where $K$ is the double layer and $W$ the hypersingular operator of the Helmholtz kernel $G$ of the water ([Kernels](../../bem/kernels.md)). The Galerkin method tests it with every function $v$ of the space, and uses Maue's form of $W$:
 
 $$
 \begin{aligned}

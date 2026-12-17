@@ -1,5 +1,5 @@
-# 8. Creating finite elements
+# Creating finite elements
 
-- [8.1 Families and classes](families.md)
-- [8.2 Options](options.md)
-- [8.3 Constructors and keys](constructors.md)
+- [Families and classes](families.md)
+- [Options](options.md)
+- [Constructors and keys](constructors.md)

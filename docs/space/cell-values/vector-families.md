@@ -1,4 +1,4 @@
-# 29.3 Vector families
+# Vector families
 
 The values of $H(\mathrm{div})$ and $H(\mathrm{curl})$ functions have SpaceDim columns: `bf()[q]` is `size() x 2` in 2D.
 

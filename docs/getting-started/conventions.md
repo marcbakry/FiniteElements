@@ -1,4 +1,4 @@
-# 2. Conventions
+# Conventions
 
 ## Scalar type and dimension
 
@@ -6,11 +6,11 @@ Most functions and classes take two template parameters: `T`, which is `float` o
 
 ## Reference coordinates
 
-Everything in modules 0 and 1 is defined on the reference elements of [section 4](../reference/reference-elements.md). Mapping a function to a physical cell is up to the caller, with the formulas of [section 11.4](../elements/vector-elements/mapping.md). The meshes of sections [14](../mesh/index.md) to [23](../mesh/refinement.md) give the maps and the Jacobians of their cells, and the function spaces of sections [25](../space/index.md) to [33](../space/performance.md) apply these formulas for you.
+Everything in modules 0 and 1 is defined on the [reference elements](../reference/reference-elements.md). Mapping a function to a physical cell is up to the caller, with the formulas of the section [Mapping to a physical cell](../elements/vector-elements/mapping.md). The [meshes](../mesh/index.md) give the maps and the Jacobians of their cells, and the [function spaces](../space/index.md) apply these formulas for you.
 
 ## Points are columns
 
-A set of `n` points is a `Dim x n` matrix, with one point per column (`fe::PointMatrix`, [section 3](types.md)).
+A set of `n` points is a `Dim x n` matrix, with one point per column (`fe::PointMatrix`, [Common types](types.md)).
 
 ## One basis function per row
 

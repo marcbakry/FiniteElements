@@ -1,4 +1,4 @@
-# 34.2 Finite elements
+# Finite elements
 
 The Lagrange prism of order $p$ is $P_p$ of the triangle times $P_p$ of the line. Its triangle faces carry $P_p$ and its quadrangle faces carry $Q_p$, with the equispaced points of the tetrahedra and of the hexahedra, so it is conforming with both.
 
@@ -10,7 +10,7 @@ $$
 
 At the apex, a function has a value but no derivative, so the derivatives there return their limit along the axis of the pyramid. The quadrature points never lie at the apex.
 
-DG and DG_points use the space of Lagrange by default, and $P_p$ with `PolynomialSpace::total_degree`. On both shapes, the points are the closed equispaced lattices (`standard` or `equispaced`, and also `equispaced_open` for DG_points), and there is one order only. The conversion mode is not available. The members of [section 9](../../elements/members/index.md) work as on the other shapes.
+DG and DG_points use the space of Lagrange by default, and $P_p$ with `PolynomialSpace::total_degree`. On both shapes, the points are the closed equispaced lattices (`standard` or `equispaced`, and also `equispaced_open` for DG_points), and there is one order only. The conversion mode is not available. The [members common to all elements](../../elements/members/index.md) work as on the other shapes.
 
 ```cpp
 const fe::ScalarElement<double, 3> wedge(fe::Family::Lagrange, fe::Shape::prism, 2);   // 18 functions

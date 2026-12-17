@@ -1,4 +1,4 @@
-# 37.5 Storages and blocks
+# Storages and blocks
 
 Every assembly adds to the storage it is given. The storage is one of the following.
 
@@ -9,7 +9,7 @@ Every assembly adds to the storage it is given. The storage is one of the follow
 - Blocks, `std::vector<fe::Matrix<Scalar>>&` or `std::vector<Eigen::SparseMatrix<Scalar, Options, I>>&`. An empty vector becomes $R \times S$ blocks, block $(r, s)$ at position $r S + s$, where $R$ and $S$ are the numbers of fields of the test and trial spaces. Each block follows the rules above, with the DOFs of field $r$ of the test space as rows and those of field $s$ of the trial space as columns, counted from the start of each field.
 - The right sides are always a dense matrix, `fe::Matrix<Scalar>&`, with `columns()` columns.
 
-The Stokes problem of [section 36.4](../space/products/taylor-hood.md) takes three terms and a datum with forms. The datum $f = (-1, -1)$ is a constant matrix of 2 rows, the components of the 2 copies of the velocity:
+The [Stokes problem](../space/products/taylor-hood.md) of the product spaces takes three terms and a datum with forms. The datum $f = (-1, -1)$ is a constant matrix of 2 rows, the components of the 2 copies of the velocity:
 
 ```cpp
 const fe::ProductSpace<double, 2> product({{&p2, 2}, {&p1, 1}});  // 187 DOFs: u_x, u_y, p
@@ -28,7 +28,7 @@ fe::Matrix<double> B;
 fe::assemble(a, l, A, B);  // 187 x 187 with 4721 entries
 ```
 
-Between the gradients of the velocity, the number 1 is the identity on their 4 components, the derivatives of the two copies, so the term is the sum of $\nabla u_a \cdot \nabla v_a$. With the constraints of [section 36.4](../space/products/taylor-hood.md), set by `constrain_trace` on the field with `fe::all_copies` ([section 35.11](../constraints/products.md)), the largest difference with the exact solution is $2.1 \times 10^{-12}$, a rounding error of the indefinite system, as in [section 36.4](../space/products/taylor-hood.md).
+Between the gradients of the velocity, the number 1 is the identity on their 4 components, the derivatives of the two copies, so the term is the sum of $\nabla u_a \cdot \nabla v_a$. With the constraints of this [Stokes problem](../space/products/taylor-hood.md), set by `constrain_trace` on the field with `fe::all_copies` ([Constraints on the fields of a product](../constraints/products.md)), the largest difference with the exact solution is $2.1 \times 10^{-12}$, a rounding error of the indefinite system, as in the section [Taylor-Hood](../space/products/taylor-hood.md).
 
 The same form gives the four blocks of the system, or triplets, or the CSR arrays of the user:
 

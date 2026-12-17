@@ -1,4 +1,4 @@
-// Every example of the section of the guide in docs/ on complete scattering problems (41), compiled and run. Each
+// Every example of tutorials 9 to 12 of the guide (docs/tutorials/boundary-elements/), compiled and run. Each
 // problem is solved on a sequence of meshes and compared with an exact series, and the errors and the orders of
 // convergence printed are those quoted in the guide. Each one is also checked, so that the ctest run fails if one
 // changes. Built as the target fe_user_guide_scattering_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_BEM) and run
@@ -79,7 +79,7 @@ fe::PointMatrix<T, 3> arc(int count) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 41.2: a rigid sphere in water
+// Tutorial 9, docs/tutorials/boundary-elements/rigid-sphere.md: a rigid sphere in water
 // ---------------------------------------------------------------------------------------------------------------------
 
 void rigid_sphere() {
@@ -132,7 +132,7 @@ void rigid_sphere() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 41.3: a coated rod, in 2D
+// Tutorial 10, docs/tutorials/boundary-elements/coated-rod.md: a coated rod, in 2D
 // ---------------------------------------------------------------------------------------------------------------------
 
 void coated_rod() {
@@ -198,7 +198,7 @@ void coated_rod() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 41.4: a sphere of glass
+// Tutorial 11, docs/tutorials/boundary-elements/glass-sphere.md: a sphere of glass
 // ---------------------------------------------------------------------------------------------------------------------
 
 constexpr double light = 299792458;  // m/s
@@ -263,7 +263,7 @@ void glass_sphere() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 41.5: a conductor with an absorbing coat
+// Tutorial 12, docs/tutorials/boundary-elements/coated-conductor.md: a conductor with an absorbing coat
 // ---------------------------------------------------------------------------------------------------------------------
 
 void coated_conductor() {

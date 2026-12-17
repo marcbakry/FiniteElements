@@ -1,6 +1,6 @@
-# 35.7 Sparse matrices
+# Sparse matrices
 
-The functions of sections [35.3](reduction.md) and [35.4](elimination.md) also accept a sparse matrix $A$, in three formats, while the right sides and the solutions stay dense:
+The functions of the sections [Solving by reduction](reduction.md) and [Solving by elimination](elimination.md) also accept a sparse matrix $A$, in three formats, while the right sides and the solutions stay dense:
 
 - An `Eigen::SparseMatrix`, in either storage order: column-major (Eigen's default) or row-major.
 - An `Eigen::Map` of a `SparseMatrix` over arrays that you hold yourself, in the CSR format (row-major) or the CSC format (column-major), such as the arrays of another solver library.
@@ -18,10 +18,10 @@ Every format accepts repeated entries at the same position, and the entry is the
 
 If a solver needs merged entries, `fe::merge_duplicates(entries)` sorts a vector of triplets by row and column and merges the triplets of the same position. `fe::merge_duplicates(map)` does the same on compressed arrays, sorting the inner indices of each row or column, and returns the new number of entries, which a map built afterwards must use. Both sum the repeated entries by default, and both accept an operator `op(earlier, later)` to merge them differently.
 
-The example solves $-\Delta u = 2$ on the unit square cut into $4 \times 4$ quadrangles, with $Q_2$ elements, $u = 0$ on the sides $y = 0$ and $y = 1$, and $u$ periodic in $x$. The exact solution $y (1 - y)$ is in the space and satisfies both conditions, so the discrete solution is exact. The constraints come from the points of the DOFs (`dof_points`, [section 31](../space/operations/index.md)):
+The example solves $-\Delta u = 2$ on the unit square cut into $4 \times 4$ quadrangles, with $Q_2$ elements, $u = 0$ on the sides $y = 0$ and $y = 1$, and $u$ periodic in $x$. The exact solution $y (1 - y)$ is in the space and satisfies both conditions, so the discrete solution is exact. The constraints come from the points of the DOFs (`dof_points`, [Numbering](../space/numbering.md)):
 
 ```cpp
-// entries: the cell stiffness matrices as triplets, as in section 26; b: the integrals of 2 v.
+// entries: the cell stiffness matrices as triplets, as in tutorial 1; b: the integrals of 2 v.
 const fe::PointMatrix<double, 2> points = space.dof_points();
 const auto near = [](double a, double b) { return std::abs(a - b) < 1e-12; };
 fe::AffineConstraints<double> constraints(n);  // n = 81 DOFs
@@ -66,4 +66,4 @@ std::vector<Eigen::Triplet<double>> merged = entries;
 fe::merge_duplicates(merged);  // 1089 triplets, one per entry of A, sorted by row and column
 ```
 
-The periodic lines move the entries of the DOFs of the side $x = 1$ to their partners on the side $x = 0$. These partners then get couplings with the neighbours of the DOFs of $x = 1$, which lie on the other side of the square, and the matrix of the mesh has no such entries. The map cannot hold them, so it throws, while the reduction and the `SparseMatrix` version handle them. When the pattern of your arrays cannot grow and the constraints have masters, use the reduction, or build the eliminated system from triplets as in step 2. [Section 35.9](periodic.md) builds the same constraints with two calls, `constrain_periodic` and `constrain_trace`, instead of the loops over the points.
+The periodic lines move the entries of the DOFs of the side $x = 1$ to their partners on the side $x = 0$. These partners then get couplings with the neighbours of the DOFs of $x = 1$, which lie on the other side of the square, and the matrix of the mesh has no such entries. The map cannot hold them, so it throws, while the reduction and the `SparseMatrix` version handle them. When the pattern of your arrays cannot grow and the constraints have masters, use the reduction, or build the eliminated system from triplets as in step 2. The section [Periodic conditions](periodic.md) builds the same constraints with two calls, `constrain_periodic` and `constrain_trace`, instead of the loops over the points.

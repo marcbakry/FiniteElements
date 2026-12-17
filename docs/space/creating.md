@@ -1,4 +1,4 @@
-# 27. Creating a space
+# Creating a space
 
 ```cpp
 FunctionSpace(const Mesh<T, Dim, SpaceDim>& mesh, Family family, Orders orders, const SpaceOptions& options = {});
@@ -8,7 +8,7 @@ The constructor builds one element of module 1 per shape of the mesh and numbers
 
 ## Families
 
-The family (`fe::Family`, [section 8](../elements/creating/index.md)) chooses the kind of functions. The following families exist:
+The family (`fe::Family`, [Creating finite elements](../elements/creating/index.md)) chooses the kind of functions. The following families exist:
 
 - `Lagrange` gives continuous functions ($H^1$) defined by their values at points, for an order $p \ge 1$ and on every shape. They are $Q_p$ on quadrangles and hexahedra, and $P_p$ on triangles and tetrahedra.
 - `Serendipity` gives the serendipity elements ($H^1$, order $p \ge 1$) on quadrangles and hexahedra; for example, the quadrangle of order 2 has 8 functions. On the other shapes, it is the same as Lagrange.
@@ -51,19 +51,19 @@ p2.element(3).size();          // 6: the P2 element, used by the triangles
 p2.num_dofs();                 // 25
 ```
 
-`element(cell)` returns the element of module 1 that the cell uses ([section 9](../elements/members/index.md)), which every cell of its shape shares. `map_type()` says how the reference functions are mapped to the cells ([section 29](cell-values/index.md)). The map is `identity` for the scalar families, `contravariant_piola` for the $H(\mathrm{div})$ families, `covariant_piola` for the $H(\mathrm{curl})$ families, and `l2_piola` when the option of the same name, described below, is set.
+`element(cell)` returns the element of module 1 that the cell uses ([Members common to all elements](../elements/members/index.md)), which every cell of its shape shares. `map_type()` says how the reference functions are mapped to the cells ([Values on cells](cell-values/index.md)). The map is `identity` for the scalar families, `contravariant_piola` for the $H(\mathrm{div})$ families, `covariant_piola` for the $H(\mathrm{curl})$ families, and `l2_piola` when the option of the same name, described below, is set.
 
 ## Options
 
 The structure `fe::SpaceOptions` gathers the options of a space. Each of its fields has a default value, so you only set the ones you need.
 
-The field `element` is an `fe::ElementOptions` ([section 8.2](../elements/creating/options.md)), which is passed to the elements of module 1. Its member `element.nodes` chooses the points of Lagrange and of the `_points` families, among the values of `fe::NodeFamily`: `standard`, `equispaced`, `equispaced_open`, `gauss_lobatto`, `gauss` and `padua`. The points that are defined on tensor shapes (Gauss-Lobatto, Gauss and Padua) apply to the quadrangles and hexahedra, while the triangles and tetrahedra keep their standard points. Its member `element.space` chooses between `fe::PolynomialSpace::tensor` ($Q_p$) and `fe::PolynomialSpace::total_degree` ($P_p$) for DG and DG_points on quadrangles and hexahedra.
+The field `element` is an `fe::ElementOptions` ([Options](../elements/creating/options.md)), which is passed to the elements of module 1. Its member `element.nodes` chooses the points of Lagrange and of the `_points` families, among the values of `fe::NodeFamily`: `standard`, `equispaced`, `equispaced_open`, `gauss_lobatto`, `gauss` and `padua`. The points that are defined on tensor shapes (Gauss-Lobatto, Gauss and Padua) apply to the quadrangles and hexahedra, while the triangles and tetrahedra keep their standard points. Its member `element.space` chooses between `fe::PolynomialSpace::tensor` ($Q_p$) and `fe::PolynomialSpace::total_degree` ($P_p$) for DG and DG_points on quadrangles and hexahedra.
 
 The field `conversion` is a `std::optional<fe::NodeFamily>`, which is empty by default. It is meant for meshes of triangles and quadrangles whose points differ on the shared edges. When it is set, it gives the points of the shared edges, and the cells whose own points differ are converted. In the default mode, called fixed mode, such meshes are refused.
 
 The field `broken` is false by default. When it is true, every DOF belongs to its cell, and the DOFs are numbered cell after cell. This gives the discontinuous version of any family, for example a discontinuous RT space or broken Lagrange functions.
 
-The field `l2_piola` is false by default, and it can only be set for DG and DG_points. When it is true, the functions are $u = \hat u / \det J$ instead of $u = \hat u$. This is the space of the divergences of an $H(\mathrm{div})$ space ([section 31](operations/index.md)).
+The field `l2_piola` is false by default, and it can only be set for DG and DG_points. When it is true, the functions are $u = \hat u / \det J$ instead of $u = \hat u$. This is the space of the divergences of an $H(\mathrm{div})$ space ([Derivative matrices](operations/derivative-matrices.md)).
 
 ```cpp
 // Gauss-Lobatto points on the quadrangles: the triangles keep their equispaced points, so the edges they share with
@@ -96,7 +96,7 @@ fe::SpaceOptions total;
 total.element.space = fe::PolynomialSpace::total_degree;
 const fe::FunctionSpace<double, 2> dg1_total(mesh, fe::Family::DG, 1, total);  // 15 DOFs = 5 x 3
 
-// Orders per direction on the 3 steel quadrangles (submesh_of_colors, section 22): 2 along the first reference
+// Orders per direction on the 3 steel quadrangles (submesh_of_colors): 2 along the first reference
 // direction of each cell, 3 along the second. The submesh is a named object: the space keeps its address.
 const fe::DerivedMesh<double, 2, 2> steel = fe::submesh_of_colors(mesh, {10});
 const fe::FunctionSpace<double, 2> q23(steel.mesh, fe::Family::Lagrange, {2, 3});  // 29 DOFs, 12 functions per cell
@@ -108,7 +108,7 @@ The constructor throws `std::invalid_argument` in the following cases:
 
 - The family does not exist on a shape of the mesh, or in the dimension of the mesh.
 - Two cells give a shared edge or face different traces, because their points or their orders differ, as in the example above.
-- An $H(\mathrm{div})$ family meets a junction (a facet shared by three cells or more), or a surface whose cells are not consistently oriented. In the second case, call `mesh.orient()` first ([section 20](../mesh/orientation.md)).
+- An $H(\mathrm{div})$ family meets a junction (a facet shared by three cells or more), or a surface whose cells are not consistently oriented. In the second case, call `mesh.orient()` first ([Orientation and transformations](../mesh/orientation.md)).
 - The option `l2_piola` is set with a family other than DG and DG_points.
 - Conversion mode is asked for a mesh that is not of dimension 2, for a family without points, or with a point family that the family does not have.
-- On a mesh with hanging facets, a fine facet and its coarse facet give different traces ([section 32](non-conforming/index.md)).
+- On a mesh with hanging facets, a fine facet and its coarse facet give different traces ([Non-conforming meshes](non-conforming/index.md)).

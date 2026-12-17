@@ -1,4 +1,4 @@
-# 39.3 Dense matrices and matrices defined by their entries
+# Dense matrices and matrices defined by their entries
 
 ## Matrices defined by their entries
 
@@ -6,13 +6,13 @@ Every format of the module is built from a `fe::MatrixGenerator<Scalar>`, which 
 
 The builds ask for blocks, never for one entry at a time, and they call `entries` from several threads at once, so it must not modify shared state. For small programs and tests, `fe::generator<Scalar>(rows, cols, f)` makes a generator from a callable.
 
-A generator may also give two optional paths, which speed up a construction. `negligible(row_box, col_box, tolerance)` tells that a block is negligible without computing it, for kernels that decay exponentially; the H-matrices of [section 39.6](h-matrices.md) use it. It receives the boxes that contain the supports of the rows and of the columns: a `fe::Box` has two corners, `lower` and `upper`, with one value per dimension.
+A generator may also give two optional paths, which speed up a construction. `negligible(row_box, col_box, tolerance)` tells that a block is negligible without computing it, for kernels that decay exponentially; the [H-matrices](h-matrices.md) use it. It receives the boxes that contain the supports of the rows and of the columns: a `fe::Box` has two corners, `lower` and `upper`, with one value per dimension.
 
 `apply(alpha, X, Y)` computes $Y \mathrel{+}= \alpha A X$ without forming $A$, for a fast method; its default computes the product through `entries`, by blocks of $256 \times 256$, on one thread.
 
 ## Options of the builds
 
-`fe::MatrixOptions` is the last argument of every build. Its members are `threads` (1 by default, 0 for every hardware thread), `tile` (2048, the size of the pieces of the dense builds and of the panels of the decompositions), `memory` ([section 39.2](memory.md)), and `hierarchical` and `clusters` for the H-matrices ([section 39.6](h-matrices.md)).
+`fe::MatrixOptions` is the last argument of every build. Its members are `threads` (1 by default, 0 for every hardware thread), `tile` (2048, the size of the pieces of the dense builds and of the panels of the decompositions), `memory` ([Memory and out-of-core storage](memory.md)), and `hierarchical` and `clusters` for the H-matrices ([H-matrices](h-matrices.md)).
 
 ## Dense matrices
 
@@ -63,6 +63,6 @@ The members of a dense matrix are the following.
 - `read(row, col, block)` copies the block that starts at (row, col), of the size of `block`, into `block`, and `add(row, col, block)` adds `block` to it, in both cases. `block` may be a block of a larger matrix.
 - `multiply(alpha, X, beta, Y, threads)` computes $Y = \alpha A X + \beta Y$ with any number of columns. With $\beta = 0$, $Y$ is not read, so it may hold anything, NaN included. $X$ and $Y$ must not overlap. On disk, the matrix is read once per product, by panels of at most 64 MB.
 - `copy(memory)` makes an explicit copy, in RAM or on disk as its memory options decide. A dense matrix can be moved but not copied otherwise, so that a copy never happens by accident.
-- `save(file)` and `DenseMatrix<Scalar>::load(file, memory)` write and read the matrix ([section 39.4](decompositions.md)).
+- `save(file)` and `DenseMatrix<Scalar>::load(file, memory)` write and read the matrix ([Decompositions, files and GMRES](decompositions.md)).
 
 The free function `fe::add(alpha, B, A, options)` computes $A \mathrel{+}= \alpha B$ for two dense matrices of the same size, in RAM or on disk; subtraction is the sum with $\alpha = -1$. The scalar comes from the matrices, so `fe::add(2, B, A)` works for complex matrices too.

@@ -40,7 +40,7 @@ This page defines the symbols of the equations and the words of the guide.
 |---|---|
 | $A^T$, $A^H$ | the transpose and the conjugate transpose of $A$ |
 | $\delta_{ij}$ | 1 when $i = j$, and 0 otherwise |
-| $C$, $g$ | the matrix and the values of the constraints, $x = C \, x_r + g$ ([section 35.1](../constraints/definition.md)) |
+| $C$, $g$ | the matrix and the values of the constraints, $x = C \, x_r + g$ ([What a constraint is](../constraints/definition.md)) |
 
 ## Waves and boundary operators
 
@@ -50,10 +50,10 @@ This page defines the symbols of the equations and the words of the guide.
 | $k$ | the wavenumber |
 | $\eta$ | the impedance |
 | $\rho$ | the density |
-| $\kappa$ | the wavenumber in [section 38.3](../tutorials/finite-elements/helmholtz-floquet-bloch.md), and the decay rate of the modified Helmholtz equation in [section 40.5](../bem/more-kernels.md) |
+| $\kappa$ | the wavenumber in [tutorial 4](../tutorials/finite-elements/helmholtz-floquet-bloch.md), and the decay rate of the modified Helmholtz equation in the section [More kernels, and kernels that decay](../bem/more-kernels.md) |
 | $G(x, y)$ | the fundamental solution of an equation, or kernel |
 | $V$, $K$, $K'$, $W$ | the single layer, the double layer, the adjoint double layer and the hypersingular operator |
-| $T$, $K$ | the two operators of electromagnetism ([section 40.6](../bem/several-interfaces.md)) |
+| $T$, $K$ | the two operators of electromagnetism ([Several interfaces](../bem/several-interfaces.md)) |
 | $J$, $M$ | the currents $n \times H$ and $E \times n$ in electromagnetism |
 
 ## Words

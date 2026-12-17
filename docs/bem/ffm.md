@@ -1,6 +1,6 @@
-# 40.10 Fast evaluation with the FFM
+# Fast evaluation with the FFM
 
-The dense evaluation of [section 40.9](post-processing.md) costs (number of points) $\times$ (number of cells), which becomes long for a fine cut through a fine mesh. The Fast Free Memory method (FFM) groups the points and the cells in boxes, computes the interactions of the boxes that are far from each other with few operations, and stores almost nothing. Its cost is nearly proportional to the number of points plus the number of cells. The framework runs it with the library openffm.
+The dense [evaluation of the fields](post-processing.md) costs (number of points) $\times$ (number of cells), which becomes long for a fine cut through a fine mesh. The Fast Free Memory method (FFM) groups the points and the cells in boxes, computes the interactions of the boxes that are far from each other with few operations, and stores almost nothing. Its cost is nearly proportional to the number of points plus the number of cells. The framework runs it with the library openffm.
 
 ## Configuration
 
@@ -17,7 +17,7 @@ Without the option, CMake does not look for openffm, and nothing of it is compil
 The dense sums remain the default, also in a framework built with the option. The method is chosen in each call by the options of the evaluation:
 
 ```cpp
-// The rigid sphere of section 40.9. A cut of 201 x 201 points through the ball and the water around it.
+// The rigid sphere of the post-processing example. A cut of 201 x 201 points through the ball and the water around it.
 fe::PointMatrix<T, 3> cut(3, 201 * 201);
 for (fe::Index j = 0; j < cut.cols(); ++j) cut.col(j) << 0.02 * double(j % 201) - 2, 0, 0.02 * double(j / 201) - 2;
 fe::Matrix<C> dense(cut.cols(), 1), fast(cut.cols(), 1);
@@ -31,7 +31,7 @@ acoustics.pressure(x, cut, fast, evaluation);
 
 ## What it computes
 
-The method replaces the sums over the cells that are far from a point. The near and close cells keep the rules of [section 40.9](post-processing.md), so the values next to the interfaces and on them have the same accuracy as with the dense method. It knows the kernels of Laplace, Helmholtz and modified Helmholtz: their values, their double layers and their gradients. These kernels make the fields of all the ready-made formulations, for any orientation of the interfaces, any product and any kind of finite element, in 2D and in 3D, and the winding numbers of `locate_media`. The following cases stay dense, without a message, and give exactly the values of the dense method:
+The method replaces the sums over the cells that are far from a point. The near and close cells keep the rules of the [dense evaluation](post-processing.md), so the values next to the interfaces and on them have the same accuracy as with the dense method. It knows the kernels of Laplace, Helmholtz and modified Helmholtz: their values, their double layers and their gradients. These kernels make the fields of all the ready-made formulations, for any orientation of the interfaces, any product and any kind of finite element, in 2D and in 3D, and the winding numbers of `locate_media`. The following cases stay dense, without a message, and give exactly the values of the dense method:
 
 - The other kernels stay dense, such as those of elasticity and of Stokes flow, the dyadic function of Maxwell, the kernels of the user, and those of the far field. A potential may mix both kinds of kernels.
 - The waves stay dense when the points and the cells together extend over more than about 3 wavelengths, or 18 times the decay length of a lossy or screened medium. Over such distances, openffm would interpolate the kernel with so many nodes that the dense sums are faster.
@@ -43,7 +43,7 @@ The waves of a medium without losses in 3D are the exception: for a tolerance of
 
 `tolerance` is the relative accuracy of each sum over all the points, $10^{-4}$ by default. In the tests, the largest difference with the dense values, relative to the largest value, is usually 10 times below the tolerance. A field made of several sums that cancel in part can lose this margin: the difference reached $1.1 \times 10^{-4}$ for the magnetic field of a smooth current, for a tolerance of $10^{-4}$.
 
-The default rules of the cells have an accuracy of about $10^{-4}$ (see the table of [section 40.9](post-processing.md)), so the default tolerance is enough with them. For waves, a tolerance of $10^{-6}$ is several times slower, and any tolerance below $10^{-4}$ leaves the waves over more than 3 wavelengths to the dense sums. The function `locate_media` does not use the tolerance of the user, since it only has to tell 0 from 1.
+The default rules of the cells have an accuracy of about $10^{-4}$ (see the table of the section [Post-processing](post-processing.md)), so the default tolerance is enough with them. For waves, a tolerance of $10^{-6}$ is several times slower, and any tolerance below $10^{-4}$ leaves the waves over more than 3 wavelengths to the dense sums. The function `locate_media` does not use the tolerance of the user, since it only has to tell 0 from 1.
 
 ## Cost
 

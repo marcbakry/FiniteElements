@@ -1,6 +1,6 @@
-# 38.7 A multiplier on the boundary
+# Tutorial 8: A multiplier on the boundary
 
-The multiplier problem of [section 37.10](../../assembly/systems.md) imposes $u = u_D$ on the boundary with a multiplier $\lambda$, here in $P_2$ with the trace of $P_2$ for the multiplier. The weak form is
+The multiplier problem of the section [Systems](../../assembly/systems.md) imposes $u = u_D$ on the boundary with a multiplier $\lambda$, here in $P_2$ with the trace of $P_2$ for the multiplier. The weak form is
 
 $$
 \begin{aligned}
@@ -51,4 +51,4 @@ const double lambda_l2 = fe::error_norm(M, x.segment(system.offset(1), system.si
 // orders 2.98, 3.00 and 3.00 for u, and 1.90, 1.97 and 1.99 for lambda, in L2
 ```
 
-The order of $u$ is 3, as with constraints in [section 38.2](poisson.md). The multiplier is a normal derivative, and it converges one order below $u$, as the gradient does in [section 38.2](poisson.md). On the finest mesh, the errors are $9.07 \times 10^{-6}$ for $u$ and $8.59 \times 10^{-3}$ for $\lambda$. Each member is read from $x$ through a block at its offset, without copy. The error of $\lambda$ is measured on the boundary mesh, where $M$ lives, so its domain is `gamma.mesh`. The linear form $f$ has the degree of $a$, so it is assembled in the same pass, while $b$, `bt` and $g$ are assembled one after the other ([section 37.10](../../assembly/systems.md)).
+The order of $u$ is 3, as with constraints in [tutorial 3](poisson.md). The multiplier is a normal derivative, and it converges one order below $u$, as the gradient does in [tutorial 3](poisson.md). On the finest mesh, the errors are $9.07 \times 10^{-6}$ for $u$ and $8.59 \times 10^{-3}$ for $\lambda$. Each member is read from $x$ through a block at its offset, without copy. The error of $\lambda$ is measured on the boundary mesh, where $M$ lives, so its domain is `gamma.mesh`. The linear form $f$ has the degree of $a$, so it is assembled in the same pass, while $b$, `bt` and $g$ are assembled one after the other ([Systems](../../assembly/systems.md)).

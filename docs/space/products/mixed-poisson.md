@@ -1,4 +1,4 @@
-# 36.5 The mixed Poisson problem
+# The mixed Poisson problem
 
 The mixed form of $-\Delta u = f$, with $u = 0$ on the boundary, seeks $\sigma = -\nabla u$ in an $H(\mathrm{div})$ space and $u$ in an $L^2$ space, such that
 

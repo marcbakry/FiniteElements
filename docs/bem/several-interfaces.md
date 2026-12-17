@@ -1,4 +1,4 @@
-# 40.6 Several interfaces, and the formulations of the medium level
+# Several interfaces, and the formulations of the medium level
 
 An operator may have several fields, on the meshes of several interfaces. Each pair of a test field and a trial field is a block, and each term goes to one block. The medium level of the module is this: the terms of a formulation are written once for a pair of fields, with the side of the interface, the family of the kernel and a callable for the coefficient, and the media of the model give the rest.
 
@@ -86,7 +86,7 @@ for (int i = 0; i < 2; ++i)
   }
 ```
 
-`fe::assemble(op, A, formats, options)` assembles into a `BlockMatrix` of module `linalg` ([section 39.5](../linalg/block-matrices.md)), with one block per pair of fields:
+`fe::assemble(op, A, formats, options)` assembles into a `BlockMatrix` of module `linalg` ([Block matrices](../linalg/block-matrices.md)), with one block per pair of fields:
 
 ```cpp
 fe::BlockMatrix<C> Z;  // 4 x 4 blocks
@@ -94,7 +94,7 @@ fe::assemble(pmchwt, Z, {fe::Format::dense}, options);
 // 4 x 4 blocks, 768 unknowns
 ```
 
-The right sides are linear forms of module 5 on the spaces of the fields, placed at `row_offset`. The wave is in the vacuum, outside the outer sphere, hence the sign -1. The decomposition is the block LU of [section 39.5](../linalg/block-matrices.md), which takes the blocks by move:
+The right sides are linear forms of module 5 on the spaces of the fields, placed at `row_offset`. The wave is in the vacuum, outside the outer sphere, hence the sign -1. The decomposition is the [block LU](../linalg/block-matrices.md), which takes the blocks by move:
 
 ```cpp
 // The incident wave E = e_x exp(i z), H = e_y exp(i z) / eta_0: the linear forms <E, v> and <H, v> of module 5.
@@ -131,7 +131,7 @@ The exact value is the Mie series of a coated sphere, for 128 curved triangles o
 
 ## Formats and storage
 
-`formats` holds the format of each block, `formats[test * num_trials() + trial]`, or a single one for every block. The format of a block with terms is dense or hierarchical ([section 40.11](h-matrices.md)). A block without term is zero and stores nothing. The new dense blocks are in RAM or on disk as the budget of `options.memory` decides for all of them together, and those on disk are assembled by panels of columns. A filled block matrix must have the blocks of the operator.
+`formats` holds the format of each block, `formats[test * num_trials() + trial]`, or a single one for every block. The format of a block with terms is dense or hierarchical ([H-matrices of operators](h-matrices.md)). A block without term is zero and stores nothing. The new dense blocks are in RAM or on disk as the budget of `options.memory` decides for all of them together, and those on disk are assembled by panels of columns. A filled block matrix must have the blocks of the operator.
 
 Its blocks are added into in their own format, and its zero blocks are created where the operator has terms.
 

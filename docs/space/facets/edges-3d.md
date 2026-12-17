@@ -1,4 +1,4 @@
-# 30.3 The edges of a 3D cell
+# The edges of a 3D cell
 
 The edges of a 3D cell are not facets: `neighbours` does not apply to them, and `reinit` has no edge version. The mesh gives their numbers (`cell_entities(c, 1)`), their colours (`colors(1)`), their vertices (`entity_vertices(1, e)`, node numbers) and the cells around them (`entity_cells(1, e)`). An edge is on the boundary when one of the cells around it has a boundary face that contains it:
 

@@ -1,4 +1,4 @@
-# 29.2 Discrete functions
+# Discrete functions
 
 A discrete function is a vector $u$ of `num_dofs()` coefficients. On a cell, its coefficients are `u(dofs()[i])`, and its value at point $q$ is
 
@@ -9,7 +9,7 @@ $$
 that is the sum over $i$ of `u(dofs()[i]) * phi[q](i, 0)`.
 
 ```cpp
-// u = x^2 + y^2 is in P2 (interpolate: section 31); its Laplacian is 4 and its Hessian (2, 0, 0, 2)
+// u = x^2 + y^2 is in P2 (interpolated by fe::interpolate); its Laplacian is 4 and its Hessian (2, 0, 0, 2)
 const fe::Vector<double> u = fe::interpolate(p2, [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> f) {
   f.row(0) = x.colwise().squaredNorm();
 });
@@ -18,7 +18,7 @@ for (int i = 0; i < values.size(); ++i) local(i) = u(values.dofs()[i]);  // the 
 const fe::Vector<double> laplacian = values.laplacian_bf().matrix().transpose() * local;  // one value per point: 4
 const fe::Matrix<double> hessian = values.hessian_bf()[0].transpose() * local;           // at point 0: (2, 0, 0, 2)
 
-// The value of u at a physical point: the cell that holds it, its reference point (projection, section 19), then
+// The value of u at a physical point: the cell that holds it, its reference point (projection), then
 // the basis there
 fe::PointMatrix<double, 2> target(2, 1);
 target << 0.8, 0.9;

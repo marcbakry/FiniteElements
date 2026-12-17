@@ -1,4 +1,4 @@
-# 21. Files
+# Files
 
 `read_mesh` and `write_mesh` (`fe/mesh/io.hpp`) choose the format from the extension of the file:
 
@@ -35,7 +35,7 @@ Coloured faces and edges are written as elements of lower dimension, and coloure
 
 ## What is not stored
 
-The hanging facets ([section 23](refinement.md)) and the marks of the tetrahedra are not written. A mesh read back is therefore conforming, and its tetrahedra are marked anew when they are refined.
+The hanging facets ([Refinement](refinement.md)) and the marks of the tetrahedra are not written. A mesh read back is therefore conforming, and its tetrahedra are marked anew when they are refined.
 
 ## Node orders
 

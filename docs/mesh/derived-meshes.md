@@ -1,4 +1,4 @@
-# 22. Meshes from meshes
+# Meshes from meshes
 
 The functions of `fe/mesh/operations.hpp` build a new mesh and, except `extrude`, a link to the source (`fe::DerivedMesh`). Its nodes are the source nodes its cells use, in increasing order (`link.node`). Every entity takes the colour of the source entity that it is, or that it is extruded from, and the names are kept.
 
@@ -35,7 +35,7 @@ The tolerance is $10^{-10}$ by default, and a negative value means that no node 
 
 `extrude<NewSpaceDim>(mesh, direction, layers, order)` sweeps points into lines, lines into quadrangles, triangles into prisms, and quadrangles into hexahedra. A prism has a single order, so the triangles must have the order `order`. The new cell made from source cell $c$ in layer $l$ has the number `l * mesh.num_cells() + c`.
 
-`submesh`, `intersect` and `concatenate` keep the hanging facets and the marks of the tetrahedra ([section 23](refinement.md)) where they still apply.
+`submesh`, `intersect` and `concatenate` keep the hanging facets and the marks of the tetrahedra ([Refinement](refinement.md)) where they still apply.
 
 ## Points in the source cell
 

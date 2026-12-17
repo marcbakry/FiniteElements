@@ -1,4 +1,4 @@
-# 36.7 Views of the components
+# Views of the components
 
 The function `component(u, field, copy)` returns a view of one copy of a field inside a vector of `num_dofs()` entries, without copying: entry $j$ of the view is the entry `dof(field, copy, j)` of $u$. The view is an `Eigen::Map` with an inner stride, 1 by component, where the copy is a contiguous segment, and the number of copies by node. It is writable when $u$ is, read-only when $u$ is const, and it stays valid while the data of $u$ stay where they are. The vector $u$ can be a `fe::Vector`, real or complex, or a segment, an `Eigen::Map` or an `Eigen::Ref` of one, which places the product inside a larger system:
 

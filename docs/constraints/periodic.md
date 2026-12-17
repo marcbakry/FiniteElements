@@ -1,12 +1,12 @@
-# 35.9 Periodic conditions
+# Periodic conditions
 
-The call `fe::constrain_periodic(constraints, space, colors, target_colors, transform, factor, first)` ties each DOF of the facets of `colors` to its partner on the facets of `target_colors`. For each DOF $j$ of `space.boundary_dofs(colors)`, the partner $k$ is the DOF of `space.boundary_dofs(target_colors)` whose point (`dof_points`, [section 31](../space/operations/index.md)) is the image of the point of $j$ by the transform, and the function sets
+The call `fe::constrain_periodic(constraints, space, colors, target_colors, transform, factor, first)` ties each DOF of the facets of `colors` to its partner on the facets of `target_colors`. For each DOF $j$ of `space.boundary_dofs(colors)`, the partner $k$ is the DOF of `space.boundary_dofs(target_colors)` whose point (`dof_points`, [Numbering](../space/numbering.md)) is the image of the point of $j$ by the transform, and the function sets
 
 $$
 x_{\mathtt{first} + j} = \text{factor} \; x_{\mathtt{first} + k}.
 $$
 
-The DOFs of the colours are therefore the constrained ones, and their partners stay free. The transform is a batch callable, like the functions of `interpolate` ([section 31.1](../space/operations/interpolation.md)): `transform(x, y)` receives $\mathrm{SpaceDim} \times m$ physical points in $x$ and writes their images into $y$, which has the same size. A translation, a rotation or any other map of one side onto the other can be used, and the factor -1, which is 1 by default, gives an antiperiodic condition. The argument `first` places the space in a system of several blocks, as for `constrain_trace`.
+The DOFs of the colours are therefore the constrained ones, and their partners stay free. The transform is a batch callable, like the functions of `interpolate` ([Interpolation](../space/operations/interpolation.md)): `transform(x, y)` receives $\mathrm{SpaceDim} \times m$ physical points in $x$ and writes their images into $y$, which has the same size. A translation, a rotation or any other map of one side onto the other can be used, and the factor -1, which is 1 by default, gives an antiperiodic condition. The argument `first` places the space in a system of several blocks, as for `constrain_trace`.
 
 The partners are found from the points of the DOFs, so the function accepts the scalar point families only, Lagrange and Serendipity, whose DOFs are values at points. It throws `std::invalid_argument` for the other families. Two points match when their distance is below $\sqrt{\epsilon}$ times the diagonal of the bounding box of the mesh, which is about $1.5 \times 10^{-8}$ times the size of the mesh in double precision and $3.5 \times 10^{-4}$ times its size in float.
 
@@ -18,9 +18,9 @@ The last case is a difference between the numbers of DOFs of the colours and of 
 
 A DOF that is its own image, such as the centre of a rotation when it lies on the boundary, gives the line $x_j = \text{factor} \; x_j$. With the factor 1, this line says nothing, so the DOF stays free. With any other factor, it means $x_j = 0$, so the DOF is set to zero.
 
-Several conditions are several calls, and a DOF reached by two calls takes the line of the last one, as with `constrain`. A doubly periodic condition is therefore two calls, and `close` ([section 35.2](building.md)) ties the corners together through the chains of constraints. A Dirichlet condition on other sides is added after the periodic condition, so that it wins at the corners that they share.
+Several conditions are several calls, and a DOF reached by two calls takes the line of the last one, as with `constrain`. A doubly periodic condition is therefore two calls, and `close` ([Building the constraints](building.md)) ties the corners together through the chains of constraints. A Dirichlet condition on other sides is added after the periodic condition, so that it wins at the corners that they share.
 
-The first example builds the constraints of [section 35.7](sparse-matrices.md) in two calls. The sides of the unit square have the colours of [section 35.8](function-space.md), 1 ($y = 0$), 2 ($x = 1$), 3 ($y = 1$) and 4 ($x = 0$), and the transform takes the side $x = 1$ onto the side $x = 0$:
+The first example builds the constraints of the section [Sparse matrices](sparse-matrices.md) in two calls. The sides of the unit square have the colours of the section [Constraints from a function space](function-space.md), 1 ($y = 0$), 2 ($x = 1$), 3 ($y = 1$) and 4 ($x = 0$), and the transform takes the side $x = 1$ onto the side $x = 0$:
 
 ```cpp
 void shift_x(fe::PointsIn<double, 2> x, fe::MatrixOut<double> y) {  // (x, y) -> (x - 1, y)
@@ -31,7 +31,7 @@ void shift_x(fe::PointsIn<double, 2> x, fe::MatrixOut<double> y) {  // (x, y) ->
 fe::AffineConstraints<double> constraints(space.num_dofs());   // Q2 on 4 x 4 quadrangles: 81 DOFs
 fe::constrain_periodic(constraints, space, {2}, {4}, shift_x);  // each DOF of x = 1 tied to its partner on x = 0
 fe::constrain_trace(constraints, space, {1, 3});                // u = 0 on y = 0 and y = 1, last to win at the corners
-constraints.close();  // 25 constrained: the same constraints as the loop of section 35.7
+constraints.close();  // 25 constrained: the same constraints as the loop over the points of the DOFs
 ```
 
 The second example solves
@@ -40,7 +40,7 @@ $$
 -\Delta u + u = f
 $$
 
-on the unit square, with $Q_2$ elements and $u$ periodic in $x$ and in $y$. The exact solution is $u = \cos(2 \pi (x + y))$, so $f = (8 \pi^2 + 1) \, u$. The matrix and the load are assembled as triplets, as in [section 35.7](sparse-matrices.md), and the reduced matrix is symmetric positive definite:
+on the unit square, with $Q_2$ elements and $u$ periodic in $x$ and in $y$. The exact solution is $u = \cos(2 \pi (x + y))$, so $f = (8 \pi^2 + 1) \, u$. The matrix and the load are assembled as triplets, as in the section [Sparse matrices](sparse-matrices.md), and the reduced matrix is symmetric positive definite:
 
 ```cpp
 void shift_y(fe::PointsIn<double, 2> x, fe::MatrixOut<double> y) {  // (x, y) -> (x, y - 1)

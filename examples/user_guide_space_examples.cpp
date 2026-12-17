@@ -1,4 +1,4 @@
-// Every snippet of the function space sections of the guide in docs/ (sections 25 to 34), compiled and run; the
+// Every snippet of the pages docs/space/, except products/, and of tutorial 1 of the guide, compiled and run; the
 // printed values are those quoted in the guide, and each result is also checked, so that the ctest run fails if one
 // changes. Built as the target fe_user_guide_space_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_SPACE) and run by
 // ctest as UserGuideSpaceExamples. When a snippet of the guide changes, change it here too.
@@ -61,7 +61,7 @@ std::string name_of(const std::map<int, std::string>& names, int colour) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 26: a first program
+// Tutorial 1, docs/tutorials/finite-elements/first-program.md: a first program
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The mesh file of the examples, in the text format 2.2 of Gmsh: the unit square cut into three quadrangles of
@@ -109,7 +109,7 @@ $Elements
 $EndElements
 )";
 
-/// Exact solution of the Poisson problem of section 26, its gradient, and the source f = -laplacian(u).
+/// Exact solution of the Poisson problem of tutorial 1, its gradient, and the source f = -laplacian(u).
 double exact(double x, double y) { return std::sin(2 * x) * std::cos(y); }
 Eigen::Vector2d grad_exact(double x, double y) {
   return Eigen::Vector2d(2 * std::cos(2 * x) * std::cos(y), -std::sin(2 * x) * std::sin(y));
@@ -126,7 +126,7 @@ struct PoissonResult {
 /// - u = exact on the sides of colours 1, 3 and 4 (bottom, top, left): Dirichlet condition;
 /// - du/dn = grad(exact) . n on the side of colour 2 (right): Neumann condition.
 /// Returns the number of unknowns and the L2 norm of u_h - exact. The same code works on any mesh of the square:
-/// triangles, quadrangles, both, curved cells, and meshes with hanging facets (section 32).
+/// triangles, quadrangles, both, curved cells, and meshes with hanging facets (docs/space/non-conforming/index.md).
 PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order) {
   // The space: Q_order on the quadrangles, P_order on the triangles, continuous across the edges. It numbers the DOFs
   // once, here; the mesh must outlive it.
@@ -277,7 +277,7 @@ void first_program_section() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 27: creating a space
+// docs/space/creating.md: creating a space
 // ---------------------------------------------------------------------------------------------------------------------
 
 void spaces_section(const fe::Mesh<double, 2>& mesh) {
@@ -326,7 +326,7 @@ void spaces_section(const fe::Mesh<double, 2>& mesh) {
   cout << "broken P2: " << p2_broken.num_dofs() << " DOFs (3 x 9 + 2 x 6)\n";
   check(p2_broken.num_dofs() == 39, "the broken space");
 
-  // l2_piola: u = u_ref / det J, the divergences of an H(div) space (section 31)
+  // l2_piola: u = u_ref / det J, the divergences of an H(div) space (docs/space/operations/index.md)
   fe::SpaceOptions piola;
   piola.l2_piola = true;
   const fe::FunctionSpace<double, 2> dg0(mesh, fe::Family::DG, 0, piola);
@@ -348,7 +348,7 @@ void spaces_section(const fe::Mesh<double, 2>& mesh) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 28: numbering
+// docs/space/numbering.md: numbering
 // ---------------------------------------------------------------------------------------------------------------------
 
 void numbering_section(const fe::Mesh<double, 2>& mesh) {
@@ -396,7 +396,7 @@ void numbering_section(const fe::Mesh<double, 2>& mesh) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The volume of sections 29, 30 and 32
+// The volume of docs/space/cell-values/, facets/ and non-conforming/
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The L-shaped volume: the three steel quadrangles of the square, extruded along z in two layers of 0.5 (6
@@ -427,7 +427,7 @@ fe::Mesh<double, 3> l_shaped_volume(const fe::Mesh<double, 2>& square) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 29: values on cells
+// docs/space/cell-values/index.md: values on cells
 // ---------------------------------------------------------------------------------------------------------------------
 
 void cell_values_section(const fe::Mesh<double, 2>& mesh, const fe::Mesh<double, 3>& volume) {
@@ -558,7 +558,7 @@ void cell_values_section(const fe::Mesh<double, 2>& mesh, const fe::Mesh<double,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 30: facets and edges of a cell
+// docs/space/facets/index.md: facets and edges of a cell
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// True if an edge of a volume mesh lies on the boundary: one of the cells around it has a boundary face that
@@ -732,7 +732,7 @@ void facets_section(const fe::Mesh<double, 2>& mesh, const fe::Mesh<double, 3>& 
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 31: operations
+// docs/space/operations/index.md: operations
 // ---------------------------------------------------------------------------------------------------------------------
 
 void operations_section(const fe::Mesh<double, 2>& mesh) {
@@ -814,7 +814,7 @@ void operations_section(const fe::Mesh<double, 2>& mesh) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 32: non-conforming meshes
+// docs/space/non-conforming/index.md: non-conforming meshes
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The mass matrix of a scalar space, assembled cell after cell.
@@ -955,7 +955,7 @@ void non_conforming_section(const fe::Mesh<double, 2>& mesh, const fe::Mesh<doub
   cout << "largest jump: " << rounded(largest) << "\n";
   check(largest < 1e-13, "the continuity");
 
-  // 7. The Poisson problem of section 26, unchanged
+  // 7. The Poisson problem of tutorial 1, unchanged
   const PoissonResult before = solve_poisson(mesh, 2), after = solve_poisson(fine, 2);
   cout << "Poisson: L2 error " << before.error << " with " << before.dofs << " unknowns on the mesh read, "
        << after.error << " with " << after.dofs << " on the refined mesh\n";
@@ -988,7 +988,7 @@ void non_conforming_section(const fe::Mesh<double, 2>& mesh, const fe::Mesh<doub
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 33: threads
+// docs/space/performance.md: threads
 // ---------------------------------------------------------------------------------------------------------------------
 
 void threads_section(const fe::Mesh<double, 2>& mesh) {
@@ -1023,7 +1023,7 @@ void threads_section(const fe::Mesh<double, 2>& mesh) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 34: prisms and pyramids
+// docs/space/prisms-pyramids/index.md: prisms and pyramids
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The local vertices of a sub-entity, as {a, b, ...}.

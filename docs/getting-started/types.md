@@ -1,4 +1,4 @@
-# 3. Common types
+# Common types
 
 The common types are defined in `fe/reference/types.hpp`:
 

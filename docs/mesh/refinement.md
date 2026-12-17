@@ -1,4 +1,4 @@
-# 23. Refinement
+# Refinement
 
 `fe/mesh/refinement.hpp` refines meshes and returns a `fe::Refinement`. This structure holds the new `mesh` and, for each new cell, its `parent`, which is a cell of the source, and its `child`, which is the affine map of its reference element into that of its parent $\xi_{\text{parent}} = \mathtt{origin} + \mathtt{jacobian} \, \xi_{\text{child}}$. The nodes of the source keep their numbers and colours, and the new nodes follow them, placed by the map of their parent. The geometry of curved cells is therefore kept exactly. A hierarchy of several levels is the list of these objects.
 
@@ -14,7 +14,7 @@ Lines, quadrangles and hexahedra are halved in each direction, and their childre
 
 `refine(mesh, cells, conformity, max_level_difference = 1)` refines the listed cells. Each source cell is replaced by its children, in order, and a cell that is not refined is kept; its parent is then itself, and its map is the identity.
 
-With `fe::Conformity::non_conforming`, the listed cells get the $2^{\mathrm{Dim}}$ children of `refine(mesh)`. The facets of their neighbours that the children cover in part become hanging facets, which the mesh records. Then `neighbours`, `conforming()` and `boundary` take them into account, the functions of [section 22](derived-meshes.md) keep them, and a later refinement of a coarse cell reuses the nodes that hang on its facets.
+With `fe::Conformity::non_conforming`, the listed cells get the $2^{\mathrm{Dim}}$ children of `refine(mesh)`. The facets of their neighbours that the children cover in part become hanging facets, which the mesh records. Then `neighbours`, `conforming()` and `boundary` take them into account, the functions of the section [Meshes from meshes](derived-meshes.md) keep them, and a later refinement of a coarse cell reuses the nodes that hang on its facets.
 
 ```cpp
 const fe::Refinement<double, 2, 2> local = fe::refine(mesh, {0}, fe::Conformity::non_conforming);

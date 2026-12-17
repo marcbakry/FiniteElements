@@ -1,4 +1,4 @@
-# 4. Reference elements
+# Reference elements
 
 ```cpp
 template <class T, int Dim>
@@ -16,7 +16,7 @@ const ReferenceElement<T, Dim>& reference_element(Shape shape);
 - `prism` has the dimension 3. It is the reference triangle times [0, 1], and its vertices are (0,0,0), (1,0,0) and (0,1,0) at the bottom, then (0,0,1), (1,0,1) and (0,1,1) at the top.
 - `pyramid` has the dimension 3. Its base is the reference quadrangle, with the vertices (0,0,0), (1,0,0), (1,1,0) and (0,1,0), and its apex is (0,0,1).
 
-The free functions `fe::dimension(shape)`, `fe::num_vertices(shape)` and `fe::is_simplex(shape)` give the dimension of a shape, its number of vertices, and whether it is a simplex. Prisms and pyramids are not simplices. [Section 34](../space/prisms-pyramids/index.md) gathers what is particular to them.
+The free functions `fe::dimension(shape)`, `fe::num_vertices(shape)` and `fe::is_simplex(shape)` give the dimension of a shape, its number of vertices, and whether it is a simplex. Prisms and pyramids are not simplices. The section [Prisms and pyramids](../space/prisms-pyramids/index.md) gathers what is particular to them.
 
 ## Numbering of the sub-entities
 

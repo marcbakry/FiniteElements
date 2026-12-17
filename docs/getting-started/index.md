@@ -1,4 +1,4 @@
-# 1. Getting started
+# Getting started
 
 ```cpp
 #include <fe/fe.hpp>  // every header of modules 0 to 5 and of the modules linalg and bem

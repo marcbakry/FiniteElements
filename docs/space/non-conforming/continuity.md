@@ -1,4 +1,4 @@
-# 32.4 Continuity and the Poisson problem
+# Continuity and the Poisson problem
 
 The functions are continuous across the hanging edges. `reinit_across` from the fine sides shows it: a discrete function has the same values on both sides of every interior edge.
 
@@ -24,4 +24,4 @@ for (fe::Index c = 0; c < fine.num_cells(); ++c)
 // largest = 0 (to rounding)
 ```
 
-The solver of [section 26](../../tutorials/first-program.md) runs unchanged on the refined mesh: `solve_poisson(fine, 2)`. The error falls from 0.00340883 with 25 unknowns on the mesh that was read, to 0.00249407 with 54 unknowns.
+The solver of [tutorial 1](../../tutorials/finite-elements/first-program.md) runs unchanged on the refined mesh: `solve_poisson(fine, 2)`. The error falls from 0.00340883 with 25 unknowns on the mesh that was read, to 0.00249407 with 54 unknowns.

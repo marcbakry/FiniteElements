@@ -1,4 +1,4 @@
-# 32.3 A space and a mass matrix
+# A space and a mass matrix
 
 ```cpp
 const fe::FunctionSpace<double, 2> p2(fine, fe::Family::Lagrange, 2);   // 54 DOFs

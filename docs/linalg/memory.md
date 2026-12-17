@@ -1,6 +1,6 @@
-# 39.2 Memory and out-of-core storage
+# Memory and out-of-core storage
 
-A dense matrix lives in RAM or on disk, and the program that uses it does not change: the functions of [section 39.3](dense-matrices.md) work in both cases. Where a matrix lives is decided once, when it is built, by the rule of the builds.
+A dense matrix lives in RAM or on disk, and the program that uses it does not change: the functions of the [dense matrices](dense-matrices.md) work in both cases. Where a matrix lives is decided once, when it is built, by the rule of the builds.
 
 A build is one call that creates storage: the construction of a matrix, a copy, a load, or a decomposition. At its start, it reads its budget, which is the available RAM minus 30 % of the physical RAM by default, and estimates the largest storage that it will hold. If the estimate exceeds the budget, everything that the build creates goes to disk, and the matrix is built piece by piece in RAM before each piece is written. The budget is not read again during the build.
 

@@ -1,4 +1,4 @@
-// Every snippet of the section of the guide in docs/ on forms and assembly (37), compiled and run; the printed values
+// Every snippet of the pages docs/assembly/ on forms and assembly, compiled and run; the printed values
 // are those quoted in the guide, and each result is also checked, so that the ctest run fails if one changes. Built as
 // the target fe_user_guide_assembly_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_ASSEMBLY) and run by ctest as
 // UserGuideAssemblyExamples. When a snippet of the guide changes, change it here too.
@@ -66,7 +66,7 @@ double difference(const A& a, const B& b) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.1: a Poisson problem
+// docs/assembly/poisson.md: a Poisson problem
 // ---------------------------------------------------------------------------------------------------------------------
 
 void poisson() {
@@ -125,7 +125,7 @@ void poisson() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.2: operators on fields
+// docs/assembly/operators.md: operators on fields
 // ---------------------------------------------------------------------------------------------------------------------
 
 void elasticity() {
@@ -143,14 +143,15 @@ void elasticity() {
   auto a = fe::bilinear_form<double>(product, product, 4);
   a.add(0, fe::Operator::symmetric_gradient, 0, fe::Operator::symmetric_gradient, mesh, C);
 
-  // The same with the divergence and the strain of section 36.6: lambda div(u) div(v) + 2 mu eps(u) : eps(v)
+  // The same with the divergence and the strain, as in docs/space/products/elasticity.md:
+  // lambda div(u) div(v) + 2 mu eps(u) : eps(v)
   fe::Matrix<double> D = fe::Matrix<double>::Zero(3, 3);
   D.diagonal() << 2 * mu, 2 * mu, mu;
   auto b = fe::bilinear_form<double>(product, product, 4);
   b.add(0, fe::Operator::div, 0, fe::Operator::div, mesh, lambda)
       .add(0, fe::Operator::symmetric_gradient, 0, fe::Operator::symmetric_gradient, mesh, D);
 
-  // And by hand, as in section 36.6
+  // And by hand, as in docs/space/products/elasticity.md
   fe::Matrix<double> hand = fe::Matrix<double>::Zero(product.num_dofs(), product.num_dofs());
   fe::ProductValues<double, 2> values(product);
   for (fe::Index c = 0; c < mesh.num_cells(); ++c) {
@@ -181,7 +182,7 @@ void elasticity() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.3: materials
+// docs/assembly/materials.md: materials
 // ---------------------------------------------------------------------------------------------------------------------
 
 void materials() {
@@ -268,7 +269,7 @@ void materials() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.4: kernels
+// docs/assembly/kernels.md: kernels
 // ---------------------------------------------------------------------------------------------------------------------
 
 void kernels() {
@@ -325,7 +326,7 @@ void kernels() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.5: storages and blocks
+// docs/assembly/storages.md: storages and blocks
 // ---------------------------------------------------------------------------------------------------------------------
 
 void storages() {
@@ -348,7 +349,7 @@ void storages() {
   fe::Matrix<double> B;
   fe::assemble(a, l, A, B);
 
-  // The constraints and the solution of section 36.4
+  // The constraints and the solution of docs/space/products/taylor-hood.md
   fe::AffineConstraints<double> constraints(product.num_dofs());
   fe::constrain_trace(constraints, product, velocity, fe::all_copies,
                       [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> g) {
@@ -417,7 +418,7 @@ void storages() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.6: threads
+// docs/assembly/threads.md: threads
 // ---------------------------------------------------------------------------------------------------------------------
 
 void threads() {
@@ -439,7 +440,7 @@ void threads() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.7: complex scalars
+// docs/assembly/complex.md: complex scalars
 // ---------------------------------------------------------------------------------------------------------------------
 
 void complex_forms() {
@@ -478,10 +479,11 @@ void complex_forms() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.8: constraints during assembly
+// docs/assembly/constraints.md: constraints during assembly
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// Colours the sides of the unit square as section 35.8 does: 1 on y = 0, 2 on x = 1, 3 on y = 1 and 4 on x = 0.
+/// Colours the sides of the unit square as docs/constraints/function-space.md does: 1 on y = 0, 2 on x = 1, 3 on y = 1
+/// and 4 on x = 0.
 void colour_sides(fe::Mesh<double, 2>& mesh) {
   for (fe::Index e = 0; e < mesh.num_entities(1); ++e) {
     const fe::Span<fe::Index> v = mesh.entity_vertices(1, e);
@@ -497,7 +499,7 @@ void colour_sides(fe::Mesh<double, 2>& mesh) {
 
 void constrained() {
   cout << "\n--- 37.8 Constraints during assembly ---\n";
-  // The Poisson problem of section 37.1
+  // The Poisson problem of docs/assembly/poisson.md
   const fe::Mesh<double, 2> mesh = square(4, fe::Shape::triangle);
   const fe::FunctionSpace<double, 2> V(mesh, fe::Family::Lagrange, 3);
   auto a = fe::bilinear_form<double>(V, V, 4);
@@ -550,7 +552,7 @@ void constrained() {
   check(gap < 1e-13 && gap_e < 1e-13, "against module 4");
   check(Ar.nonZeros() == 1573 && Ae.nonZeros() == 1573 + 48 && Am.nonZeros() == A.nonZeros(), "constrained patterns");
 
-  // Stokes (section 37.5): blocks of the free unknowns, and the elimination with a zero diagonal
+  // Stokes (docs/assembly/storages.md): blocks of the free unknowns, and the elimination with a zero diagonal
   const fe::FunctionSpace<double, 2> p2(mesh, fe::Family::Lagrange, 2);
   const fe::FunctionSpace<double, 2> p1(mesh, fe::Family::Lagrange, 1);
   const fe::ProductSpace<double, 2> product({{&p2, 2}, {&p1, 1}});  // 187 DOFs: u_x, u_y, p
@@ -678,12 +680,12 @@ void constrained_eigen() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.9: integration meshes
+// docs/assembly/integration-meshes.md: integration meshes
 // ---------------------------------------------------------------------------------------------------------------------
 
 void integration_meshes() {
   cout << "\n--- 37.9 Integration meshes ---\n";
-  // The Poisson problem of section 37.1 with du/dn + u = g on the boundary
+  // The Poisson problem of docs/assembly/poisson.md with du/dn + u = g on the boundary
   fe::Mesh<double, 2> mesh = square(4, fe::Shape::triangle);
   colour_sides(mesh);                                              // 1 on y = 0, 2 on x = 1, 3 on y = 1, 4 on x = 0
   const fe::DerivedMesh<double, 1, 2> gamma = fe::boundary(mesh);  // 16 segments, with the colours of the sides
@@ -785,12 +787,12 @@ void integration_meshes() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.10: systems
+// docs/assembly/systems.md: systems
 // ---------------------------------------------------------------------------------------------------------------------
 
 void systems() {
   cout << "\n--- 37.10 Systems ---\n";
-  // The Poisson problem of section 37.1, with u = u_D on the boundary imposed by a multiplier
+  // The Poisson problem of docs/assembly/poisson.md, with u = u_D on the boundary imposed by a multiplier
   const fe::Mesh<double, 2> mesh = square(4, fe::Shape::triangle);
   const fe::DerivedMesh<double, 1, 2> gamma = fe::boundary(mesh);
   const fe::FunctionSpace<double, 2> V(mesh, fe::Family::Lagrange, 3);          // 169 DOFs
@@ -865,7 +867,7 @@ void systems() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.11: errors
+// docs/assembly/error-norms.md: errors
 // ---------------------------------------------------------------------------------------------------------------------
 
 void errors() {
@@ -968,7 +970,7 @@ void errors() {
   check(side < trace && std::abs(on_gamma / trace - 1) < 1e-12, "trace errors");
   check(std::abs(trace / 4.91e-4 - 1) < 1e-2 && std::abs(flux / 9.81e-2 - 1) < 1e-2, "boundary errors");
 
-  // Adaptive refinement (section 23): refine the cells whose squares exceed a tenth of the largest one
+  // Adaptive refinement (docs/mesh/refinement.md): refine the cells whose squares exceed a tenth of the largest one
   fe::Vector<double> squares(mesh.num_cells());
   fe::cell_errors(V, u, fe::Operator::grad, mesh, gradient, 8, squares);
   std::vector<fe::Index> marked;
@@ -997,12 +999,12 @@ void errors() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 37.12: products without a matrix
+// docs/assembly/matrix-free.md: products without a matrix
 // ---------------------------------------------------------------------------------------------------------------------
 
 void matrix_free() {
   cout << "\n--- 37.12 Products without a matrix ---\n";
-  // The Poisson problem of section 37.1, on the square cut into 16 x 16 pairs of triangles
+  // The Poisson problem of docs/assembly/poisson.md, on the square cut into 16 x 16 pairs of triangles
   const fe::Mesh<double, 2> mesh = square(16, fe::Shape::triangle);       // 512 triangles
   const fe::FunctionSpace<double, 2> V(mesh, fe::Family::Lagrange, 3);  // 2401 DOFs
   const auto exact = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> u) {
@@ -1041,7 +1043,7 @@ void matrix_free() {
   const fe::Vector<double> u = fe::expand(constraints, x);  // every unknown, the values g included
   const double error = (u - fe::interpolate(V, exact)).cwiseAbs().maxCoeff();
 
-  // The same with the matrix, as in section 37.8: the right side and the diagonal have the same bits
+  // The same with the matrix, as in docs/assembly/constraints.md: the right side and the diagonal have the same bits
   Eigen::SparseMatrix<double> Ar;
   fe::Matrix<double> Br;
   fe::assemble(a, l, constraints, fe::ConstraintMethod::reduction, Ar, Br);
@@ -1082,7 +1084,7 @@ void matrix_free() {
        << scientific(Y.col(0).cwiseAbs().maxCoeff()) << "\n";
   check(columns_gap < 1e-14 && Y.col(0).cwiseAbs().maxCoeff() < 1e-12, "several columns");
 
-  // The system of section 37.10 by blocks: [A B^T; B 0] times its solution, form by form
+  // The system of docs/assembly/systems.md by blocks: [A B^T; B 0] times its solution, form by form
   const fe::DerivedMesh<double, 1, 2> gamma = fe::boundary(mesh);
   const fe::FunctionSpace<double, 1, 2> M(gamma.mesh, fe::Family::Lagrange, 3);  // the multiplier: 192 DOFs
   fe::System<double, 2> system;
@@ -1110,7 +1112,7 @@ void matrix_free() {
        << scientific(system_gap) << ", against its right side " << scientific(to_load) << "\n";
   check(system_gap < 1e-14 && to_load < 1e-10, "system by blocks");
 
-  // A complex form: the Helmholtz operator of section 37.7, on a complex vector
+  // A complex form: the Helmholtz operator of docs/assembly/complex.md, on a complex vector
   using C = std::complex<double>;
   const double k = 3;
   auto helmholtz = fe::bilinear_form<C>(V, V, 4);

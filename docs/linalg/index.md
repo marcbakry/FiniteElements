@@ -1,4 +1,4 @@
-# 39. Matrix formats and solvers
+# Matrix formats and solvers
 
 !!! abstract "Module `linalg`"
 
@@ -6,7 +6,7 @@
 
 Module `linalg` stores dense matrices, hierarchical matrices (H-matrices), and block matrices whose blocks have different formats (dense, hierarchical, sparse), in RAM or on disk, of the four scalars `float`, `double`, `std::complex<float>` and `std::complex<double>`, and solves systems with them. The module `bem`, which implements the boundary element method, fills these formats. The module also serves any other matrix, since every format is built from a matrix defined by its entries. Its examples are in `examples/user_guide_linalg_examples.cpp`, which includes the module alone.
 
-## 39.1 The module
+## The module
 
 ```cpp
 #include <fe/linalg/linalg.hpp>  // module linalg alone; fe/fe.hpp includes it too
@@ -16,11 +16,11 @@ Module `linalg` stores dense matrices, hierarchical matrices (H-matrices), and b
 target_link_libraries(my_target PRIVATE fe::linalg)  # or fe::fe
 ```
 
-The module needs Eigen and three headers of module 0 only: `fe/reference/config.hpp` (the macros of the precompiled instantiations and the error messages), `fe/reference/types.hpp` (`fe::Index` and `fe::Matrix`) and `fe/reference/warning.hpp` (the warnings of [section 13](../getting-started/warnings.md), with `src/warning.cpp`). It can therefore be used without the rest of the framework.
+The module needs Eigen and three headers of module 0 only: `fe/reference/config.hpp` (the macros of the precompiled instantiations and the error messages), `fe/reference/types.hpp` (`fe::Index` and `fe::Matrix`) and `fe/reference/warning.hpp` (the [warnings](../getting-started/warnings.md), with `src/warning.cpp`). It can therefore be used without the rest of the framework.
 
 To copy it out, take the folder `modules/linalg` and these four files of `modules/reference` with their paths. Its `CMakeLists.txt` then builds alone: it finds Eigen, builds the four files as a small library, and looks for them in the folder `reference` next to `linalg`, or in the folder that the cache variable `FE_REFERENCE_DIR` gives.
 
-The module has ten public headers. `memory.hpp` holds the memory rule of [section 39.2](memory.md), `options.hpp` the options of the builds, `generator.hpp` the matrices defined by their entries, and `dense_matrix.hpp` the dense matrices of [section 39.3](dense-matrices.md). `decomposition.hpp`, `files.hpp` and `gmres.hpp` hold the decompositions, the files and the iterative solver of sections [39.4](decompositions.md) and [39.7](h-matrix-decompositions.md), `block_matrix.hpp` the block matrices of [section 39.5](block-matrices.md), and `cluster_tree.hpp` and `hmatrix.hpp` the H-matrices of [section 39.6](h-matrices.md).
+The module has ten public headers. `memory.hpp` holds the [memory rule](memory.md), `options.hpp` the options of the builds, `generator.hpp` the matrices defined by their entries, and `dense_matrix.hpp` the [dense matrices](dense-matrices.md). `decomposition.hpp`, `files.hpp` and `gmres.hpp` hold the decompositions, the files and the iterative solver ([Decompositions, files and GMRES](decompositions.md) and [Decompositions of H-matrices](h-matrix-decompositions.md)), `block_matrix.hpp` the [block matrices](block-matrices.md), and `cluster_tree.hpp` and `hmatrix.hpp` the [H-matrices](h-matrices.md).
 
 ### Threads
 

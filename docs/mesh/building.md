@@ -1,4 +1,4 @@
-# 15. Building a mesh
+# Building a mesh
 
 ```cpp
 fe::PointMatrix<double, 2> nodes(2, 5);

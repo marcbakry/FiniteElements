@@ -13,7 +13,7 @@ C++17 framework of modules (namespace `fe`), built with CMake and written for Wi
 | `linalg` | `modules/linalg` | `fe::linalg` | base of 0 | dense, hierarchical (H-matrices), sparse and block matrices, in RAM or on disk; LU, Cholesky and LDL^T, dense and hierarchical; GMRES; files |
 | `bem` | `modules/bem` | `fe::bem` | 5, `linalg` | boundary element methods in 2D and 3D: media, kernels (Laplace, Helmholtz, elasticity, Stokes, Maxwell and those of the user), operators, loop-star decompositions, ready-made acoustic and electromagnetic formulations, evaluation of the fields |
 
-`fe::fe` links every module, and `<fe/fe.hpp>` includes everything. The user guide, in `docs/`, describes every public function with commented examples, and solves complete problems in its sections 38 (finite elements) and 41 (scattering by boundary elements).
+`fe::fe` links every module, and `<fe/fe.hpp>` includes everything. The user guide, in `docs/`, describes every public function with commented examples, and solves complete problems in its tutorials, some with finite elements only and the others with boundary elements only.
 
 ## Build and test
 
@@ -42,8 +42,8 @@ The build needs CMake 3.25 and a C++17 compiler. CMake downloads GoogleTest, and
 | `FE_ENABLE_LINALG` | `ON` | builds module `linalg` (needs module 0) |
 | `FE_ENABLE_BEM` | `ON` | builds module `bem` (needs modules 5 and `linalg`) |
 | `FE_USE_TBB` | `OFF` | runs the threads of `linalg` and `bem` on oneTBB instead of the framework's own pool |
-| `FE_USE_LAPACK` | `OFF` | runs Eigen's dense kernels on a BLAS and LAPACK library; `BLA_VENDOR` chooses one, and MKL is accepted but never required (section 39.1 of the guide) |
-| `FE_USE_FFM` | `OFF` | adds the Fast Free Memory method to the evaluation of the fields of `bem`; needs the folder of openffm in `FE_FFM_DIR` (section 40.10 of the guide) |
+| `FE_USE_LAPACK` | `OFF` | runs Eigen's dense kernels on a BLAS and LAPACK library; `BLA_VENDOR` chooses one, and MKL is accepted but never required (see `docs/linalg/index.md`) |
+| `FE_USE_FFM` | `OFF` | adds the Fast Free Memory method to the evaluation of the fields of `bem`; needs the folder of openffm in `FE_FFM_DIR` (see `docs/bem/ffm.md`) |
 
 In another project, after `cmake --install build --config Release --prefix <prefix>`, with `<prefix>` in `CMAKE_PREFIX_PATH`:
 

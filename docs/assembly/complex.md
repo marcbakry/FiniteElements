@@ -1,4 +1,4 @@
-# 37.7 Complex scalars
+# Complex scalars
 
 With `Scalar` = `std::complex<T>`, the matrices, the right sides, the materials and the data are complex, while the spaces stay real. The forms are bilinear: nothing is conjugated, so a complex symmetric material gives a complex symmetric matrix, as time-harmonic problems need. A number or a matrix can be real or complex, and a material function writes a `MatrixOut<std::complex<T>>`. Here is the Helmholtz operator
 
@@ -20,4 +20,4 @@ Eigen::SparseMatrix<C> A;
 fe::assemble(a, A);
 ```
 
-The matrix equals $S - k^2 M - i k^2 D$ within $1.4 \times 10^{-17}$, with $S$, $M$ and $D$ the real stiffness, mass and absorption matrices assembled from real forms. Complex kernels write a `MatrixOut<std::complex<T>>` from the real values of the spaces, and the constraints of [section 35.10](../constraints/complex.md) apply to the result.
+The matrix equals $S - k^2 M - i k^2 D$ within $1.4 \times 10^{-17}$, with $S$, $M$ and $D$ the real stiffness, mass and absorption matrices assembled from real forms. Complex kernels write a `MatrixOut<std::complex<T>>` from the real values of the spaces, and the constraints with [complex scalars](../constraints/complex.md) apply to the result.

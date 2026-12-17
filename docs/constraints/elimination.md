@@ -1,4 +1,4 @@
-# 35.4 Solving by elimination
+# Solving by elimination
 
 The second method keeps the size and the numbering of the system, and modifies $A$ and $B$ in place:
 

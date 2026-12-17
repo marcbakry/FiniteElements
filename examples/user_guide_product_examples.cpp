@@ -1,4 +1,4 @@
-// Every snippet of the sections of the guide in docs/ on products (35.11 and 36), compiled and run; the printed values
+// Every snippet of docs/space/products/ and docs/constraints/products.md, compiled and run; the printed values
 // are those quoted in the guide, and each result is also checked, so that the ctest run fails if one changes. Built as
 // the target fe_user_guide_product_examples (options FE_BUILD_EXAMPLES, FE_ENABLE_SPACE and FE_ENABLE_CONSTRAINTS) and
 // run by ctest as UserGuideProductExamples. When a snippet of the guide changes, change it here too.
@@ -74,7 +74,7 @@ void scatter(const fe::Matrix<double>& local, fe::Span<fe::Index> dofs, std::vec
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Sections 36.1 and 36.2: fields, numberings, values on a cell
+// docs/space/products/fields.md and values.md: fields, numberings, values on a cell
 // ---------------------------------------------------------------------------------------------------------------------
 
 void numberings() {
@@ -114,7 +114,7 @@ void numberings() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 36.3: a vector Lagrange field
+// docs/space/products/vector-lagrange.md: a vector Lagrange field
 // ---------------------------------------------------------------------------------------------------------------------
 
 void vector_field() {
@@ -163,7 +163,7 @@ void vector_field() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 36.4: Taylor-Hood
+// docs/space/products/taylor-hood.md: Taylor-Hood
 // ---------------------------------------------------------------------------------------------------------------------
 
 void taylor_hood() {
@@ -208,7 +208,8 @@ void taylor_hood() {
   A.setFromTriplets(entries.begin(), entries.end());
 
   // By component, copy c of the velocity is the range of product.dof(velocity, c, 0) onwards: the functions of
-  // section 35.8 apply to it with that first DOF. The pressure is fixed at the DOF at (0, 0), where p = 0.
+  // docs/constraints/function-space.md apply to it with that first DOF. The pressure is fixed at the DOF at (0, 0),
+  // where p = 0.
   fe::AffineConstraints<double> constraints(product.num_dofs());
   fe::constrain_trace(constraints, p2, [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> g) {
     g = x.row(1).cwiseProduct(x.row(1));  // u_x = y^2
@@ -246,7 +247,7 @@ void taylor_hood() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 36.5: the mixed Poisson problem
+// docs/space/products/mixed-poisson.md: the mixed Poisson problem
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The L2 error of u for -laplacian(u) = f on the unit square cut into 2 k^2 triangles, u = 0 on the boundary, solved
@@ -310,7 +311,7 @@ void mixed() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 36.6: elasticity
+// docs/space/products/elasticity.md: elasticity
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The displacement at the nodes for -div(sigma(u)) = f on the unit square with Q2 elements, sigma(u) = lambda div(u) I
@@ -379,7 +380,7 @@ void elasticity() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 36.7: views of the components
+// docs/space/products/views.md: views of the components
 // ---------------------------------------------------------------------------------------------------------------------
 
 void views() {
@@ -406,13 +407,14 @@ void views() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 35.11: constraints on the fields of a product
+// docs/constraints/products.md: constraints on the fields of a product
 // ---------------------------------------------------------------------------------------------------------------------
 
 constexpr double pi = 3.14159265358979323846;
 using Complex = std::complex<double>;
 
-/// Colours the sides of the unit square, as section 35.8 does: 1 on y = 0, 2 on x = 1, 3 on y = 1 and 4 on x = 0.
+/// Colours the sides of the unit square, as docs/constraints/function-space.md does: 1 on y = 0, 2 on x = 1, 3 on y = 1
+/// and 4 on x = 0.
 void colour_sides(fe::Mesh<double, 2>& mesh) {
   for (fe::Index e = 0; e < mesh.num_entities(1); ++e) {
     const fe::Span<fe::Index> v = mesh.entity_vertices(1, e);
@@ -613,7 +615,7 @@ std::pair<double, double> slip_bend(int n) {
   const fe::ProductSpace<double, 2> flow({{&q2, 2}, {&q1, 1}});
   const int velocity = 0, pressure = 1;
 
-  // The Stokes matrix of section 36.4, on curved quadrangles.
+  // The Stokes matrix of docs/space/products/taylor-hood.md, on curved quadrangles.
   std::vector<Eigen::Triplet<double>> entries;
   fe::ProductValues<double, 2> values(flow);
   fe::Matrix<double> K;
@@ -748,7 +750,7 @@ void roller() {
   const fe::ProductSpace<double, 2> u({{&q2, 2}}, fe::Numbering::by_node);
   const Eigen::Vector2d gravity = R * Eigen::Vector2d(0, -1);
 
-  // The elasticity matrix of section 36.6, and the weight.
+  // The elasticity matrix of docs/space/products/elasticity.md, and the weight.
   std::vector<Eigen::Triplet<double>> entries;
   fe::Vector<double> b = fe::Vector<double>::Zero(u.num_dofs());
   fe::ProductValues<double, 2> values(u);

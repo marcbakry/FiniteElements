@@ -1,4 +1,4 @@
-# 35.1 What a constraint is
+# What a constraint is
 
 A constraint fixes one unknown $x_i$ as a combination of other unknowns plus a value:
 
@@ -14,6 +14,6 @@ $$
 x = C \, x_r + g.
 $$
 
-The matrix $C$ is the identity on the rows of the free unknowns and holds the coefficients $c_{ik}$ on the rows of the constrained ones, and $g$ is zero on the free rows. Both methods of sections [35.3](reduction.md) and [35.4](elimination.md) are built on this relation, so they give the same solution.
+The matrix $C$ is the identity on the rows of the free unknowns and holds the coefficients $c_{ik}$ on the rows of the constrained ones, and $g$ is zero on the free rows. Both methods, the [reduction](reduction.md) and the [elimination](elimination.md), are built on this relation, so they give the same solution.
 
-Hanging nodes need no constraint here: the spaces of module 3 are already conforming on meshes with hanging facets ([section 32](../space/non-conforming/index.md)). Neumann and Robin conditions are not constraints either, but terms of the right side and of the matrix ([section 26](../tutorials/first-program.md)).
+Hanging nodes need no constraint here: the spaces of module 3 are already conforming on meshes with hanging facets ([Non-conforming meshes](../space/non-conforming/index.md)). Neumann and Robin conditions are not constraints either, but terms of the right side and of the matrix ([tutorial 1](../tutorials/finite-elements/first-program.md)).

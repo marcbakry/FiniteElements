@@ -1,4 +1,4 @@
-# 38.2 Poisson
+# Tutorial 3: Poisson
 
 The problem is
 
@@ -18,7 +18,7 @@ $$
 
 for every $v$ that vanishes on these three sides.
 
-The side $x = 1$ has the colour 2. Its Neumann condition is a term of the linear form on the boundary mesh ([section 37.9](../../assembly/integration-meshes.md)). The three other sides have $u$ given, by constraints applied during assembly ([section 37.8](../../assembly/constraints.md)). The functions `exact`, `gradient` and `source` write $u$, $\nabla u$ and $f$:
+The side $x = 1$ has the colour 2. Its Neumann condition is a term of the linear form on the boundary mesh ([Integration meshes](../../assembly/integration-meshes.md)). The three other sides have $u$ given, by constraints applied during assembly ([Constraints during assembly](../../assembly/constraints.md)). The functions `exact`, `gradient` and `source` write $u$, $\nabla u$ and $f$:
 
 ```cpp
 const fe::Mesh<double, 2> mesh = square(k, fe::Shape::triangle);       // k = 4, 8, 16 and 32

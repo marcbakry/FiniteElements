@@ -1,4 +1,4 @@
-# 10. Evaluating scalar elements
+# Evaluating scalar elements
 
 `ScalarElement<T, Dim>` is used for Lagrange, Serendipity, DG and DG_points. For $n$ points, its members give the following results:
 

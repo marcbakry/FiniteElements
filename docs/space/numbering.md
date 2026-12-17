@@ -1,6 +1,6 @@
-# 28. Numbering
+# Numbering
 
-The global DOFs are numbered by dimension of the mesh entities: first the DOFs of the vertices, then those of the edges, of the faces, and of the cells (their interiors). Each mesh entity owns a contiguous range of numbers. Inside a range, the order is that of the trace element on the entity, in the reference orientation of the entity (increasing node numbers, [section 5](../reference/orientation.md)). A broken space numbers its DOFs cell after cell.
+The global DOFs are numbered by dimension of the mesh entities: first the DOFs of the vertices, then those of the edges, of the faces, and of the cells (their interiors). Each mesh entity owns a contiguous range of numbers. Inside a range, the order is that of the trace element on the entity, in the reference orientation of the entity (increasing node numbers, [Orientation of shared sub-entities](../reference/orientation.md)). A broken space numbers its DOFs cell after cell.
 
 ```cpp
 const fe::FunctionSpace<double, 2> p2(mesh, fe::Family::Lagrange, 2);
@@ -9,7 +9,7 @@ p2.num_dofs();   // 25 = 9 vertices + 13 edges + 3 quadrangle interiors (P2 has 
 // The global DOFs of the functions of a cell, in the order of its element: 4 vertices, 4 edges, the interior
 const fe::Span<fe::Index> dofs = p2.cell_dofs(0);   // {0, 1, 2, 3, 9, 10, 11, 12, 22}
 
-// The DOFs owned by each entity of cell 0: the entities from the topology of the mesh (section 16)
+// The DOFs owned by each entity of cell 0: the entities from the topology of the mesh
 const fe::Span<fe::Index> vertices = mesh.cell_entities(0, 0);  // vertex numbers (not node numbers)
 const fe::Span<fe::Index> edges = mesh.cell_entities(0, 1);     // edge numbers
 for (int v = 0; v < static_cast<int>(vertices.size()); ++v) {
@@ -38,7 +38,7 @@ p2_broken.cell_dofs(1);            // {9, 10, ..., 17}
 p2_broken.entity_dofs(1, 0).size;  // 0
 ```
 
-The function `cell_dofs(cell)` lists the global DOFs of the basis functions that are not zero on the cell. On most cells, there is one DOF per function of the element, in the order of the element, with the orientations of the shared edges and faces already applied. As a result, two cells that share an edge give the same global functions on it, whatever their orientations. Along a hanging facet the list is different, as [section 32](non-conforming/index.md) explains.
+The function `cell_dofs(cell)` lists the global DOFs of the basis functions that are not zero on the cell. On most cells, there is one DOF per function of the element, in the order of the element, with the orientations of the shared edges and faces already applied. As a result, two cells that share an edge give the same global functions on it, whatever their orientations. Along a hanging facet the list is different, as the section [Non-conforming meshes](non-conforming/index.md) explains.
 
 The function `entity_dofs(dim, e)` returns a `fe::DofRange`, whose members `first` and `size` describe the DOFs owned by entity $e$ of dimension dim. When dim is equal to Dim, the entity is the interior of cell $e$. These DOFs are those of the trace element on the entity, in the reference orientation of the entity. A hanging vertex, edge or face owns no DOF.
 

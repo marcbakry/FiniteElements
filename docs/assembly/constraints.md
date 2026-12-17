@@ -1,19 +1,19 @@
-# 37.8 Constraints during assembly
+# Constraints during assembly
 
-The constraints of [section 35](../constraints/index.md) can be applied while the local matrices are added, rather than to the assembled system. Each entry of a local matrix is then condensed at once: an entry in the row or the column of a constrained unknown goes to the rows and the columns of its masters, and the values $g$ of the constraints go to the right sides. The matrix of the forms is never built, so the memory holds only the system that is solved. Two functions of `fe/assembly/assemble.hpp` take the constraints and a method:
+The [affine constraints](../constraints/index.md) can be applied while the local matrices are added, rather than to the assembled system. Each entry of a local matrix is then condensed at once: an entry in the row or the column of a constrained unknown goes to the rows and the columns of its masters, and the values $g$ of the constraints go to the right sides. The matrix of the forms is never built, so the memory holds only the system that is solved. Two functions of `fe/assembly/assemble.hpp` take the constraints and a method:
 
 ```cpp
 fe::assemble(a, l, constraints, method, A, B, options);  // the matrix and its right sides
 fe::assemble(a, constraints, method, A, options);        // the matrix alone, for homogeneous constraints
 ```
 
-The method is a `fe::ConstraintMethod`. With `fe::ConstraintMethod::reduction`, $A$ and $B$ are those of `fe::reduce` and `fe::reduce_rhs` ([section 35.3](../constraints/reduction.md)), $C^H A C$ and $C^H (B - A g)$, whose rows and columns are the free unknowns, free unknown $r$ being `constraints.free_dofs()[r]`.
+The method is a `fe::ConstraintMethod`. With `fe::ConstraintMethod::reduction`, $A$ and $B$ are those of `fe::reduce` and `fe::reduce_rhs` ([Solving by reduction](../constraints/reduction.md)), $C^H A C$ and $C^H (B - A g)$, whose rows and columns are the free unknowns, free unknown $r$ being `constraints.free_dofs()[r]`.
 
-With `fe::ConstraintMethod::elimination`, they are those of `fe::eliminate` ([section 35.4](../constraints/elimination.md)): the size and the numbering of the space are kept, the row and the column of each constrained unknown $i$ hold only its diagonal entry $d_i$, and $B_i$ is $d_i g_i$.
+With `fe::ConstraintMethod::elimination`, they are those of `fe::eliminate` ([Solving by elimination](../constraints/elimination.md)): the size and the numbering of the space are kept, the row and the column of each constrained unknown $i$ hold only its diagonal entry $d_i$, and $B_i$ is $d_i g_i$.
 
-The constraints must be closed and must have one unknown per DOF of the space of the forms. The bilinear form has the same space for its test and its trial functions, so the system is square, and the linear form is on that space. The options, the storages, the threads and the two passes for forms of different degrees are those of sections [37.1](poisson.md) to [37.6](threads.md).
+The constraints must be closed and must have one unknown per DOF of the space of the forms. The bilinear form has the same space for its test and its trial functions, so the system is square, and the linear form is on that space. The options, the storages, the threads and the two passes for forms of different degrees are those of the previous sections, from [A Poisson problem](poisson.md) to [Threads](threads.md).
 
-The Poisson problem of [section 37.1](poisson.md) is solved by both methods, with its forms and its constraints:
+The [first Poisson problem](poisson.md) of this module is solved by both methods, with its forms and its constraints:
 
 ```cpp
 Eigen::SparseMatrix<double> Ar;
@@ -31,11 +31,11 @@ fe::distribute(constraints, v);  // the share of the masters: nothing here, sinc
 // the largest differences with the interpolated exact solution: 3.2e-15 for u and for v
 ```
 
-Both systems are those of module 4 applied to the matrix and the right side of [section 37.1](poisson.md), within $4.4 \times 10^{-16}$. An empty sparse storage gets the pattern of the condensed system: the couplings of the unknowns of each cell after condensation, which include those that the masters create, and, for the elimination, the diagonal entry of every constrained unknown. A constrained row or column of `Ae` therefore holds one entry, while `fe::eliminate` keeps the entries that it clears as explicit zeros. `Ae` has 1621 entries, the 1573 of the reduced matrix and the diagonal entries of the 48 constrained unknowns, while the matrix of module 4 keeps the 2569 entries of the matrix of the forms.
+Both systems are those of module 4 applied to the matrix and the right side of this [first problem](poisson.md), within $4.4 \times 10^{-16}$. An empty sparse storage gets the pattern of the condensed system: the couplings of the unknowns of each cell after condensation, which include those that the masters create, and, for the elimination, the diagonal entry of every constrained unknown. A constrained row or column of `Ae` therefore holds one entry, while `fe::eliminate` keeps the entries that it clears as explicit zeros. `Ae` has 1621 entries, the 1573 of the reduced matrix and the diagonal entries of the 48 constrained unknowns, while the matrix of module 4 keeps the 2569 entries of the matrix of the forms.
 
-Every storage of [section 37.5](storages.md) can receive a constrained system. A filled sparse matrix or map must hold the entries of the condensed system, and a first call into an empty `Eigen::SparseMatrix` gives that pattern.
+Every [storage](storages.md) can receive a constrained system. A filled sparse matrix or map must hold the entries of the condensed system, and a first call into an empty `Eigen::SparseMatrix` gives that pattern.
 
-Blocks are those of the fields in the numbering of the output, so with the reduction each block has the free unknowns of its fields. The Stokes problem of [section 37.5](storages.md) has its velocity given on the boundary and its pressure set to zero at the origin, `corner` being the unknown of the pressure there:
+Blocks are those of the fields in the numbering of the output, so with the reduction each block has the free unknowns of its fields. The Stokes problem of the section [Storages and blocks](storages.md) has its velocity given on the boundary and its pressure set to zero at the origin, `corner` being the unknown of the pressure there:
 
 ```cpp
 fe::AffineConstraints<double> walls(product.num_dofs());
@@ -52,7 +52,7 @@ fe::assemble(stokes, load, walls, fe::ConstraintMethod::reduction, blocks, F);
 // blocks of 98 x 98 (1620 entries), 98 x 24 (438), 24 x 98 (438) and 24 x 24 (130); F has 122 rows
 ```
 
-The velocity has 162 DOFs, 64 of them on the boundary, and the pressure has 25 DOFs, one of them constrained, so the blocks have 98 and 24 rows and $F$ has 122 rows. The four blocks are those of the reduced matrix assembled into an `Eigen::SparseMatrix`, to the bit, and the block of the pressures holds explicit zeros, as in [section 37.5](storages.md).
+The velocity has 162 DOFs, 64 of them on the boundary, and the pressure has 25 DOFs, one of them constrained, so the blocks have 98 and 24 rows and $F$ has 122 rows. The four blocks are those of the reduced matrix assembled into an `Eigen::SparseMatrix`, to the bit, and the block of the pressures holds explicit zeros, as in the section [Storages and blocks](storages.md).
 
 ## The diagonal of the elimination
 
@@ -76,7 +76,7 @@ The solution does not depend on the diagonal anyway, since the row of a constrai
 
 ## The matrix alone
 
-The function without right sides does not use the values $g$, so it suits homogeneous constraints and eigenvalue problems. The reduction is the method of eigenvalue problems, since the elimination adds an eigenvalue $d_i(K) / d_i(M)$ for each constrained unknown ([section 35.5](../constraints/choosing.md)). Here are the eigenvalues of the Laplacian on the unit square with $u = 0$ on the boundary, in $P_2$ on the square cut into $8 \times 8$ pairs of triangles:
+The function without right sides does not use the values $g$, so it suits homogeneous constraints and eigenvalue problems. The reduction is the method of eigenvalue problems, since the elimination adds an eigenvalue $d_i(K) / d_i(M)$ for each constrained unknown ([Choosing a method](../constraints/choosing.md)). Here are the eigenvalues of the Laplacian on the unit square with $u = 0$ on the boundary, in $P_2$ on the square cut into $8 \times 8$ pairs of triangles:
 
 ```cpp
 fe::AffineConstraints<double> zero(V.num_dofs());  // V: P2, 289 DOFs
@@ -93,13 +93,13 @@ The two lowest eigenvalues of the continuous problem are $2 \pi^2 = 19.739$ and 
 
 ## Complex scalars
 
-With complex scalars, the rows take the conjugates of the coefficients, as in [section 35.10](../constraints/complex.md), so a Hermitian form gives a Hermitian system. The Floquet-Bloch conditions
+With complex scalars, the rows take the conjugates of the coefficients, as in the section [Complex scalars](../constraints/complex.md), so a Hermitian form gives a Hermitian system. The Floquet-Bloch conditions
 
 $$
 u(x + 1, y) = e^{i \theta_x} u(x, y), \qquad u(x, y + 1) = e^{i \theta_y} u(x, y)
 $$
 
-are two periodic conditions with complex factors, on the sides coloured as in [section 35.8](../constraints/function-space.md). The forms are the stiffness and the mass with `Scalar` = `std::complex<double>`:
+are two periodic conditions with complex factors, on the sides coloured as in the section [Constraints from a function space](../constraints/function-space.md). The forms are the stiffness and the mass with `Scalar` = `std::complex<double>`:
 
 ```cpp
 using Complex = std::complex<double>;
@@ -125,7 +125,7 @@ The matrix `Kb` differs from its adjoint by $4.4 \times 10^{-16}$. The lowest ei
 
 ## Threads and errors
 
-The entries are condensed where the buffers of the threads are added, in the order of the cells, so the result is the same for any number of threads, to the bit. The function throws `std::invalid_argument`, before it writes anything, if the constraints are not closed, if they do not have one unknown per DOF of the space, and for the errors of the storages and the right sides of [section 37.5](storages.md). The constraints of the Stokes product with the forms of the Poisson problem give:
+The entries are condensed where the buffers of the threads are added, in the order of the cells, so the result is the same for any number of threads, to the bit. The function throws `std::invalid_argument`, before it writes anything, if the constraints are not closed, if they do not have one unknown per DOF of the space, and for the errors of the storages and the right sides of the section [Storages and blocks](storages.md). The constraints of the Stokes product with the forms of the Poisson problem give:
 
 ```cpp
 fe::assemble(a, l, walls, fe::ConstraintMethod::reduction, wrong, none);  // walls: the 187 unknowns of Stokes

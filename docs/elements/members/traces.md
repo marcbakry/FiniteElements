@@ -1,4 +1,4 @@
-# 9.4 Traces: `trace`
+# Traces: `trace`
 
 ```cpp
 const fe::Trace& trace(int d, int i) const;   // d < Dim

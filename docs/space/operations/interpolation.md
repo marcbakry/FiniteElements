@@ -1,4 +1,4 @@
-# 31.1 Interpolation
+# Interpolation
 
 ```cpp
 template <class T, int Dim, int SpaceDim, class F>
@@ -29,4 +29,4 @@ fe::Vector<double> g = fe::Vector<double>::Zero(p2.num_dofs());
 fe::interpolate_boundary(p2, quadratic, g, {2});   // 5 DOFs set: those of p2.boundary_dofs({2})
 ```
 
-For a vector family, `values` has SpaceDim rows: `f.row(0)` and `f.row(1)` are the two components ([section 29.3](../cell-values/vector-families.md)). For $H(\mathrm{div})$ spaces on a surface that folds at an edge, the two cells of the edge measure the flux of $f$ through different conormals; the DOF of the edge is their mean.
+For a vector family, `values` has SpaceDim rows: `f.row(0)` and `f.row(1)` are the two components ([Vector families](../cell-values/vector-families.md)). For $H(\mathrm{div})$ spaces on a surface that folds at an edge, the two cells of the edge measure the flux of $f$ through different conormals; the DOF of the edge is their mean.

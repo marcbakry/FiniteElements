@@ -1,16 +1,16 @@
-# 11. Evaluating H(div) and H(curl) elements
+# Evaluating H(div) and H(curl) elements
 
-## 11.1 `HdivElement<T, Dim>` (RT, BDM; Dim = 2 or 3)
+## `HdivElement<T, Dim>` (RT, BDM; Dim = 2 or 3)
 
-For $n$ points, `bf(x)` gives the values, as a `size() x (Dim * n)` matrix, where the columns `Dim * q` to `Dim * q + Dim - 1` are the components at point $q$. `div_bf(x)` gives the divergences, as a `size() x n` matrix. `dof_directions()` is described in [section 9.2](../members/degrees-of-freedom.md).
+For $n$ points, `bf(x)` gives the values, as a `size() x (Dim * n)` matrix, where the columns `Dim * q` to `Dim * q + Dim - 1` are the components at point $q$. `div_bf(x)` gives the divergences, as a `size() x n` matrix. `dof_directions()` is described in the section [Degrees of freedom](../members/degrees-of-freedom.md).
 
-## 11.2 `HcurlElement<T, Dim>` (N1, N2; Dim = 2 or 3)
+## `HcurlElement<T, Dim>` (N1, N2; Dim = 2 or 3)
 
-For $n$ points, `bf(x)` gives the values, as a `size() x (Dim * n)` matrix. `curl_bf(x)` gives the curls. In 2D, the curl is the scalar $\partial u_y / \partial x - \partial u_x / \partial y$, and the result is a `size() x n` matrix; in 3D, the curl is a vector, and the result is a `size() x (3 * n)` matrix. `dof_directions()` is described in [section 9.2](../members/degrees-of-freedom.md).
+For $n$ points, `bf(x)` gives the values, as a `size() x (Dim * n)` matrix. `curl_bf(x)` gives the curls. In 2D, the curl is the scalar $\partial u_y / \partial x - \partial u_x / \partial y$, and the result is a `size() x n` matrix; in 3D, the curl is a vector, and the result is a `size() x (3 * n)` matrix. `dof_directions()` is described in the section [Degrees of freedom](../members/degrees-of-freedom.md).
 
 As for scalar elements, each function also has a non-allocating form: `bf(x, out)`, `div_bf(x, out)` and `curl_bf(x, out)`.
 
-## 11.3 Examples
+## Examples
 
 ```cpp
 const fe::HdivElement<double, 2> rt(fe::Family::RT, fe::Shape::triangle, 0);  // RWG / RT0: 3 functions

@@ -1,4 +1,4 @@
-# 37.3 Materials
+# Materials
 
 A bilinear term and a linear term are the integrals
 
@@ -16,7 +16,7 @@ with $a$ components for the test operator and $b$ for the trial operator, so $K$
 - A function wrapped in `fe::tensor(f)` writes $a$ times $a$ rows, a full $a \times a$ matrix at each point in column-major order, for $K$ when $a = b$.
 - A function `f(cell, x, values)`, with the index of the cell first, is the same with data per cell.
 
-The rows are set to zero before each call. A function is called at the quadrature points of each cell, and it must be callable as const: with several threads ([section 37.6](threads.md)), it is called by all of them at once. Here are the four kinds of function, on $Q_2$ over $4 \times 4$ quadrangles:
+The rows are set to zero before each call. A function is called at the quadrature points of each cell, and it must be callable as const: with several threads ([Threads](threads.md)), it is called by all of them at once. Here are the four kinds of function, on $Q_2$ over $4 \times 4$ quadrangles:
 
 ```cpp
 // A coefficient: 1 row when both operators have the same components (here 2)

@@ -1,4 +1,4 @@
-# 9.3 Interpolation: `interpolation_points`, `interpolation_matrix`
+# Interpolation: `interpolation_points`, `interpolation_matrix`
 
 Every element computes the DOFs of a function `f` the same way, whatever its kind of DOFs:
 

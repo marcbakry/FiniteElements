@@ -1,4 +1,4 @@
-# 32.1 Refining and checking the colours
+# Refining and checking the colours
 
 ```cpp
 // Refine cell 0 and the first triangle into 4 children each, then the child of cell 0 in the corner (0, 0)
@@ -31,4 +31,4 @@ for (fe::Index c = 0; c < skin.mesh.num_cells(); ++c) {
 // fine.colors(1): 41 edges, 28 without colour (the edges inside the square)
 ```
 
-The loop over the facets of [section 30.1](../facets/edges-2d.md) gives the same lengths on the refined mesh: it is the other way to check the colours of the facets.
+The loop over the facets of the section [The edges of a 2D cell](../facets/edges-2d.md) gives the same lengths on the refined mesh: it is the other way to check the colours of the facets.

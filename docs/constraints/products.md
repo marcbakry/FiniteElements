@@ -1,6 +1,6 @@
-# 35.11 Constraints on the fields of a product
+# Constraints on the fields of a product
 
-A product space ([section 36](../space/products/index.md)) numbers several fields as one system of unknowns, a vector Lagrange field being a scalar space with one copy per component. The functions of sections [35.8](function-space.md) and [35.9](periodic.md) have versions that take a product, a field and a copy. Two more functions couple the copies of a vector field: the no-penetration condition $u \cdot n = g$, and the periodic condition that turns a vector field with the points. All of them are declared in `fe/constraints/space_constraints.hpp`, and all of them take real or complex constraints, as [section 35.10](complex.md) describes. The examples of this section are in `examples/user_guide_product_examples.cpp`, with the helpers of [section 36](../space/products/index.md), and their sides have the colours of [section 35.8](function-space.md).
+A product space ([Product spaces](../space/products/index.md)) numbers several fields as one system of unknowns, a vector Lagrange field being a scalar space with one copy per component. The functions of the sections [Constraints from a function space](function-space.md) and [Periodic conditions](periodic.md) have versions that take a product, a field and a copy. Two more functions couple the copies of a vector field: the no-penetration condition $u \cdot n = g$, and the periodic condition that turns a vector field with the points. All of them are declared in `fe/constraints/space_constraints.hpp`, and all of them take real or complex constraints, as the section [Complex scalars](complex.md) describes. The examples of this section are in `examples/user_guide_product_examples.cpp`, with the helpers of the section [Product spaces](../space/products/index.md), and their sides have the colours of the section [Constraints from a function space](function-space.md).
 
 ## One field of a product
 
@@ -12,13 +12,13 @@ fe::constrain_trace(constraints, product, field, copy, colors, first);      // u
 fe::constrain_periodic(constraints, product, field, copy, colors, target_colors, transform, factor, first);
 ```
 
-The argument `copy` is a copy of the field, from 0 to `copies(field) - 1`, or `fe::all_copies` for every copy. With one copy, $f$ writes the rows of that copy, as for a space: one row for a scalar space, `SpaceDim` rows for an $H(\mathrm{curl})$ space, and the scalar flux $g \cdot n$ for an $H(\mathrm{div})$ space. With `fe::all_copies`, $f$ writes these rows for each copy, copy after copy, as for the interpolation of a product ([section 36.3](../space/products/vector-lagrange.md)), so a vector Lagrange field gets its SpaceDim components at once. The function $f$ is then called once per copy, or twice with complex constraints ([section 35.10](complex.md)).
+The argument `copy` is a copy of the field, from 0 to `copies(field) - 1`, or `fe::all_copies` for every copy. With one copy, $f$ writes the rows of that copy, as for a space: one row for a scalar space, `SpaceDim` rows for an $H(\mathrm{curl})$ space, and the scalar flux $g \cdot n$ for an $H(\mathrm{div})$ space. With `fe::all_copies`, $f$ writes these rows for each copy, copy after copy, as for the interpolation of a product ([A vector Lagrange field](../space/products/vector-lagrange.md)), so a vector Lagrange field gets its SpaceDim components at once. The function $f$ is then called once per copy, or twice with complex constraints ([Complex scalars](complex.md)).
 
 The periodic condition ties copy $c$ of each DOF to copy $c$ of its partner, and its partners are those of the version on a space.
 
-The product gives the position of each DOF, so both numberings work, and `first` places the product in a larger system, 0 being the default. In the numbering by component, these calls give the same constraints as the functions on the space with the first DOF `first + product.dof(field, c, 0)` of each copy ([section 36.4](../space/products/taylor-hood.md)).
+The product gives the position of each DOF, so both numberings work, and `first` places the product in a larger system, 0 being the default. In the numbering by component, these calls give the same constraints as the functions on the space with the first DOF `first + product.dof(field, c, 0)` of each copy ([Taylor-Hood](../space/products/taylor-hood.md)).
 
-The functions throw `std::invalid_argument` for a field or a copy out of range and for a product that does not fit in the constraints from `first`, besides the errors of sections [35.8](function-space.md) and [35.9](periodic.md), and they constrain nothing then.
+The functions throw `std::invalid_argument` for a field or a copy out of range and for a product that does not fit in the constraints from `first`, besides the errors of the sections [Constraints from a function space](function-space.md) and [Periodic conditions](periodic.md), and they constrain nothing then.
 
 The example is a channel periodic in $x$ between a fixed wall at $y = 0$ and a wall that moves at $u = (1, 0)$ at $y = 1$. Its velocity is a $Q_2$ field with 2 copies, numbered by node, on the unit square cut into $4 \times 4$ quadrangles:
 
@@ -84,7 +84,7 @@ As for every constraint, the last call that reaches an unknown wins. A DOF that 
 
 The function throws `std::invalid_argument` for another kind of field, for cells of a lower dimension than the space, for a corner angle outside $(0, \pi]$, and when the product does not fit in the constraints from `first`. It constrains nothing then. It warns through `fe::warn` for a colour that no facet has.
 
-The first example is a Stokes flow in a bend with curved slip walls. The quarter of the annulus $1 < r < 2$ is cut into $n \times n$ quadrangles of order 2, whose nodes lie on the circles (`bend(n)` in the examples program), with the colours 1 on $r = 1$, 2 on $r = 2$, 3 on $y = 0$ and 4 on $x = 0$. The flow $u = (1 + 1 / r^2) \, (-y, x)$, a rigid rotation plus a free vortex, with $p = 0$, solves the Stokes equations and is tangent to both circles. It is the flow between two concentric cylinders. The Stokes matrix is that of [section 36.4](../space/products/taylor-hood.md) with $Q_2 \times Q_1$, and the right side holds the traction of the exact flow on the walls,
+The first example is a Stokes flow in a bend with curved slip walls. The quarter of the annulus $1 < r < 2$ is cut into $n \times n$ quadrangles of order 2, whose nodes lie on the circles (`bend(n)` in the examples program), with the colours 1 on $r = 1$, 2 on $r = 2$, 3 on $y = 0$ and 4 on $x = 0$. The flow $u = (1 + 1 / r^2) \, (-y, x)$, a rigid rotation plus a free vortex, with $p = 0$, solves the Stokes equations and is tangent to both circles. It is the flow between two concentric cylinders. The Stokes matrix is that of the section [Taylor-Hood](../space/products/taylor-hood.md) with $Q_2 \times Q_1$, and the right side holds the traction of the exact flow on the walls,
 
 $$
 \int_{\text{arcs}} (\nabla u \, n) \cdot v,
@@ -122,7 +122,7 @@ $$
 u = \left( 0, \; -\frac{y - y^2 / 2}{\lambda + 2 \mu} \right),
 $$
 
-which lies in the space. The matrix is that of [section 36.6](../space/products/elasticity.md), and the load is the weight, (0, -1) turned with the block:
+which lies in the space. The matrix is that of the section [Elasticity](../space/products/elasticity.md), and the load is the weight, (0, -1) turned with the block:
 
 ```cpp
 fe::AffineConstraints<double> support(u.num_dofs());
@@ -146,7 +146,7 @@ so its components turn with the points. The version of `constrain_periodic` abov
 fe::constrain_periodic(constraints, product, field, colors, target_colors, transform, rotation, factor, first);
 ```
 
-It differs from the version on one field by its fourth argument, a list of colours here and a copy there. Each DOF $j$ of the colours is paired with the DOF $k$ of the target colours whose point is the image of its point by `transform`, $x_k = R \, x_j + t$, as in [section 35.9](periodic.md). The constraints are
+It differs from the version on one field by its fourth argument, a list of colours here and a copy there. Each DOF $j$ of the colours is paired with the DOF $k$ of the target colours whose point is the image of its point by `transform`, $x_k = R \, x_j + t$, as in the section [Periodic conditions](periodic.md). The constraints are
 
 $$
 u_j = \text{factor} \; R^T u_k,

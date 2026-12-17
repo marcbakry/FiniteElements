@@ -1,4 +1,4 @@
-# 20. Orientation and transformations
+# Orientation and transformations
 
 ```cpp
 mesh.reverse_orientation(1);  // nodes {1, 2, 4}: vertices 1 and 2 swapped, the geometry unchanged
@@ -11,6 +11,6 @@ mesh.transform(Eigen::Rotation2D<double>(EIGEN_PI / 2).toRotationMatrix());  // 
 
 `reverse_orientation(cell)`, or `reverse_orientation()` for every cell, permutes the nodes, high-order nodes included, by a reflection of the reference element. On simplices, vertices 1 and 2 are swapped; on lines, quadrangles and hexahedra, $x$ becomes $1 - x$. On prisms, vertices 1 and 2 are swapped, and so are vertices 4 and 5. On pyramids, vertices 1 and 3 are swapped.
 
-`orient()` returns the number of cells that it reverses. With `Dim = SpaceDim`, every cell gets a positive $\det J$. On surfaces and lines, each connected part takes the orientation of its lowest-numbered cell, and a closed surface (or a closed line in the plane) is turned outwards. Open, non-orientable or non-manifold parts only give a warning ([section 13](../getting-started/warnings.md)).
+`orient()` returns the number of cells that it reverses. With `Dim = SpaceDim`, every cell gets a positive $\det J$. On surfaces and lines, each connected part takes the orientation of its lowest-numbered cell, and a closed surface (or a closed line in the plane) is turned outwards. Open, non-orientable or non-manifold parts only give a warning ([Warnings](../getting-started/warnings.md)).
 
 A reflection, which is a `transform` with $\det A < 0$, reverses the orientation of the cells.

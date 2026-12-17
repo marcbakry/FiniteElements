@@ -1,4 +1,4 @@
-# 32.5 In 3D
+# In 3D
 
 ```cpp
 // One hexahedron of the L-shaped volume refined into 8: its faces on the other hexahedra hang

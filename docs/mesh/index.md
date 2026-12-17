@@ -1,4 +1,4 @@
-# 14. Meshes
+# Meshes
 
 !!! abstract "Module 2: `mesh`"
 
@@ -26,7 +26,7 @@ A mesh can be moved but not copied, and `clone()` makes a copy on purpose. The f
 
 ## Threads
 
-The `const` member functions can be called from several threads. The topology ([section 16](topology.md)) is built the first time it is used.
+The `const` member functions can be called from several threads. The topology ([Topology](topology.md)) is built the first time it is used.
 
 ## Precompiled types
 
@@ -38,5 +38,5 @@ The header `fe/mesh/types.hpp` defines the following types:
 - `fe::IndexMatrix` holds the cells given to the mesh, with one column per cell and one row per node.
 - `fe::CellEntity` names a cell and one of its local sub-entities, in its members `cell` and `entity`.
 - `fe::no_color` is `-1`, the colour of an entity that lies outside every physical group.
-- `fe::MeshLink` links a mesh built by a function of [section 22](derived-meshes.md) to its source, through its members `cell`, `entity`, `mesh` and `node`.
+- `fe::MeshLink` links a mesh built by a function of the section [Meshes from meshes](derived-meshes.md) to its source, through its members `cell`, `entity`, `mesh` and `node`.
 - `fe::DerivedMesh<T, Dim, SpaceDim>` holds such a mesh and its link, in its members `mesh` and `link`.

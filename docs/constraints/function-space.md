@@ -1,8 +1,8 @@
-# 35.8 Constraints from a function space
+# Constraints from a function space
 
-The header `fe/constraints/space_constraints.hpp` builds the constraints of a Dirichlet condition from a function space of module 3. The call `fe::constrain_trace(constraints, space, f, colors, first)` constrains the DOFs of the trace of a function on the facets of the given colours, which are the DOFs of `space.boundary_dofs(colors)` ([section 31](../space/operations/index.md)), and gives each of them its value for the function $f$. Without colours, it takes every boundary facet. With colours, it takes every facet of these colours, on the boundary or inside the mesh, so a condition on an interior wall is the same call. The trace depends on the family of the space:
+The header `fe/constraints/space_constraints.hpp` builds the constraints of a Dirichlet condition from a function space of module 3. The call `fe::constrain_trace(constraints, space, f, colors, first)` constrains the DOFs of the trace of a function on the facets of the given colours, which are the DOFs of `space.boundary_dofs(colors)` ([Numbering](../space/numbering.md)), and gives each of them its value for the function $f$. Without colours, it takes every boundary facet. With colours, it takes every facet of these colours, on the boundary or inside the mesh, so a condition on an interior wall is the same call. The trace depends on the family of the space:
 
-- For the $H^1$ families (Lagrange and Serendipity), the trace is the value of the function. The callable $f$ is the batch callable of `interpolate` ([section 31.1](../space/operations/interpolation.md)): it receives $\mathrm{SpaceDim} \times m$ physical points and writes $\mathtt{value\_size()} \times m$ values. The constraints then hold the DOFs that `interpolate_boundary` gives.
+- For the $H^1$ families (Lagrange and Serendipity), the trace is the value of the function. The callable $f$ is the batch callable of `interpolate` ([Interpolation](../space/operations/interpolation.md)): it receives $\mathrm{SpaceDim} \times m$ physical points and writes $\mathtt{value\_size()} \times m$ values. The constraints then hold the DOFs that `interpolate_boundary` gives.
 - For the $H(\mathrm{curl})$ families, the trace is the tangential component. The callable writes the vector field, $\mathrm{SpaceDim} \times m$ values, and the DOFs read its tangential components.
 - For the $H(\mathrm{div})$ families, the trace is the normal flux, and the callable writes the scalar flux $g = \sigma \cdot n$, one value per point ($1 \times m$), as the essential condition $\sigma \cdot n = g$ of a mixed formulation states it.
 
@@ -14,15 +14,15 @@ The homogeneous version, `fe::constrain_trace(constraints, space, colors, first)
 
 The argument `first`, zero by default, places the space in a system of several blocks: DOF $j$ of the space is unknown `first + j`. The function throws if the block does not fit in the unknowns of the constraints.
 
-It warns through `fe::warn` ([section 13](../getting-started/warnings.md)) for a colour that no facet has, which is usually a typing error, and it constrains the facets of the other colours.
+It warns through `fe::warn` ([Warnings](../getting-started/warnings.md)) for a colour that no facet has, which is usually a typing error, and it constrains the facets of the other colours.
 
 Several conditions are several calls. A DOF reached by two calls, such as a corner shared by two sides, takes the value of the last call, as with `constrain`. The callable receives points only, not their facets, so a flux that depends on the side, such as the normal component of a given field, needs one call per side.
 
-The Poisson problem of [section 35.6](poisson.md) needs a single call:
+The [previous Poisson problem](poisson.md) needs a single call:
 
 ```cpp
 fe::AffineConstraints<double> dirichlet(space.num_dofs());
-fe::constrain_trace(dirichlet, space, exact);  // every boundary facet: the 16 DOFs of section 35.6, with the same values
+fe::constrain_trace(dirichlet, space, exact);  // every boundary facet: the same 16 DOFs and values as the loop
 dirichlet.close();
 ```
 
@@ -47,7 +47,7 @@ piola.l2_piola = true;
 const fe::FunctionSpace<double, 2> dg(mesh, fe::Family::DG, 1, piola);  // u: the divergence space of RT_1
 const fe::Index n_rt = rt.num_dofs(), n = n_rt + dg.num_dofs();      // sigma from unknown 0, u from n_rt
 const auto exact = [](double x, double y) { return std::exp(x + y / 2); };
-// A: [M -B^T; B 0] as an Eigen::SparseMatrix, and b, assembled by the cell and edge loops of section 26.
+// A: [M -B^T; B 0] as an Eigen::SparseMatrix, and b, assembled by the cell and edge loops of tutorial 1.
 
 fe::AffineConstraints<double> constraints(n);
 // The flux of sigma = -(u, u / 2) out of y = 0, where n = (0, -1), is u / 2; out of y = 1 it is -u / 2.

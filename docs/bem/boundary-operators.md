@@ -1,6 +1,6 @@
-# 40.4 Boundary operators and their assembly
+# Boundary operators and their assembly
 
-One class, `fe::BoundaryOperator<Scalar, Model>`, serves the hand-made operators and the formulations of the medium level. Its test fields are its row blocks and its trial fields its column blocks. A field (`fe::BoundaryField<T, SpaceDim>`) is a space on the mesh of an interface of the model, with a number of copies (a vector field, numbered copy after copy), an optional basis (a sparse matrix whose columns combine the functions of the space; the block of the field then has as many rows as columns of the basis), and the flag `oriented`, for the fields that change sign with the normal ([section 40.6](several-interfaces.md)). `fe::boundary_operator<Scalar>(model, fields)` makes a Galerkin operator, with the same fields for the rows and the columns, and `fe::boundary_operator<Scalar>(model, tests, trials)` a general one.
+One class, `fe::BoundaryOperator<Scalar, Model>`, serves the hand-made operators and the formulations of the medium level. Its test fields are its row blocks and its trial fields its column blocks. A field (`fe::BoundaryField<T, SpaceDim>`) is a space on the mesh of an interface of the model, with a number of copies (a vector field, numbered copy after copy), an optional basis (a sparse matrix whose columns combine the functions of the space; the block of the field then has as many rows as columns of the basis), and the flag `oriented`, for the fields that change sign with the normal ([Several interfaces](several-interfaces.md)). `fe::boundary_operator<Scalar>(model, fields)` makes a Galerkin operator, with the same fields for the rows and the columns, and `fe::boundary_operator<Scalar>(model, tests, trials)` a general one.
 
 ## Terms
 
@@ -68,7 +68,7 @@ The exact value is $-i k^3 j_0'(k) h_0'(k)$, the eigenvalue of $W$ on the consta
 
 ## Assembly
 
-`fe::assemble(op, A, options)` assembles into an Eigen matrix or a `DenseMatrix`, with the rule of module 5: an empty storage is sized and filled, a filled one is added into and must have the size of the operator. An empty Eigen matrix that does not fit in the budget of `options.memory` throws `std::runtime_error` before it is allocated; an empty `DenseMatrix` goes to disk as the budget decides, and is then assembled by panels of columns in RAM. [Section 40.6](several-interfaces.md) describes the assembly into a `BlockMatrix`. The assembly runs on `options.threads` threads and gives the same bits for any number of them.
+`fe::assemble(op, A, options)` assembles into an Eigen matrix or a `DenseMatrix`, with the rule of module 5: an empty storage is sized and filled, a filled one is added into and must have the size of the operator. An empty Eigen matrix that does not fit in the budget of `options.memory` throws `std::runtime_error` before it is allocated; an empty `DenseMatrix` goes to disk as the budget decides, and is then assembled by panels of columns in RAM. The section [Several interfaces](several-interfaces.md) describes the assembly into a `BlockMatrix`. The assembly runs on `options.threads` threads and gives the same bits for any number of them.
 
 ## Integration of the pairs of cells
 
@@ -86,9 +86,9 @@ The rule of degree `far_degree` serves the cells on which it integrates the func
 
 The assembly does not compare the cells with the wavelength: the mesh is yours, and so is its size. On a sphere whose wavelength holds 10 cells, this rule makes an error of $2 \times 10^{-5}$ on the matrix, relative to its norm; with 6 cells, the error is about $10^{-4}$, and with 5 cells $2 \times 10^{-4}$. Set `far_degree` to 4 for coarser meshes.
 
-Setting `far_degree` to `degree` removes this rule. Lines never use it, and neither do the potentials of [section 40.9](post-processing.md).
+Setting `far_degree` to `degree` removes this rule. Lines never use it, and neither do the [potentials](post-processing.md).
 
-`degree_rule`, a function that returns the degree of the rules of a pair from the distance of its cells, the diameter of the test cell and that of the trial cell, replaces `degree`, `near_degree`, `near` and the rule of the far pairs for the pairs more than half a diameter apart. A kernel that decays faster than these rules can follow takes the path of [section 40.5](more-kernels.md) instead. The rules of the touching pairs, and the point rules of the potentials of [section 40.9](post-processing.md), come from singint, the library of singular integration of the author of the framework, adapted in `modules/bem/src/singular/`.
+`degree_rule`, a function that returns the degree of the rules of a pair from the distance of its cells, the diameter of the test cell and that of the trial cell, replaces `degree`, `near_degree`, `near` and the rule of the far pairs for the pairs more than half a diameter apart. A kernel that decays faster than these rules can follow takes the path of the [kernels that decay](more-kernels.md) instead. The rules of the touching pairs, and the point rules of the [potentials](post-processing.md), come from singint, the library of singular integration of the author of the framework, adapted in `modules/bem/src/singular/`.
 
 These degrees and numbers of points are those for functions of degree up to 2. The assembly raises them for each pair of spaces beyond: with $e$ the mean degree of the two spaces, rounded up, minus 2, it adds $e$ to `singular_order` and $2 e$ to `degree` and `near_degree`. The numbers of the far pairs and of the common vertices are for functions of degree up to 1, and grow in the same way from there: with functions of degree 2, the far pairs use `degree` like the others, and the common vertices 5 points. The degree of $\mathrm{RT}_k$ and of the other vector families counts as $k + 1$. With the rules left as they are, $P_4$ functions would lose the single layer to $10^{-2}$; with the raised ones, its error is $2 \times 10^{-5}$ on 32 triangles of order 4.
 

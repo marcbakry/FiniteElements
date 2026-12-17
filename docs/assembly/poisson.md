@@ -1,4 +1,4 @@
-# 37.1 A Poisson problem
+# A Poisson problem
 
 The problem is the Poisson equation on the unit square $\Omega = (0, 1)^2$, with $u$ given on the boundary:
 
@@ -45,7 +45,7 @@ const fe::Matrix<double> u = fe::expand(constraints, ldlt.solve(fe::reduce_rhs(c
 // the largest difference with the interpolated exact solution: 3.2e-15
 ```
 
-The function `fe::bilinear_form<Scalar>(test, trial, degree)` returns a `fe::BilinearForm<Scalar, TestSpace, TrialSpace>`, the types of the spaces being deduced. The function `fe::linear_form<Scalar>(test, degree, columns = 1)` returns a `fe::LinearForm<Scalar, TestSpace>`. `Scalar` is the type of the entries of the matrices: `T`, the real type of the spaces, or `std::complex<T>` ([section 37.7](complex.md)). The degree is the degree of exactness of the quadrature rules of every term, on every shape of cell and of facet. Here, the degree 4 integrates exactly the products of the gradients of $P_3$ functions on straight cells.
+The function `fe::bilinear_form<Scalar>(test, trial, degree)` returns a `fe::BilinearForm<Scalar, TestSpace, TrialSpace>`, the types of the spaces being deduced. The function `fe::linear_form<Scalar>(test, degree, columns = 1)` returns a `fe::LinearForm<Scalar, TestSpace>`. `Scalar` is the type of the entries of the matrices: `T`, the real type of the spaces, or `std::complex<T>` ([Complex scalars](complex.md)). The degree is the degree of exactness of the quadrature rules of every term, on every shape of cell and of facet. Here, the degree 4 integrates exactly the products of the gradients of $P_3$ functions on straight cells.
 
 The function `add(test_op, trial_op, mesh, k, colors)` adds to the bilinear form the integral over the cells of `mesh`
 
@@ -53,21 +53,21 @@ $$
 \int_{\text{mesh}} (A_{\text{test}} \, v)^T \, K \, (A_{\text{trial}} \, u),
 $$
 
-where $A_{\text{test}}$ and $A_{\text{trial}}$ are the operators of [section 37.2](operators.md), and $K$ is the material of [section 37.3](materials.md), 1 by default. The linear version `add(test_op, mesh, f, colors, column)` adds to the right side `column`, 0 by default, the integral
+where $A_{\text{test}}$ and $A_{\text{trial}}$ are [operators](operators.md), and $K$ is the [material](materials.md), 1 by default. The linear version `add(test_op, mesh, f, colors, column)` adds to the right side `column`, 0 by default, the integral
 
 $$
 \int_{\text{mesh}} (A_{\text{test}} \, v)^T f.
 $$
 
-Both return the form, so the terms can be chained. The mesh is the mesh of the spaces, or a mesh derived from it by `boundary()` or `entities()` ([section 37.9](integration-meshes.md)). A mesh of another kind is refused at compile time, and another mesh throws `std::invalid_argument`.
+Both return the form, so the terms can be chained. The mesh is the mesh of the spaces, or a mesh derived from it by `boundary()` or `entities()` ([Integration meshes](integration-meshes.md)). A mesh of another kind is refused at compile time, and another mesh throws `std::invalid_argument`.
 
-The function `fe::assemble(a, l, A, B)` computes the matrix and the right sides in one pass over the cells, with the same values of the basis functions for both forms. The forms can also be assembled alone, with `fe::assemble(a, A)` and `fe::assemble(l, B)`. Every storage that is empty is first sized, and a sparse matrix is given the pattern of the forms: the couplings of the DOFs of every cell, and of the two cells of every interior facet that a kernel visits. A storage that is not empty is added to ([section 37.5](storages.md)). The difference with the interpolated exact solution is $3.2 \times 10^{-15}$, a rounding error.
+The function `fe::assemble(a, l, A, B)` computes the matrix and the right sides in one pass over the cells, with the same values of the basis functions for both forms. The forms can also be assembled alone, with `fe::assemble(a, A)` and `fe::assemble(l, B)`. Every storage that is empty is first sized, and a sparse matrix is given the pattern of the forms: the couplings of the DOFs of every cell, and of the two cells of every interior facet that a kernel visits. A storage that is not empty is added to ([Storages and blocks](storages.md)). The difference with the interpolated exact solution is $3.2 \times 10^{-15}$, a rounding error.
 
 A form refers to its spaces and copies nothing, so the spaces, and their mesh, must outlive it. A temporary space is refused at compile time. A form can be moved but not copied, and its functions are const once it is built, so it can be assembled several times and by several threads.
 
 ## Colours
 
-The last argument of `add` selects the cells by their colour ([section 17](../mesh/colours.md)), all the cells when it is empty. Two materials are two terms with their colours. Here the left half of the square has the colour 10 and the right half the colour 11, with the coefficients 1 and 50:
+The last argument of `add` selects the cells by their colour ([Colours](../mesh/colours.md)), all the cells when it is empty. Two materials are two terms with their colours. Here the left half of the square has the colour 10 and the right half the colour 11, with the coefficients 1 and 50:
 
 ```cpp
 fe::Mesh<double, 2> layers = square(4, fe::Shape::triangle);

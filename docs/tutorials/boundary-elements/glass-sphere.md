@@ -1,4 +1,4 @@
-# 41.4 A sphere of glass
+# Tutorial 11: A sphere of glass
 
 A plane wave of the vacuum with $k = 2$ meets a sphere of radius 1, of relative permittivity $2.25 + 0.1 i$. The formulation is PMCHWT, whose unknowns are the currents $J = n \times H$ and $M = E \times n$, with $n$ the normal out of the sphere. With the index 0 for the vacuum and 1 for the glass, the system is
 
@@ -9,7 +9,7 @@ $$
 \end{aligned}
 $$
 
-where $T_m$ and $K_m$ are the operators of [section 40.6](../../bem/several-interfaces.md) with the wavenumber of medium $m$, and $\eta_m$ is its impedance. The sign of the right side is that of the vacuum, which is outside the sphere. The Galerkin method tests both equations with the functions of the space. The currents are in $\mathrm{RT}_0$ and then in $\mathrm{RT}_1$:
+where $T_m$ and $K_m$ are the operators of the section [Several interfaces](../../bem/several-interfaces.md) with the wavenumber of medium $m$, and $\eta_m$ is its impedance. The sign of the right side is that of the vacuum, which is outside the sphere. The Galerkin method tests both equations with the functions of the space. The currents are in $\mathrm{RT}_0$ and then in $\mathrm{RT}_1$:
 
 ```cpp
 const fe::BemModel<T, 3> model(

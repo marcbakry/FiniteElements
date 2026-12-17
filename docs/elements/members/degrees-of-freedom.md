@@ -1,8 +1,8 @@
-# 9.2 Degrees of freedom: `entity_dofs`, `dof_points`, `lexicographic_order`
+# Degrees of freedom: `entity_dofs`, `dof_points`, `lexicographic_order`
 
 ## Numbering
 
-Every DOF is owned by exactly one sub-entity: a vertex, an edge, a face or the interior. The DOFs are numbered sub-entity after sub-entity: all the vertices, then all the edges, then all the faces, and then the interior, in the numbering of [section 4](../../reference/reference-elements.md). Inside a sub-entity, they follow the order of the element defined on the reference element of that sub-entity, for example along an edge from its first vertex to its second.
+Every DOF is owned by exactly one sub-entity: a vertex, an edge, a face or the interior. The DOFs are numbered sub-entity after sub-entity: all the vertices, then all the edges, then all the faces, and then the interior, in the numbering of the section [Reference elements](../../reference/reference-elements.md). Inside a sub-entity, they follow the order of the element defined on the reference element of that sub-entity, for example along an edge from its first vertex to its second.
 
 The following members describe the DOFs:
 

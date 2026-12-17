@@ -37,8 +37,8 @@ The options are given to the first command, for example `-DFE_ENABLE_BEM=OFF`.
 | `FE_ENABLE_LINALG` | `ON` | Builds module [`linalg`](../linalg/index.md), which needs module 0. |
 | `FE_ENABLE_BEM` | `ON` | Builds module [`bem`](../bem/index.md), which needs modules 5 and `linalg`. |
 | `FE_USE_TBB` | `OFF` | Runs the threads of `linalg` and `bem` on oneTBB instead of the pool of the framework. |
-| `FE_USE_LAPACK` | `OFF` | Runs the dense kernels of Eigen on a BLAS and LAPACK library, which `BLA_VENDOR` chooses ([section 39.1](../linalg/index.md#391-the-module)). |
-| `FE_USE_FFM` | `OFF` | Adds the Fast Free Memory method to the evaluation of the fields of `bem`. It needs the folder of openffm in `FE_FFM_DIR` ([section 40.10](../bem/ffm.md)). |
+| `FE_USE_LAPACK` | `OFF` | Runs the dense kernels of Eigen on a BLAS and LAPACK library, which `BLA_VENDOR` chooses ([The module `linalg`](../linalg/index.md#the-module)). |
+| `FE_USE_FFM` | `OFF` | Adds the Fast Free Memory method to the evaluation of the fields of `bem`. It needs the folder of openffm in `FE_FFM_DIR` ([Fast evaluation with the FFM](../bem/ffm.md)). |
 
 ## Installing
 
@@ -55,8 +55,8 @@ find_package(FE REQUIRED COMPONENTS assembly bem)  # any of the modules; those t
 target_link_libraries(app PRIVATE fe::assembly fe::bem)  # or fe::fe for every module
 ```
 
-[Section 1](index.md) shows the header to include.
+The section [Getting started](index.md) shows the header to include.
 
 ## The module `linalg` alone
 
-The matrix formats and the solvers work without the rest of the framework. [Section 39.1](../linalg/index.md#391-the-module) says which files to copy.
+The matrix formats and the solvers work without the rest of the framework. The first page of the module [`linalg`](../linalg/index.md#the-module) says which files to copy.

@@ -1,4 +1,4 @@
-# 12. Derivative matrices
+# Derivative matrices
 
 ```cpp
 Matrix<T> derivative_matrix(const From& from, const To& to);

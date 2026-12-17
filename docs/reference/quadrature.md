@@ -1,4 +1,4 @@
-# 6. Quadrature
+# Quadrature
 
 The quadrature rules are given by the following functions and members:
 

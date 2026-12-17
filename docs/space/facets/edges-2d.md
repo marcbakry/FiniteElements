@@ -1,4 +1,4 @@
-# 30.1 The edges of a 2D cell
+# The edges of a 2D cell
 
 ```cpp
 const fe::FunctionSpace<double, 2> p2(mesh, fe::Family::Lagrange, 2);
@@ -53,4 +53,4 @@ for (fe::Index cell = 0; cell < mesh.num_cells(); ++cell) {
 // lengths: bottom 1, right 1, top 1, left 1; flux 2
 ```
 
-To integrate a basis function or a discrete function on the facet, use `values.bf()` and `values.dofs()` as on a cell: the Neumann term of [section 26](../../tutorials/first-program.md) is an example.
+To integrate a basis function or a discrete function on the facet, use `values.bf()` and `values.dofs()` as on a cell: the Neumann term of [tutorial 1](../../tutorials/finite-elements/first-program.md) is an example.

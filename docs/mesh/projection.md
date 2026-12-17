@@ -1,4 +1,4 @@
-# 19. Projection onto a cell
+# Projection onto a cell
 
 `project(cell, x)` finds, for each point $x_j$, the reference point $\xi^*$ that minimises $|x_j - F(\xi)|$, and its image $F(\xi^*)$. For a point of a cell with `Dim = SpaceDim`, this is the inverse map; on a surface, it is the closest point of the cell. The search starts from the closest node or from the centroid. It uses Newton steps near the solution, damped Gauss-Newton steps elsewhere, and a line search.
 

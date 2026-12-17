@@ -1,4 +1,4 @@
-# 32.2 Finding the hanging facets
+# Finding the hanging facets
 
 From a fine side, `neighbours(c, f)` holds one cell, which does not share the facet (its facet has another global number). From the coarse side, it holds all the fine cells. `hanging_map(c, f)`, from a fine side, maps the reference coordinates of the facet (as `entity_map<Dim - 1>(f)` parametrizes it) into the reference coordinates of the coarse cell:
 

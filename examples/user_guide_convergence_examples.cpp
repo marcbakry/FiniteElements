@@ -1,4 +1,4 @@
-// Every example of the section of the guide in docs/ on complete examples (38), compiled and run. Each problem is
+// Every example of tutorials 3 to 8 of the guide (docs/tutorials/finite-elements/), compiled and run. Each problem is
 // solved on a sequence of meshes, and the errors and the orders of convergence printed are those quoted in the guide.
 // Each order is also checked, so that the ctest run fails if one changes. Built as the target
 // fe_user_guide_convergence_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_ASSEMBLY) and run by ctest as
@@ -48,7 +48,7 @@ std::string fixed(double value) {
 }
 
 /// The unit square cut into k x k squares, kept as quadrangles or each cut into two triangles along its diagonal from
-/// (i, j) to (i + 1, j + 1). Its sides have the colours of section 35.8: 1 on y = 0, 2 on x = 1, 3 on y = 1 and 4 on
+/// (i, j) to (i + 1, j + 1). Its sides have the colours 1 on y = 0, 2 on x = 1, 3 on y = 1 and 4 on
 /// x = 0.
 fe::Mesh<double, 2> square(int k, fe::Shape shape) {
   fe::PointMatrix<double, 2> nodes(2, (k + 1) * (k + 1));
@@ -124,7 +124,7 @@ std::vector<double> report(const std::vector<int>& sizes, const std::vector<Erro
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 38.2: Poisson
+// Tutorial 3, docs/tutorials/finite-elements/poisson.md: Poisson
 // ---------------------------------------------------------------------------------------------------------------------
 
 void poisson() {
@@ -176,7 +176,7 @@ void poisson() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 38.3: Helmholtz with Floquet-Bloch periodicity
+// Tutorial 4, docs/tutorials/finite-elements/helmholtz-floquet-bloch.md: Helmholtz with Floquet-Bloch periodicity
 // ---------------------------------------------------------------------------------------------------------------------
 
 void helmholtz() {
@@ -238,7 +238,7 @@ void helmholtz() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 38.4: Stokes, as one matrix and as blocks
+// Tutorial 5, docs/tutorials/finite-elements/stokes.md: Stokes, as one matrix and as blocks
 // ---------------------------------------------------------------------------------------------------------------------
 
 void stokes() {
@@ -345,7 +345,7 @@ void stokes() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 38.5: anisotropic elasticity
+// Tutorial 6, docs/tutorials/finite-elements/anisotropic-elasticity.md: anisotropic elasticity
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The stiffness in Voigt notation (xx, yy, zz, yz, xz, xy, with the engineering shear strains) of an orthotropic
@@ -443,12 +443,12 @@ void elasticity() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 38.6: mixed Poisson
+// Tutorial 7, docs/tutorials/finite-elements/mixed-poisson.md: mixed Poisson
 // ---------------------------------------------------------------------------------------------------------------------
 
 void mixed_poisson() {
   cout << "\n--- 38.6 Mixed Poisson ---\n";
-  // u = exp(x) sin(pi y) as in section 38.2, sigma = -grad u and div sigma = f = (pi^2 - 1) u, with u given on the
+  // u = exp(x) sin(pi y) as in tutorial 3, sigma = -grad u and div sigma = f = (pi^2 - 1) u, with u given on the
   // whole boundary
   const auto exact = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> u) {
     u.row(0) = x.row(0).array().exp() * (pi * x.row(1).array()).sin();
@@ -501,7 +501,7 @@ void mixed_poisson() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 38.7: a multiplier on the boundary
+// Tutorial 8, docs/tutorials/finite-elements/boundary-multiplier.md: a multiplier on the boundary
 // ---------------------------------------------------------------------------------------------------------------------
 
 void multiplier() {

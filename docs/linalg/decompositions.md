@@ -1,4 +1,4 @@
-# 39.4 Decompositions, files and GMRES
+# Decompositions, files and GMRES
 
 ## Decompositions
 
@@ -7,7 +7,7 @@
 The matrix is moved into the decomposition, and its storage, in RAM or on disk, becomes that of the factors, so a decomposition takes no memory of its own. To keep the matrix, pass a copy (`A.copy()`).
 
 ```cpp
-// Two right sides, whose solutions are known: x = 1 and x = (0, 1, 2, ...); a is A of section 39.3 in an Eigen matrix.
+// Two right sides, whose solutions are known: x = 1 and x = (0, 1, 2, ...); a is the dense A in an Eigen matrix.
 fe::MatrixOptions options;
 options.threads = 0;
 options.tile = 256;  // panels of 256 columns
@@ -60,7 +60,7 @@ Each column has its own Krylov space, and the columns that have not converged sh
 
 `fe::GmresOptions` has the tolerance ($10^{-8}$), the number of Krylov vectors per cycle (`restart`, 50), the largest number of iterations (`max_iterations`, 1000), and the threads of the products and solves (`threads`, 1).
 
-Two uses combine it with a decomposition. In the first, $M$ decomposes an approximation of $A$ that is cheaper to decompose, such as an H-LU at a coarse tolerance ([section 39.7](h-matrix-decompositions.md)), and GMRES reaches the accuracy of $A$ in a few iterations. In the second, $M$ decomposes $A$ itself, and a few iterations refine the solutions of $M$, which are the initial guesses.
+Two uses combine it with a decomposition. In the first, $M$ decomposes an approximation of $A$ that is cheaper to decompose, such as an H-LU at a coarse tolerance ([Decompositions of H-matrices](h-matrix-decompositions.md)), and GMRES reaches the accuracy of $A$ in a few iterations. In the second, $M$ decomposes $A$ itself, and a few iterations refine the solutions of $M$, which are the initial guesses.
 
 ```cpp
 // A Helmholtz matrix between 800 points of a circle of radius 1: A_ij = exp(i k r) / (4 pi r), A_ii = 1, k = 10.
@@ -72,7 +72,7 @@ fe::Matrix<C> x = fe::Matrix<C>::Zero(n, 3);
 const std::vector<fe::GmresResult> plain = fe::gmres(matrix, b, x, nullptr, gmres_options);
 
 // Preconditioned by the decomposition of an approximation: the matrix with every entry perturbed by about 0.1 %, as
-// a decomposition at a coarse tolerance would be (an H-LU at 1e-3, section 39.7).
+// a decomposition at a coarse tolerance would be (an H-LU at 1e-3).
 const fe::Decomposition<C> M(fe::DenseMatrix<C>(std::move(approximation)), fe::Factorization::ldlt);
 fe::Matrix<C> y = fe::Matrix<C>::Zero(n, 3);
 const std::vector<fe::GmresResult> preconditioned = fe::gmres(matrix, b, y, &M, gmres_options);

@@ -1,4 +1,4 @@
-# 8.3 Constructors and keys
+# Constructors and keys
 
 ```cpp
 ScalarElement(Family family, Shape shape, Orders degrees, ElementOptions options = {});

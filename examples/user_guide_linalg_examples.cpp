@@ -1,4 +1,4 @@
-// Every snippet of the sections of the guide in docs/ on module linalg (section 39), compiled and run; the printed values
+// Every snippet of the pages docs/linalg/ on module linalg, compiled and run; the printed values
 // are those quoted in the guide, and each result is also checked, so that the ctest run fails if one changes. Built as
 // the target fe_user_guide_linalg_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_LINALG) and run by ctest as
 // UserGuideLinalgExamples. The program includes module linalg alone, as a program that uses it without the rest of the
@@ -47,7 +47,7 @@ int files_in(const std::filesystem::path& folder) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 39.2: memory and out-of-core storage
+// docs/linalg/memory.md: memory and out-of-core storage
 // ---------------------------------------------------------------------------------------------------------------------
 
 void memory(const std::filesystem::path& folder) {
@@ -73,7 +73,7 @@ void memory(const std::filesystem::path& folder) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 39.3: dense matrices and matrices defined by their entries
+// docs/linalg/dense-matrices.md: dense matrices and matrices defined by their entries
 // ---------------------------------------------------------------------------------------------------------------------
 
 void dense(const std::filesystem::path& folder) {
@@ -121,10 +121,10 @@ void dense(const std::filesystem::path& folder) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 39.4: decompositions, files and GMRES
+// docs/linalg/decompositions.md: decompositions, files and GMRES
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// The matrix A_ij = exp(-|i - j| / 100) of section 39.3, symmetric positive definite.
+/// The matrix A_ij = exp(-|i - j| / 100) of docs/linalg/dense-matrices.md, symmetric positive definite.
 fe::Matrix<double> exponential(fe::Index n) {
   fe::Matrix<double> a(n, n);
   for (fe::Index j = 0; j < n; ++j)
@@ -226,7 +226,7 @@ void iterative(const std::filesystem::path&) {
   const std::vector<fe::GmresResult> plain = fe::gmres(matrix, b, x, nullptr, gmres_options);
 
   // Preconditioned by the decomposition of an approximation: the matrix with every entry perturbed by about 0.1 %, as
-  // a decomposition at a coarse tolerance would be (an H-LU at 1e-3, section 39.7).
+  // a decomposition at a coarse tolerance would be (an H-LU at 1e-3, docs/linalg/h-matrix-decompositions.md).
   fe::Matrix<C> approximation(n, n);
   for (fe::Index j = 0; j < n; ++j)
     for (fe::Index i = 0; i < n; ++i)
@@ -243,10 +243,10 @@ void iterative(const std::filesystem::path&) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Section 39.5: block matrices
+// docs/linalg/block-matrices.md: block matrices
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// The coupling block of section 39.5, defined by the user: 0.01 cos(i + j).
+/// The coupling block of docs/linalg/block-matrices.md, defined by the user: 0.01 cos(i + j).
 class Coupling final : public fe::MatrixGenerator<double> {
  public:
   fe::Index rows() const override { return 600; }

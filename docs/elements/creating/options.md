@@ -1,4 +1,4 @@
-# 8.2 Options
+# Options
 
 The options are given by `fe::ElementOptions{nodes, space}`. The member `nodes` (`fe::NodeFamily`) chooses the points:
 

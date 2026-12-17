@@ -1,9 +1,9 @@
-# 37.9 Integration meshes
+# Integration meshes
 
-The mesh given to `add`, called the domain below, is either the mesh of the spaces or a `fe::DerivedMesh` made from it by `fe::boundary` or `fe::entities` ([section 22](../mesh/derived-meshes.md)). The derived meshes give the following terms.
+The mesh given to `add`, called the domain below, is either the mesh of the spaces or a `fe::DerivedMesh` made from it by `fe::boundary` or `fe::entities` ([Meshes from meshes](../mesh/derived-meshes.md)). The derived meshes give the following terms.
 
 - `boundary(mesh)` gives boundary terms. Its cells are the boundary facets, oriented outwards, so its normal is the outward normal of the volume.
-- `entities<Dim - 1>(mesh)` gives one-sided terms on every facet. Each facet is integrated once, from the first of its cells, with the normal of the facet in its reference orientation ([section 22](../mesh/derived-meshes.md)), whose direction on an interior facet is therefore arbitrary.
+- `entities<Dim - 1>(mesh)` gives one-sided terms on every facet. Each facet is integrated once, from the first of its cells, with the normal of the facet in its reference orientation ([Meshes from meshes](../mesh/derived-meshes.md)), whose direction on an interior facet is therefore arbitrary.
 - `entities<1>(mesh)` gives wires, such as the edges of a volume mesh, and `entities<0>(mesh)` gives the vertices, where the integral of a function is its value.
 
 The cells of a derived mesh keep the colours of their source entities, so the colours of the boundary facets select parts of the boundary, as the colours of the cells select parts of the mesh.
@@ -12,17 +12,17 @@ Each space of a term lives either on the domain itself, such as a space on `gamm
 
 The weights of the rule are those of the cells of the domain, and the normal operators use the normal of the cells of the domain (`Mesh::normals`).
 
-The test and the trial spaces may live on different meshes, such as a multiplier on the boundary against a volume space, and [section 37.10](systems.md) assembles such forms together.
+The test and the trial spaces may live on different meshes, such as a multiplier on the boundary against a volume space, and the [systems](systems.md) assemble such forms together.
 
 The normal operators, `normal_derivative`, `normal_component` and `tangential_component`, and `curlS` need a normal, so their domain has cells of dimension SpaceDim - 1: a surface, or the boundary or the facets of a volume. On the boundary of a volume, `normal_derivative` is $\nabla v \cdot n$ of the volume function, which is not zero as on a surface, and `curlS` is $\nabla v \times n$, the surface curl of its trace.
 
-The Poisson problem of [section 37.1](poisson.md) has here the Robin condition
+The [first Poisson problem](poisson.md) has here the Robin condition
 
 $$
 \frac{\partial u}{\partial n} + u = g \quad \text{on } \partial\Omega,
 $$
 
-which adds $\int_{\partial\Omega} u \, v$ to the bilinear form and $\int_{\partial\Omega} g \, v$ to the linear form. The sides of the square are coloured 1 to 4 as in [section 37.8](constraints.md), and the normal derivative of $u = x^3 + y^2$ is 0 on $y = 0$ and on $x = 0$, 3 on $x = 1$ and 2 on $y = 1$, so $g$ has one term per side:
+which adds $\int_{\partial\Omega} u \, v$ to the bilinear form and $\int_{\partial\Omega} g \, v$ to the linear form. The sides of the square are coloured 1 to 4 as in the section [Constraints during assembly](constraints.md), and the normal derivative of $u = x^3 + y^2$ is 0 on $y = 0$ and on $x = 0$, 3 on $x = 1$ and 2 on $y = 1$, so $g$ has one term per side:
 
 ```cpp
 fe::Mesh<double, 2> mesh = square(4, fe::Shape::triangle);
@@ -119,7 +119,7 @@ Since $\sigma$ is in $\mathrm{RT}_1$ and the divergence of $\mathrm{RT}_1$ is $\
 
 ## Errors
 
-Besides the errors of [section 37.2](operators.md), `add` throws `std::invalid_argument` if a space neither lives on the domain nor on a mesh of higher dimension that the domain derives from, if the link of a derived mesh has no local entity per cell (a mesh made by `submesh` is not a domain), and if a cell of the link is not a cell of the mesh of the space. It cannot check that the domain was made from the mesh of the space rather than from another mesh with as many cells, which is a requirement of the user: such a domain gives wrong integrals, or an error of `source_points` during assembly if a cell of the link does not contain the cell of the domain.
+Besides the errors of the section [Operators](operators.md), `add` throws `std::invalid_argument` if a space neither lives on the domain nor on a mesh of higher dimension that the domain derives from, if the link of a derived mesh has no local entity per cell (a mesh made by `submesh` is not a domain), and if a cell of the link is not a cell of the mesh of the space. It cannot check that the domain was made from the mesh of the space rather than from another mesh with as many cells, which is a requirement of the user: such a domain gives wrong integrals, or an error of `source_points` during assembly if a cell of the link does not contain the cell of the domain.
 
 The domain must outlive the form, and a temporary domain is refused at compile time. A normal operator on the vertices gives:
 
@@ -128,4 +128,4 @@ a.add(fe::Operator::normal_derivative, fe::Operator::value, vertices);
 // throws "fe: BilinearForm::add: the operator normal_derivative does not apply to field 0 (1 copy of a space of dimension 2 in dimension 2, integrated on cells of dimension 0): it needs a scalar family without l2_piola, integrated on lines in the plane or surfaces in space"
 ```
 
-The kernels of [section 37.4](kernels.md) stay on the mesh of the spaces: they cover the cells, the boundary facets and the interior facets, with values on both sides of an interior facet, which a derived mesh does not give.
+The [kernels](kernels.md) stay on the mesh of the spaces: they cover the cells, the boundary facets and the interior facets, with values on both sides of an interior facet, which a derived mesh does not give.

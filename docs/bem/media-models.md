@@ -1,4 +1,4 @@
-# 40.2 Media and models
+# Media and models
 
 A medium is a small value with a unique id. `fe::Medium<Scalar>` is the built-in medium: its factories take the physical constants and compute the derived ones, and its coefficients are real (`Medium<T>`) or complex (`Medium<std::complex<T>>`), so that a real problem stays real.
 

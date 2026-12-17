@@ -1,4 +1,4 @@
-# 29.1 Integrals on a cell
+# Integrals on a cell
 
 ```cpp
 const fe::FunctionSpace<double, 2> p2(mesh, fe::Family::Lagrange, 2);

@@ -1,4 +1,4 @@
-# 38.4 Stokes, as one matrix and as blocks
+# Tutorial 5: Stokes, as one matrix and as blocks
 
 The Stokes problem is
 
@@ -21,7 +21,7 @@ $$
 \int_\Omega \nabla u : \nabla v - \int_\Omega p \operatorname{div} v - \int_\Omega q \operatorname{div} u = \int_\Omega f \cdot v
 $$
 
-for every velocity $v$ that vanishes on the boundary and every pressure $q$. This is the Stokes problem of [section 37.5](../../assembly/storages.md), here in Taylor-Hood $P_2$-$P_1$. The velocity is zero on the whole boundary. The pressure is defined up to a constant, so it is fixed at its first DOF, at the corner (0, 0), to its exact value. The system is solved first as one matrix, with a direct solver:
+for every velocity $v$ that vanishes on the boundary and every pressure $q$. This is the Stokes problem of the section [Storages and blocks](../../assembly/storages.md), here in Taylor-Hood $P_2$-$P_1$. The velocity is zero on the whole boundary. The pressure is defined up to a constant, so it is fixed at its first DOF, at the corner (0, 0), to its exact value. The system is solved first as one matrix, with a direct solver:
 
 ```cpp
 const fe::FunctionSpace<double, 2> p2(mesh, fe::Family::Lagrange, 2), p1(mesh, fe::Family::Lagrange, 1);
