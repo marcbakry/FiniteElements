@@ -1,8 +1,9 @@
 #pragma once
 /// \file
 /// The exact pressure around and inside a sphere or a cylinder made of concentric fluid layers, with a fluid, rigid or
-/// soft core, lit by a plane wave or by a monopole at its centre, for the tests of the acoustic formulation. Time
-/// convention exp(-i omega t).
+/// soft core, lit by a plane wave or by a monopole at its centre, for the tests of the acoustic formulation and the
+/// scattering examples of the user guide. Time convention exp(-i omega t). The special functions are written here,
+/// since the standard library of macOS does not have those of C++17.
 
 #include <Eigen/Dense>
 
@@ -15,6 +16,43 @@
 #include "layered_sphere.hpp"
 
 namespace fe::test {
+
+/// The Legendre polynomial P_n(x).
+inline double legendre(int n, double x) {
+  double before = 0, p = 1;
+  for (int m = 0; m < n; ++m) {
+    const double next = ((2 * m + 1) * x * p - m * before) / (m + 1);
+    before = p;
+    p = next;
+  }
+  return p;
+}
+
+/// The Bessel functions J_n(x) and Y_n(x), n = 0 to N, for x > 0: J by the downward recurrence, scaled by
+/// J_0 + 2 (J_2 + J_4 + ...) = 1, and Y from Neumann's series for Y_0 and for Y_1 = -Y_0', then upwards.
+struct CylindricalBessel {
+  std::vector<double> J, Y;
+  CylindricalBessel(double x, int N) : J(static_cast<std::size_t>(N) + 1), Y(J.size()) {
+    const std::size_t start = J.size() + 20 + 2 * static_cast<std::size_t>(x);
+    std::vector<double> down(start + 2, 0.0);
+    down[start] = 1e-200;
+    for (std::size_t n = start; n > 0; --n) down[n - 1] = 2 * double(n) / x * down[n] - down[n + 1];
+    double sum = down[0];
+    for (std::size_t n = 2; n <= start; n += 2) sum += 2 * down[n];
+    for (double& value : down) value /= sum;
+    const double c = 2 / 3.14159265358979323846, log = std::log(x / 2) + 0.57721566490153286061;
+    double y0 = c * log * down[0], y1 = c * (log * down[1] - down[0] / x);
+    for (std::size_t k = 1; 2 * k + 1 <= start; ++k) {
+      const double s = (k % 2 == 1 ? c : -c) / double(k);
+      y0 += 2 * s * down[2 * k];
+      y1 -= s * (down[2 * k - 1] - down[2 * k + 1]);
+    }
+    for (std::size_t n = 0; n < J.size(); ++n) {
+      J[n] = down[n];
+      Y[n] = n == 0 ? y0 : n == 1 ? y1 : 2 * double(n - 1) / x * Y[n - 1] - Y[n - 2];
+    }
+  }
+};
 
 enum class Core { fluid, rigid, soft };
 
@@ -73,7 +111,7 @@ class LayeredBody {
  private:
   double angular(std::size_t l, const Point& x) const {
     const double cosine = std::min(1.0, std::max(-1.0, direction_.dot(x.normalized())));
-    return SpaceDim == 3 ? std::legendre(static_cast<unsigned>(l), cosine) : std::cos(double(l) * std::acos(cosine));
+    return SpaceDim == 3 ? legendre(static_cast<int>(l), cosine) : std::cos(double(l) * std::acos(cosine));
   }
   /// The pressure and its radial derivative in a region at the distance r, in the direction of x.
   std::pair<C, C> at(std::size_t region, double r, const Point& x) const {
@@ -97,11 +135,9 @@ class LayeredBody {
       const RiccatiBessel u(z, l + 1);
       return {u.psi[n] / z, k * (u.dpsi[n] - u.psi[n] / z) / z, u.xi[n] / z, k * (u.dxi[n] - u.xi[n] / z) / z};
     } else {
-      const double x = z.real();
-      const auto J = [x](int m) { return m < 0 ? -std::cyl_bessel_j(1.0, x) : std::cyl_bessel_j(double(m), x); };
-      const auto Y = [x](int m) { return m < 0 ? -std::cyl_neumann(1.0, x) : std::cyl_neumann(double(m), x); };
-      const double dJ = J(l - 1) - l / x * J(l), dY = Y(l - 1) - l / x * Y(l);
-      return {J(l), k * dJ, C(J(l), Y(l)), k * C(dJ, dY)};
+      const CylindricalBessel b(z.real(), l + 1);
+      const double n_x = l / z.real(), dJ = n_x * b.J[n] - b.J[n + 1], dY = n_x * b.Y[n] - b.Y[n + 1];
+      return {b.J[n], k * dJ, C(b.J[n], b.Y[n]), k * C(dJ, dY)};
     }
   }
   /// The coefficients (a, b) of f and h in each region, for the incident coefficients in the outer region (of f) and in

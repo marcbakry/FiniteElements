@@ -44,7 +44,6 @@ TYPED_TEST_SUITE(LinalgHArithmetic, test::AllScalars);
 TYPED_TEST(LinalgHArithmetic, Sums) {
   // The two matrices have other blocks: those of another admissibility, so that leaves meet split blocks both ways.
   using S = TypeParam;
-  using R = RealOf<S>;
   const Eigen::Matrix3Xd x = test::sphere_points(900), y = test::sphere_points(500, 0.4);
   const auto rows = fine_tree<S>(x), cols = fine_tree<S>(y);
   for (const double wanted : {1e-3, 1e-7}) {

@@ -18,7 +18,7 @@ namespace {
 
 using C = std::complex<double>;
 using Waves = BemModel<double, 3>;
-constexpr auto val = Operator::value, curl = Operator::curlS, divergence = Operator::div;
+constexpr auto val = Operator::value, curl = Operator::curlS, surface_div = Operator::div;
 
 Waves between(const Mesh<double, 2, 3>& mesh, double k) {
   const auto medium = [&](int id) { return Medium<C>::acoustic(id, 1, 2 * test::pi / k, 1); };
@@ -146,7 +146,7 @@ TEST(BemSymmetry, VectorOperators) {
   const FunctionSpace<double, 2, 3> rt(mesh, Family::RT, 0), p1(mesh, Family::Lagrange, 1);
   auto T = boundary_operator<C>(model, {{&rt}});
   T.add(0, val, 0, val, Side::outside, helmholtz())
-      .add(0, divergence, 0, divergence, Side::outside, helmholtz(), C(-0.25));
+      .add(0, surface_div, 0, surface_div, Side::outside, helmholtz(), C(-0.25));
   check("T, RT_0", T, true);
   auto K = boundary_operator<C>(model, {{&rt}});
   K.add(0, val, 0, val, Side::outside, helmholtz(KernelPart::gradient_x), C(1), Product::cross);

@@ -10,6 +10,7 @@
 
 #include "fe/bem/medium.hpp"
 #include "fe/bem/sources.hpp"
+#include "layered_acoustics.hpp"
 
 namespace fe {
 namespace {
@@ -104,8 +105,9 @@ TEST(BemSources, Amplitudes) {
                      i * std::exp(i * k * r) / (4 * constants::pi * r)),
             1e-15);
   const double r2 = (x - y).head<2>().norm();
+  const test::CylindricalBessel b(k * r2, 1);
   EXPECT_LT(std::abs(pressure<2>(AcousticPointSource<double, 2>(1, 0, y.head<2>()), k, x.head<2>())(0, 0) -
-                     0.25 * i * C(std::cyl_bessel_j(0.0, k * r2), std::cyl_neumann(0.0, k * r2))),
+                     0.25 * i * C(b.J[0], b.Y[0])),
             1e-14);
   // The wave carries E, and H = d ^ E / eta: along z with E along x, H is along y.
   Matrix<C> v(6, 1);

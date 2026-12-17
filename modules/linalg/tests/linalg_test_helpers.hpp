@@ -28,6 +28,11 @@
 
 namespace fe::test {
 
+#ifdef EIGEN_USE_MKL_ALL
+/// The tests compare bits, and MKL gives the same ones in its reproducible mode only.
+inline const int mkl_mode = mkl_cbwr_set(MKL_CBWR_COMPATIBLE);
+#endif
+
 /// Every typed test of the module runs for these scalars.
 using AllScalars = ::testing::Types<float, double, std::complex<float>, std::complex<double>>;
 

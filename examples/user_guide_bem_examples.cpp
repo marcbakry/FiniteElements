@@ -4,13 +4,13 @@
 // UserGuideBemExamples. When a snippet of the guide changes, change it here too.
 #include <fe/fe.hpp>
 
+#include "bem_meshes.hpp"
+
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <complex>
 #include <cstdio>
 #include <iostream>
-#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -33,52 +33,6 @@ std::string text(double value, const char* format = "%.6g") {
   char buffer[48];
   std::snprintf(buffer, sizeof buffer, format, value);
   return buffer;
-}
-
-/// The sphere of radius `radius`: the octahedron refined `levels` times, curved triangles of order 2 with their nodes on
-/// the sphere, oriented outwards (the helper of the guide's examples; any mesh of a sphere would do, such as one read
-/// from a file).
-fe::Mesh<T, 2, 3> unit_sphere(int levels, double radius = 1) {
-  std::vector<std::array<Eigen::Vector3d, 3>> flat;
-  for (int sx = 0; sx < 2; ++sx)
-    for (int sy = 0; sy < 2; ++sy)
-      for (int sz = 0; sz < 2; ++sz) {
-        Eigen::Vector3d a = Eigen::Vector3d::Zero(), b = a, c = a;
-        a(0) = sx ? -1 : 1, b(1) = sy ? -1 : 1, c(2) = sz ? -1 : 1;
-        if ((sx + sy + sz) % 2 == 1) std::swap(b, c);
-        flat.push_back({a, b, c});
-      }
-  for (int level = 0; level < levels; ++level) {
-    std::vector<std::array<Eigen::Vector3d, 3>> finer;
-    for (const auto& t : flat) {
-      const Eigen::Vector3d ab = (t[0] + t[1]).normalized(), bc = (t[1] + t[2]).normalized(),
-                            ca = (t[2] + t[0]).normalized();
-      finer.push_back({t[0], ab, ca});
-      finer.push_back({ab, t[1], bc});
-      finer.push_back({ca, bc, t[2]});
-      finer.push_back({ab, bc, ca});
-    }
-    flat = finer;
-  }
-  const fe::ElementKey key{fe::Family::Lagrange, fe::Shape::triangle, 2, {}};
-  const fe::PointMatrix<T, 2> ref = fe::ScalarElement<T, 2>(key).dof_points();
-  std::map<std::array<long long, 3>, fe::Index> index;
-  std::vector<Eigen::Vector3d> nodes;
-  fe::IndexMatrix cells(ref.cols(), static_cast<fe::Index>(flat.size()));
-  for (std::size_t c = 0; c < flat.size(); ++c)
-    for (fe::Index k = 0; k < ref.cols(); ++k) {
-      const Eigen::Vector3d x =
-          (flat[c][0] + ref(0, k) * (flat[c][1] - flat[c][0]) + ref(1, k) * (flat[c][2] - flat[c][0])).normalized();
-      const std::array<long long, 3> id{std::llround(x(0) * 1e9), std::llround(x(1) * 1e9), std::llround(x(2) * 1e9)};
-      const auto it = index.emplace(id, static_cast<fe::Index>(nodes.size()));
-      if (it.second) nodes.push_back(x);
-      cells(k, static_cast<fe::Index>(c)) = it.first->second;
-    }
-  fe::PointMatrix<T, 3> coordinates(3, static_cast<fe::Index>(nodes.size()));
-  for (std::size_t k = 0; k < nodes.size(); ++k) coordinates.col(static_cast<fe::Index>(k)) = radius * nodes[k];
-  fe::Mesh<T, 2, 3> mesh(std::move(coordinates));
-  mesh.add_cells(key, cells);
-  return mesh;
 }
 
 /// <A u, u> / <M u, u>.

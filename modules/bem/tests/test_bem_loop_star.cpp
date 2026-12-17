@@ -313,7 +313,7 @@ TEST(BemLoopStar, Float) {
 }
 
 /// A plane wave in no direction of symmetry of the surfaces, which would not excite their global loops.
-const Eigen::Vector3d direction(1.0 / 3, 2.0 / 3, 2.0 / 3), polarization(2.0 / 3, 1.0 / 3, -2.0 / 3);
+const Eigen::Vector3d wave_direction(1.0 / 3, 2.0 / 3, 2.0 / 3), wave_polarization(2.0 / 3, 1.0 / 3, -2.0 / 3);
 
 /// The EFIE of a perfect conductor in the vacuum, lit by this plane wave with the wavenumber k:
 ///   i k eta <S J, v> + eta / (i k) <S div J, div v> = -<E_inc, v>,   J = n x H the current.
@@ -377,8 +377,8 @@ Efie<T> efie(const FunctionSpace<T, 2, 3>& rt, double k, Functions functions) {
     v.reinit(c, quadrature<T, 2>(rt.mesh().cell_shape(c), 12));
     for (int q = 0; q < v.num_points(); ++q)
       for (int i = 0; i < v.size(); ++i)
-        incident(v.dofs()[i]) += std::exp(S(0, T(k) * v.points().col(q).dot(direction.cast<T>()))) * v.weights()(q) *
-                                 v.bf()[q].row(i).dot(polarization.cast<T>());
+        incident(v.dofs()[i]) += std::exp(S(0, T(k) * v.points().col(q).dot(wave_direction.cast<T>()))) *
+                                 v.weights()(q) * v.bf()[q].row(i).dot(wave_polarization.cast<T>());
   }
   Vector<S> right(op.rows());
   Vector<T> scale(op.rows());
@@ -415,8 +415,8 @@ std::pair<double, double> dipole_errors(const FunctionSpace<T, 2, 3>& rt, double
                   Eigen::Vector3cd(x(1) * j(2) - x(2) * j(1), x(2) * j(0) - x(0) * j(2), x(0) * j(1) - x(1) * j(0));
     }
   }
-  return {(electric / C(0, -4 * test::pi * k) - polarization).norm(),
-          (magnetic / (-2 * test::pi) - direction.cross(polarization)).norm()};
+  return {(electric / C(0, -4 * test::pi * k) - wave_polarization).norm(),
+          (magnetic / (-2 * test::pi) - wave_direction.cross(wave_polarization)).norm()};
 }
 
 TEST(BemLoopStar, SameCurrentAsTheSpace) {

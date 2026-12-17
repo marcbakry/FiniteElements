@@ -18,7 +18,7 @@
 /// - Kernels that decay like exp(-decay r): the pairs and the sub-pairs where every kernel is below negligible_tolerance
 ///   are skipped, and when the decay length is below the size of the cells, the touching rules get radial pieces down
 ///   to it. The other pairs need nothing more: their rules err where the kernel varies across a part, but a part at
-///   least half its size away is damped by exp(-decay size / 2) there (measured in the notes of phase 4). Only the
+///   least half its size away is damped by exp(-decay size / 2) there (section 40.5 of the user guide). Only the
 ///   declared decay is used.
 /// - Touching pairs: the rules of singular/rules.hpp, with the operators evaluated at their points. A rule is the same for
 ///   every pair of cells that touch in the same way, so the spaces tabulate their bases and geometry at its points

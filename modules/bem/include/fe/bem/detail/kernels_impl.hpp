@@ -384,9 +384,9 @@ template <class T, int SpaceDim>
 Navier<T, SpaceDim>::Navier(std::complex<T> lambda, std::complex<T> mu, std::complex<T> density, T frequency,
                             KernelPart part)
     : lambda_(lambda), mu_(mu), part_(part) {
-  using C = std::complex<T>;
+  using Complex = std::complex<T>;
   if (!(frequency > 0)) detail::invalid_argument("Navier: the frequency must be positive (Lame is the static case)");
-  if (mu == C(0) || lambda + T(2) * mu == C(0) || density == C(0))
+  if (mu == Complex(0) || lambda + T(2) * mu == Complex(0) || density == Complex(0))
     detail::invalid_argument("Navier: mu, lambda + 2 mu and the density must not be zero");
   detail::check_tensor_part(part, "Navier");
   const T omega = T(2 * detail::kernel_pi) * frequency;
@@ -401,17 +401,17 @@ KernelInfo<T> Navier<T, SpaceDim>::info() const noexcept {
 
 template <class T, int SpaceDim>
 void Navier<T, SpaceDim>::operator()(const KernelPoints<T, SpaceDim>& p, MatrixOut<std::complex<T>> values) const {
-  using C = std::complex<T>;
+  using Complex = std::complex<T>;
   const bool value = part_ == KernelPart::value;
   const std::complex<double> ks(ks_), kp(kp_), inverse_mu = 1.0 / std::complex<double>(mu_);
-  detail::tensor_kernel<T, SpaceDim, C>(
-      part_, p, values, [&](const detail::Lane<T>& r, Index m, std::array<detail::Lane<C>, 4>& out) {
+  detail::tensor_kernel<T, SpaceDim, Complex>(
+      part_, p, values, [&](const detail::Lane<T>& r, Index m, std::array<detail::Lane<Complex>, 4>& out) {
         for (Index j = 0; j < m; ++j) {
           const detail::NavierRadial f = detail::navier_radial(SpaceDim, ks, kp, double(r[j]));
           if (value)
-            out[0][j] = C(f.psi * inverse_mu), out[1][j] = C(f.chi * inverse_mu);
+            out[0][j] = Complex(f.psi * inverse_mu), out[1][j] = Complex(f.chi * inverse_mu);
           else
-            out[0][j] = C(f.a), out[1][j] = C(f.b), out[2][j] = C(f.c), out[3][j] = C(f.e);
+            out[0][j] = Complex(f.a), out[1][j] = Complex(f.b), out[2][j] = Complex(f.c), out[3][j] = Complex(f.e);
         }
       });
 }
@@ -437,16 +437,16 @@ KernelInfo<T> Maxwell<T>::info() const noexcept {
 
 template <class T>
 void Maxwell<T>::operator()(const KernelPoints<T, 3>& p, MatrixOut<std::complex<T>> values) const {
-  using C = std::complex<T>;
-  const C ik = C(0, 1) * k_;
+  using Complex = std::complex<T>;
+  const Complex ik = Complex(0, 1) * k_;
   if (part_ == KernelPart::value) {
     // (I + grad grad / k^2) G = G [(1 + i/z - 1/z^2) I + (-1 - 3i/z + 3/z^2) d^ d^T], z = k r.
-    detail::tensor_kernel<T, 3, C>(
-        part_, p, values, [&](const detail::Lane<T>& r, Index m, std::array<detail::Lane<C>, 4>& f) {
+    detail::tensor_kernel<T, 3, Complex>(
+        part_, p, values, [&](const detail::Lane<T>& r, Index m, std::array<detail::Lane<Complex>, 4>& f) {
           detail::Lane<T> re, im;
           detail::block_wave<T>(k_, r, m, re, im);
           for (Index j = 0; j < m; ++j) {
-            const C g(re[j], im[j]), iz = C(-1) / (ik * r[j]), iz2 = iz * iz;  // i / z and -1 / z^2
+            const Complex g(re[j], im[j]), iz = Complex(-1) / (ik * r[j]), iz2 = iz * iz;  // i / z and -1 / z^2
             f[0][j] = g * (T(1) + iz + iz2);
             f[1][j] = g * (T(-1) - T(3) * iz - T(3) * iz2);
           }
@@ -454,7 +454,7 @@ void Maxwell<T>::operator()(const KernelPoints<T, 3>& p, MatrixOut<std::complex<
     return;
   }
   // The curl: the matrix of grad_x G x, (i, j) = eps_ikj d_k G.
-  Matrix<C> g(3, p.d.cols());
+  Matrix<Complex> g(3, p.d.cols());
   Helmholtz<T, 3>(k_, KernelPart::gradient_x)(p, g);
   values.row(0 + 3 * 0).setZero(), values.row(1 + 3 * 1).setZero(), values.row(2 + 3 * 2).setZero();
   values.row(0 + 3 * 1) = -g.row(2), values.row(0 + 3 * 2) = g.row(1);

@@ -24,15 +24,15 @@ namespace fe {
 namespace {
 
 using C = std::complex<double>;
-using Point = Eigen::Vector3d;
+using Vector3 = Eigen::Vector3d;
 constexpr auto val = Operator::value;
 
 /// A wave of the inside, exp(i k d . x), or of the outside, exp(i k r) / (4 pi r) from a point of the inside, and its
 /// gradient.
-C inner(double k, const Point& x) { return std::exp(C(0, k * x.dot(Point(0.6, 0, 0.8)))); }
-Eigen::Vector3cd inner_gradient(double k, const Point& x) { return C(0, k) * inner(k, x) * Point(0.6, 0, 0.8); }
-C outer(double k, const Point& r) { return std::exp(C(0, k * r.norm())) / (4 * test::pi * r.norm()); }
-Eigen::Vector3cd outer_gradient(double k, const Point& r) {
+C inner(double k, const Vector3& x) { return std::exp(C(0, k * x.dot(Vector3(0.6, 0, 0.8)))); }
+Eigen::Vector3cd inner_gradient(double k, const Vector3& x) { return C(0, k) * inner(k, x) * Vector3(0.6, 0, 0.8); }
+C outer(double k, const Vector3& r) { return std::exp(C(0, k * r.norm())) / (4 * test::pi * r.norm()); }
+Eigen::Vector3cd outer_gradient(double k, const Vector3& r) {
   return outer(k, r) * (C(0, k) - 1 / r.norm()) / r.norm() * r;
 }
 
@@ -43,7 +43,7 @@ Eigen::Vector3cd outer_gradient(double k, const Point& r) {
 /// - <w, q> - <u, q> = -<jump of u, q>;
 /// - <(1/2 + K) w, m> + <V dn u, m> = 0, K with the normal out of the fluid outside.
 struct Coupled {
-  Coupled(const Mesh<double, 3>& mesh, int degree, const Point& source, const MatrixOptions& options)
+  Coupled(const Mesh<double, 3>& mesh, int degree, const Vector3& source, const MatrixOptions& options)
       : surface(boundary(mesh)),
         u(mesh, Family::Lagrange, degree),
         w(surface.mesh, Family::Lagrange, degree),
@@ -66,7 +66,7 @@ struct Coupled {
       const auto phi = cell.test.bf();
       const auto weights = cell.test.weights();
       for (int q = 0; q < cell.test.num_points(); ++q) {
-        const Point x = cell.test.points().col(q), n = cell.test.normals().col(q);
+        const Vector3 x = cell.test.points().col(q), n = cell.test.normals().col(q);
         const C jump = n.cast<C>().dot(inner_gradient(ki, x) - outer_gradient(ke, x - source));
         b.col(0) += (weights(q) * jump) * phi[q].col(0);
       }
@@ -121,7 +121,7 @@ TEST(BemCoupling, FiniteAndBoundaryElements) {
     options.threads = 8;
     options.clusters.leaf_size = 16;
     options.hierarchical.tolerance = 1e-6;
-    const Coupled p(mesh, curved ? 3 : 1, Point(0.6, 0.5, 0.45), options);
+    const Coupled p(mesh, curved ? 3 : 1, Vector3(0.6, 0.5, 0.45), options);
     EXPECT_EQ(p.A.format(0, 0), Format::sparse);
     const Matrix<C> dense = [&] {
       Matrix<C> a(p.A.rows(), p.A.cols());

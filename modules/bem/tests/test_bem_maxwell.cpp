@@ -1,7 +1,7 @@
 // Tests of the Maxwell formulation: PMCHWT with the classical RT currents (the default) and with the loop-star option.
-// The extinction of dielectric, lossy, magnetic, coated and conducting spheres against the Mie series; the same
-// solution with both choices, on spheres, tori and open plates; the static dipoles and the condition numbers at low
-// frequency; an electric dipole inside a sphere; the media of a user; float; the errors.
+// The extinction, the currents and the far field of dielectric, lossy, magnetic, coated and conducting spheres against
+// the Mie series; the same solution with both choices, on spheres, tori and open plates; the static dipoles and the
+// condition numbers at low frequency; an electric dipole inside a sphere; the media of a user; float; the errors.
 
 #include <gtest/gtest.h>
 
@@ -17,6 +17,7 @@
 
 #include "bem_test_helpers.hpp"
 #include "fe/bem/assemble.hpp"
+#include "fe/assembly/errors.hpp"
 #include "fe/bem/maxwell_formulation.hpp"
 #include "layered_sphere.hpp"
 
@@ -26,7 +27,7 @@ namespace {
 using C = std::complex<double>;
 using Vector3c = Eigen::Vector3cd;
 
-const Eigen::Vector3d direction(1.0 / 3, 2.0 / 3, 2.0 / 3), polarization(2.0 / 3, 1.0 / 3, -2.0 / 3);
+const Eigen::Vector3d wave_direction(1.0 / 3, 2.0 / 3, 2.0 / 3), wave_polarization(2.0 / 3, 1.0 / 3, -2.0 / 3);
 constexpr double light = 299792458.0;
 
 /// The frequency where the wavenumber of the vacuum is k.
@@ -119,6 +120,43 @@ BemModel<T, 3> layered(const std::vector<std::pair<C, C>>& materials, const std:
   return BemModel<T, 3>(std::move(media), std::move(interfaces));
 }
 
+/// The largest of the errors of J and of M on the outer sphere, in the L2 norm and relative to the larger of the two
+/// norms, and the error of the far field, relative to its largest value. The wave is that of `direction` and
+/// `polarization`.
+std::pair<double, double> current_and_far_errors(const MaxwellFormulation<BemModel<double, 3>>& f,
+                                                 const Solution<BemModel<double, 3>>& s, const Mesh<double, 2, 3>& mesh,
+                                                 bool conductor, const test::LayeredSphere& series) {
+  Eigen::Matrix3d frame;  // where the wave of the series goes along z, with E along x
+  frame << wave_polarization, wave_direction.cross(wave_polarization), wave_direction;
+  const double eta = std::sqrt(constants::vacuum_permeability / constants::vacuum_permittivity);
+  const auto& space = *f.op().trial(0).space;
+  const auto [J, M] = currents_on(f, s, mesh, conductor);
+  const auto difference = [&](const Vector<C>& u, bool magnetic) {
+    return error_norm(
+        space, u, Operator::value, mesh,
+        [&](PointsIn<double, 3> x, MatrixOut<C> values) {
+          for (Index q = 0; q < x.cols(); ++q) {
+            const auto exact = series.currents(frame.transpose() * x.col(q));
+            values.col(q) = frame * (magnetic ? exact.second : exact.first);
+          }
+        },
+        10);
+  };
+  const Vector<C> zero = Vector<C>::Zero(J.size());
+  const double error = std::max(difference(eta * J, false), difference(M, true)) /
+                       std::max(difference(zero, false), difference(zero, true));
+  const PointMatrix<double, 3> directions = PointMatrix<double, 3>::Random(3, 20).colwise().normalized();
+  Matrix<C> far(60, 1);
+  f.far_field(s.x, directions, far);
+  double largest = 0, size = 0;
+  for (Index j = 0; j < 20; ++j) {
+    const Vector3c exact = frame * series.far_field(frame.transpose() * directions.col(j));
+    largest = std::max(largest, (far.col(0).segment<3>(3 * j) - exact).norm());
+    size = std::max(size, exact.norm());
+  }
+  return {error, largest / size};
+}
+
 TEST(BemMaxwell, ClassicalCurrentsByDefault) {
   // Without options: J and M of each interface in the whole RT_0 space, without a basis; one RT space per interface at
   // any order. The loop-star decomposition only comes on demand.
@@ -166,12 +204,13 @@ TEST(BemMaxwell, MieSeries) {
   const auto quadrangles = test::quadrangle_cube<double>(2, 4, true);
   auto small_quadrangles = test::quadrangle_cube<double>(1, 4, true);
   small_quadrangles.scale(0.6);
-  const ElectromagneticPlaneWave<double> wave(1, 0, direction, polarization.cast<C>());
+  const ElectromagneticPlaneWave<double> wave(1, 0, wave_direction, wave_polarization.cast<C>());
   for (const Case& c : cases) {
     std::vector<test::SphereLayer> layers;
     for (std::size_t i = c.radii.size(); i > 0; --i)
       layers.push_back({c.radii[i - 1], c.materials[i].first, c.materials[i].second});
-    const double exact = test::layered_sphere(layers, 1.0, c.conductor).extinction;
+    const test::LayeredSphere series(layers, 1.0, c.conductor);
+    const double exact = series.cross_sections().extinction;
     const std::vector<const Mesh<double, 2, 3>*> fine{&triangles, &small_triangles},
         few{&quadrangles, &small_quadrangles};
     const auto on = [&](const auto& meshes) {
@@ -179,14 +218,25 @@ TEST(BemMaxwell, MieSeries) {
                              c.conductor, 1);
     };
     const auto model = on(fine), coarse = on(few);
-    const double classical = extinction(solve(MaxwellFormulation(model, {&wave}))) / exact - 1;
+    const MaxwellFormulation low(model, {&wave}), rich(coarse, {&wave}, currents(2));
+    const auto low_solution = solve(low), rich_solution = solve(rich);
+    const double classical = extinction(low_solution) / exact - 1;
     const double split = extinction(solve(MaxwellFormulation(model, {&wave}, loop_star()))) / exact - 1;
-    const double high = extinction(solve(MaxwellFormulation(coarse, {&wave}, currents(2)))) / exact - 1;
+    const double high = extinction(rich_solution) / exact - 1;
     std::printf("%s: extinction %.5f, errors %.1e with RT_0, %.1e with loop-star, %.1e with RT_2 on few quadrangles\n",
                 c.name, exact, classical, split, high);
     EXPECT_LT(std::abs(classical), 1.2e-2) << c.name;
     EXPECT_LT(std::abs(split - classical), 2e-5) << c.name;
     EXPECT_LT(std::abs(high), 2e-3) << c.name;
+    const bool bare = c.conductor && c.radii.size() == 1;  // no M on the outer sphere
+    const auto [low_current, low_far] = current_and_far_errors(low, low_solution, triangles, bare, series);
+    const auto [high_current, high_far] = current_and_far_errors(rich, rich_solution, quadrangles, bare, series);
+    std::printf("  currents: %.1e with RT_0, %.1e with RT_2; far field: %.1e and %.1e\n", low_current, high_current,
+                low_far, high_far);
+    EXPECT_LT(low_current, 0.15) << c.name;
+    EXPECT_LT(high_current, 6e-3) << c.name;
+    EXPECT_LT(low_far, 1e-2) << c.name;
+    EXPECT_LT(high_far, 1e-3) << c.name;
   }
 }
 
@@ -243,7 +293,7 @@ TEST(BemMaxwell, SameSolutionWithLoopStar) {
       {Medium<C>::electromagnetic(0, frequency(k), 1), Medium<C>::electromagnetic(1, frequency(k), C(2.2, 0.1), 1.3),
        Medium<C>::perfect_conductor(2)},
       {{&ring, 1, 0}, {&plate, 2, 0}});
-  const ElectromagneticPlaneWave<double> wave(1, 0, direction, polarization.cast<C>());
+  const ElectromagneticPlaneWave<double> wave(1, 0, wave_direction, wave_polarization.cast<C>());
   const ElectricDipole<double> dipole(2, 0, {0.2, 0.1, 3.5}, {1, C(0, 1), 2});
   const MaxwellFormulation classical(model, {&wave, &dipole}), split(model, {&wave, &dipole}, loop_star());
   ASSERT_EQ(classical.op().num_trials(), 3);
@@ -327,7 +377,7 @@ TEST(BemMaxwell, StaticDipoles) {
   const double eta = std::sqrt(constants::vacuum_permeability / constants::vacuum_permittivity);
   const auto triangles = test::sphere<double>(2, 2);
   const auto quadrangles = test::quadrangle_cube<double>(2, 3, true);
-  const ElectromagneticPlaneWave<double> wave(1, 0, direction, polarization.cast<C>());
+  const ElectromagneticPlaneWave<double> wave(1, 0, wave_direction, wave_polarization.cast<C>());
   const ElectricDipole<double> near(1, 0, {1.2, -1.5, 0.8}, {1, C(0.4, 1), 0.5});
   struct Case {
     const ElectromagneticSource<double>* source;
@@ -497,7 +547,7 @@ TEST(BemMaxwell, MediaOfTheUser) {
   const Resonant vacuum{0, 0, k, eta0}, material{1, 0.8, k, eta0}, metal{2, -1, k, eta0};
   const BemModel<double, 3, Resonant> own({vacuum, material, metal}, {{&outer, 1, 0}, {&inner, 2, 1}});
   const auto builtin = layered<double>({{1, 1}, {material.epsilon(), 1}, {1, 1}}, {&outer, &inner}, true, k);
-  const ElectromagneticPlaneWave<double> wave(0, 0, direction, polarization.cast<C>());
+  const ElectromagneticPlaneWave<double> wave(0, 0, wave_direction, wave_polarization.cast<C>());
   for (const auto& options : {MaxwellOptions(), loop_star()}) {
     const auto x = solve(MaxwellFormulation(own, {&wave}, options)).x;
     const auto y = solve(MaxwellFormulation(builtin, {&wave}, options)).x;
@@ -509,7 +559,7 @@ TEST(BemMaxwell, MediaOfTheUser) {
 TEST(BemMaxwell, SourcesAndColumns) {
   const auto sphere = test::quadrangle_cube<double>(1, 2, true);
   const auto model = layered<double>({{1, 1}, {2, 1}}, {&sphere}, false, 1);
-  const ElectromagneticPlaneWave<double> wave(4, 0, direction, polarization.cast<C>());
+  const ElectromagneticPlaneWave<double> wave(4, 0, wave_direction, wave_polarization.cast<C>());
   const ElectricDipole<double> dipole(2, 1, {0.1, 0, 0}, {1, 0, 0});
   const MaxwellFormulation both(model, {&wave, &dipole}), one(model, {&dipole});
   EXPECT_EQ(both.column(4), 0);
@@ -528,8 +578,9 @@ TEST(BemMaxwell, SourcesAndColumns) {
 TEST(BemMaxwell, Float) {
   const auto sphere = test::sphere<float>(1, 3);
   const auto reference = test::sphere<double>(1, 3);
-  const ElectromagneticPlaneWave<float> wave(1, 0, direction.cast<float>(), polarization.cast<std::complex<float>>());
-  const ElectromagneticPlaneWave<double> in_double(1, 0, direction, polarization.cast<C>());
+  const ElectromagneticPlaneWave<float> wave(1, 0, wave_direction.cast<float>(),
+                                             wave_polarization.cast<std::complex<float>>());
+  const ElectromagneticPlaneWave<double> in_double(1, 0, wave_direction, wave_polarization.cast<C>());
   for (const bool split : {false, true}) {
     const auto model = layered<float>({{1, 1}, {C(2, 0.3), 1}}, {&sphere}, false, 1);
     const auto exact = layered<double>({{1, 1}, {C(2, 0.3), 1}}, {&reference}, false, 1);

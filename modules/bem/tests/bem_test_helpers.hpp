@@ -18,6 +18,11 @@
 
 namespace fe::test {
 
+#ifdef EIGEN_USE_MKL_ALL
+/// The tests compare bits, and MKL gives the same ones in its reproducible mode only.
+inline const int mkl_mode = mkl_cbwr_set(MKL_CBWR_COMPATIBLE);
+#endif
+
 constexpr double pi = 3.14159265358979323846;
 
 template <class S>

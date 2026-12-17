@@ -22,8 +22,8 @@ enum class Factorization : std::uint8_t {
 /// What a file written by save() holds.
 enum class StoredKind : std::uint8_t {
   dense,          ///< a DenseMatrix
-  hierarchical,   ///< an H-matrix (phase 10)
-  block,          ///< a block matrix (phase 2)
+  hierarchical,   ///< an HMatrix
+  block,          ///< a BlockMatrix
   decomposition,  ///< a Decomposition
 };
 

@@ -47,8 +47,8 @@ void assemble(const BoundaryOperator<Scalar, Model>& op, HMatrix<Scalar>& A, con
 /// of them at once, then each new hierarchical block in turn, with what is left of the budget. A filled block matrix
 /// must have the blocks of the operator: its dense and hierarchical blocks are added into, in their format, and its
 /// zero blocks become blocks of the format asked for where the operator has terms. Throws std::invalid_argument, before
-/// writing anything, for another number of formats, other blocks, another format for a block with terms, a block of the
-/// user there, and a hierarchical block with other trees than those of options.clusters.
+/// writing anything, for another number of formats, other blocks, another format for a block with terms, a sparse block
+/// or a block of the user there, and a hierarchical block with other trees than those of options.clusters.
 template <class Scalar, class Model>
 void assemble(const BoundaryOperator<Scalar, Model>& op, BlockMatrix<Scalar>& A, const std::vector<Format>& formats,
               const MatrixOptions& options = {});
