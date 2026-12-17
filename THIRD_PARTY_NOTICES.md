@@ -28,6 +28,21 @@ The option `FE_USE_FFM` (OFF by default) compiles the file `modules/bem/src/ffm.
 
 The complete text of the licence is in the file `LICENSE` of openffm, and must go with the binaries. Without the option, nothing of openffm is used.
 
+## Optional dependency: oneTBB
+
+The option `FE_USE_TBB` (OFF by default) runs the threads of the modules `linalg` and `bem` on oneAPI Threading Building Blocks (https://github.com/uxlfoundation/oneTBB), Apache License 2.0. It compiles the file `modules/linalg/src/threads.cpp` with the headers of an installed oneTBB, and the programs link its library. The framework contains no copy of oneTBB and never downloads it. A library `fe_linalg` built with the option contains code of these headers, to which the licence applies. Without the option, nothing of oneTBB is used.
+
+## Optional dependencies: BLAS and LAPACK
+
+The option `FE_USE_LAPACK` (OFF by default) runs Eigen's dense kernels on an installed BLAS and LAPACK library, which the programs link. The framework contains no copy of these libraries and never downloads them. Their licences apply to the programs that are distributed with them. CMake accepts any library, such as:
+
+- OpenBLAS (https://github.com/OpenMathLib/OpenBLAS), BSD 3-Clause License.
+- The reference LAPACK (https://github.com/Reference-LAPACK/lapack), a modified BSD License.
+- Intel oneAPI Math Kernel Library (oneMKL), Intel Simplified Software License, a proprietary licence.
+- Accelerate, a part of macOS.
+
+Without the option, nothing of them is used.
+
 ## Dependencies downloaded by CMake
 
 - Eigen 5 (https://gitlab.com/libeigen/eigen), Mozilla Public License 2.0. When CMake downloads it (no Eigen 5 installed), it is installed together with the framework.
