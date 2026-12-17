@@ -37,7 +37,7 @@ class Factors {
 };
 
 /// The tag of the payload of a decomposition file: which factors follow.
-enum class FactorsTag : std::int64_t { dense = 0, block = 1 };
+enum class FactorsTag : std::int64_t { dense = 0, block = 1, hierarchical = 2 };
 
 template <class S>
 class DenseFactors final : public Factors<S> {

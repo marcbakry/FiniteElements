@@ -40,6 +40,8 @@ template <class S>
 struct BlockAccess {
   static typename BlockMatrix<S>::Block& block(BlockMatrix<S>& A, int r, int c) { return A.block(r, c); }
   static const typename BlockMatrix<S>::Block& block(const BlockMatrix<S>& A, int r, int c) { return A.block(r, c); }
+  /// The clusters given by set_clusters, null where there is none.
+  static const auto& clusters(const BlockMatrix<S>& A) { return A.clusters_; }
   /// The bytes of the blocks in RAM.
   static std::uint64_t memory(const BlockMatrix<S>& A) {
     std::uint64_t bytes = 0;
@@ -57,6 +59,7 @@ BlockMatrix<S>::BlockMatrix(std::vector<Index> row_sizes, std::vector<Index> col
   row_offsets_ = detail::block_offsets(row_sizes_, "BlockMatrix");
   col_offsets_ = detail::block_offsets(col_sizes_, "BlockMatrix");
   blocks_.resize(row_sizes_.size() * col_sizes_.size());
+  clusters_.resize(std::min(row_sizes_.size(), col_sizes_.size()));
 }
 
 template <class S>
@@ -144,6 +147,29 @@ void BlockMatrix<S>::put(int r, int c, std::shared_ptr<const MatrixGenerator<S>>
 }
 
 template <class S>
+void BlockMatrix<S>::put(int r, int c, Eigen::SparseMatrix<S>&& sparse) {
+  Block& b = emptied(r, c, sparse.rows(), sparse.cols());
+  b.sparse = std::move(sparse);
+  b.sparse.makeCompressed();
+  if (b.sparse.innerIndicesAreSorted() < b.sparse.outerSize()) b.sparse.sortInnerIndices();
+  b.format = Format::sparse;
+}
+
+template <class S>
+void BlockMatrix<S>::set_clusters(int k, std::shared_ptr<const Tree> tree) {
+  const std::string where = "BlockMatrix::set_clusters";
+  check_row(k, where.c_str());
+  check_col(k, where.c_str());
+  const auto at = static_cast<std::size_t>(k);
+  if (row_sizes_[at] != col_sizes_[at] || (tree && tree->size() != row_sizes_[at]))
+    detail::invalid_argument(where + ": row block " + std::to_string(k) + " has " + std::to_string(row_sizes_[at]) +
+                             " rows and column block " + std::to_string(k) + " has " + std::to_string(col_sizes_[at]) +
+                             " columns; both must have the size of the cluster tree" +
+                             (tree ? ", " + std::to_string(tree->size()) : std::string()));
+  clusters_[at] = std::move(tree);
+}
+
+template <class S>
 const DenseMatrix<S>& BlockMatrix<S>::dense(int r, int c) const {
   const Block& b = blocks_[index(r, c, "BlockMatrix::dense")];
   if (b.format != Format::dense)
@@ -162,6 +188,15 @@ const HMatrix<S>& BlockMatrix<S>::hierarchical(int r, int c) const {
 }
 
 template <class S>
+const Eigen::SparseMatrix<S>& BlockMatrix<S>::sparse(int r, int c) const {
+  const Block& b = blocks_[index(r, c, "BlockMatrix::sparse")];
+  if (b.format != Format::sparse)
+    detail::invalid_argument("BlockMatrix::sparse: the block (" + std::to_string(r) + ", " + std::to_string(c) +
+                             ") is not sparse");
+  return b.sparse;
+}
+
+template <class S>
 BlockMatrix<S> BlockMatrix<S>::copy(const MemoryOptions& memory) const {
   const char* where = "BlockMatrix::copy";
   std::uint64_t bytes = 0;
@@ -169,11 +204,13 @@ BlockMatrix<S> BlockMatrix<S>::copy(const MemoryOptions& memory) const {
   const std::uint64_t budget = detail::read_budget(memory, where);
   const bool disk = bytes > 0 && detail::goes_out_of_core(memory, bytes, budget, where);
   BlockMatrix result(row_sizes_, col_sizes_);
+  result.clusters_ = clusters_;
   for (std::size_t k = 0; k < blocks_.size(); ++k) {
     const Block& from = blocks_[k];
     Block& to = result.blocks_[k];
     to.format = from.format;
     to.user = from.user;
+    to.sparse = from.sparse;
     if (from.format == Format::dense) to.dense = detail::DenseAccess<S>::copy(from.dense, disk, memory.folder);
     if (from.format == Format::hierarchical)
       to.hierarchical = detail::HAccess<S>::copy(from.hierarchical, disk, memory.folder);
@@ -202,6 +239,8 @@ void BlockMatrix<S>::multiply(S alpha, Eigen::Ref<const Matrix<S>> X, S beta, Ma
         b.hierarchical.multiply(alpha, X.middleRows(j, w), S(1), Y.middleRows(i, h), count);
       else if (b.format == Format::user)
         b.user->apply(alpha, X.middleRows(j, w), Y.middleRows(i, h));
+      else if (b.format == Format::sparse)
+        detail::multiply_sparse<S>(b.sparse, alpha, X.middleRows(j, w), Y.middleRows(i, h), count);
     }
 }
 
@@ -226,10 +265,16 @@ void BlockMatrix<S>::save(const std::filesystem::path& file) const {
   for (const Block& b : blocks_) {
     detail::write_integer(out, static_cast<std::int64_t>(b.format));
     if (b.format == Format::hierarchical) detail::write_integer(out, static_cast<std::int64_t>(b.bytes()));
+    if (b.format == Format::sparse) detail::write_integer(out, b.sparse.nonZeros());
+  }
+  for (const auto& tree : clusters_) {
+    detail::write_integer(out, tree ? 1 : 0);
+    if (tree) detail::ClusterAccess::save(*tree, out);
   }
   for (const Block& b : blocks_) {
     if (b.format == Format::dense) detail::DenseAccess<S>::save(b.dense, out);
     if (b.format == Format::hierarchical) detail::HAccess<S>::save(b.hierarchical, out);
+    if (b.format == Format::sparse) detail::save_sparse(b.sparse, out);
   }
   detail::check_written(out, file, where);
 }
@@ -239,39 +284,52 @@ BlockMatrix<S> BlockMatrix<S>::load(const std::filesystem::path& file, const Mem
   const char* where = "BlockMatrix::load";
   std::ifstream in = detail::open_input(file, where);
   const FileInfo info = detail::read_header(in, file, StoredKind::block, detail::scalar_kind<S>(), where);
+  const std::string damaged = std::string(where) + ": " + file.string() + " is damaged";
   const std::int64_t block_rows = detail::read_integer(in), block_cols = detail::read_integer(in);
   if (block_rows < 0 || block_cols < 0 || block_rows > info.rows + 1 || block_cols > info.cols + 1)
-    detail::invalid_argument(std::string(where) + ": " + file.string() + " is damaged");
+    detail::invalid_argument(damaged);
   std::vector<Index> row_sizes(static_cast<std::size_t>(block_rows)), col_sizes(static_cast<std::size_t>(block_cols));
   for (Index& size : row_sizes) size = detail::read_integer(in);
   for (Index& size : col_sizes) size = detail::read_integer(in);
   BlockMatrix result(row_sizes, col_sizes);
-  if (result.rows() != info.rows || result.cols() != info.cols)
-    detail::invalid_argument(std::string(where) + ": " + file.string() + " is damaged");
+  if (result.rows() != info.rows || result.cols() != info.cols) detail::invalid_argument(damaged);
   std::uint64_t bytes = 0;
+  std::vector<Index> entries;  // of the sparse blocks
   for (int r = 0; r < result.block_rows(); ++r)
     for (int c = 0; c < result.block_cols(); ++c) {
       const std::int64_t format = detail::read_integer(in);
-      if (format < 0 || format >= static_cast<std::int64_t>(Format::user))
-        detail::invalid_argument(std::string(where) + ": " + file.string() + " is damaged");
+      if (format < 0 || format > static_cast<std::int64_t>(Format::sparse) ||
+          format == static_cast<std::int64_t>(Format::user))
+        detail::invalid_argument(damaged);
       result.block(r, c).format = static_cast<Format>(format);
       if (result.block(r, c).format == Format::dense)
         bytes += detail::storage_bytes(row_sizes[static_cast<std::size_t>(r)], col_sizes[static_cast<std::size_t>(c)],
                                        sizeof(S));
       if (result.block(r, c).format == Format::hierarchical)
         bytes += static_cast<std::uint64_t>(detail::read_integer(in));
+      if (result.block(r, c).format == Format::sparse) {
+        entries.push_back(detail::read_integer(in));
+        if (entries.back() < 0 || entries.back() > std::numeric_limits<int>::max()) detail::invalid_argument(damaged);
+        bytes += detail::sparse_bytes<S>(col_sizes[static_cast<std::size_t>(c)], entries.back());
+      }
     }
+  for (std::size_t k = 0; k < result.clusters_.size() && info.version >= 2; ++k) {
+    if (detail::read_integer(in) == 0) continue;
+    result.clusters_[k] = detail::ClusterAccess::load<detail::RealOf<S>>(in, row_sizes[k]);
+    if (!result.clusters_[k] || row_sizes[k] != col_sizes[k]) detail::invalid_argument(damaged);
+  }
   const std::uint64_t budget = detail::read_budget(memory, where);
   const bool disk = bytes > 0 && detail::goes_out_of_core(memory, bytes, budget, where);
+  std::size_t next = 0;
   for (int r = 0; r < result.block_rows(); ++r)
     for (int c = 0; c < result.block_cols(); ++c) {
       Block& b = result.block(r, c);
       const Index h = row_sizes[static_cast<std::size_t>(r)], w = col_sizes[static_cast<std::size_t>(c)];
       if (b.format == Format::dense) b.dense = detail::DenseAccess<S>::load(in, h, w, disk, memory.folder);
       if (b.format == Format::hierarchical)
-        b.hierarchical = detail::HAccess<S>::load(
-            in, h, w, [disk](std::uint64_t) { return disk; }, memory.folder,
-            std::string(where) + ": " + file.string() + " is damaged");
+        b.hierarchical =
+            detail::HAccess<S>::load(in, h, w, [disk](std::uint64_t) { return disk; }, memory.folder, damaged);
+      if (b.format == Format::sparse) b.sparse = detail::load_sparse<S>(in, h, w, entries[next++], damaged);
     }
   return result;
 }
@@ -292,7 +350,7 @@ void add(detail::undeduced_t<S> alpha, const BlockMatrix<S>& B, BlockMatrix<S>& 
                                  ") is defined by the user; build it as a DenseMatrix to add it");
       if (A.format(r, c) != Format::zero && B.format(r, c) != Format::zero && A.format(r, c) != B.format(r, c))
         detail::invalid_argument(std::string(where) + ": the block (" + std::to_string(r) + ", " + std::to_string(c) +
-                                 ") is dense in one matrix and hierarchical in the other");
+                                 ") does not have the same format in the two matrices");
       if (A.format(r, c) == Format::hierarchical && B.format(r, c) == Format::hierarchical &&
           !detail::HAccess<S>::same_trees(A.hierarchical(r, c), B.hierarchical(r, c)))
         detail::invalid_argument(std::string(where) + ": the hierarchical blocks (" + std::to_string(r) + ", " +
@@ -305,6 +363,14 @@ void add(detail::undeduced_t<S> alpha, const BlockMatrix<S>& B, BlockMatrix<S>& 
     for (int c = 0; c < A.block_cols(); ++c) {
       if (B.format(r, c) == Format::zero) continue;
       auto& a = detail::BlockAccess<S>::block(A, r, c);
+      if (B.format(r, c) == Format::sparse) {
+        if (a.format == Format::zero)
+          a.sparse = alpha * B.sparse(r, c);
+        else
+          a.sparse += alpha * B.sparse(r, c);
+        a.format = Format::sparse;
+        continue;
+      }
       if (B.format(r, c) == Format::hierarchical) {
         if (a.format == Format::zero) {
           a.hierarchical = detail::HAccess<S>::copy(B.hierarchical(r, c), disk, options.memory.folder);

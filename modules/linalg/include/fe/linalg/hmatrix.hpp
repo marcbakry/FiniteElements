@@ -3,6 +3,8 @@
 /// Hierarchical matrices (H-matrices): the blocks between clusters of rows and of columns that are far from each other
 /// are low-rank products, so a matrix of n rows takes about n log n entries instead of n^2, and so do its products.
 
+#include <Eigen/SparseCore>
+
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -104,6 +106,14 @@ template <class S>
 void multiply(detail::undeduced_t<S> alpha, const HMatrix<S>& A, const HMatrix<S>& B, detail::undeduced_t<S> beta,
               HMatrix<S>& C, const MatrixOptions& options = {});
 
+/// The leaves of A that are stored as dense blocks, as a sparse matrix of the size of A: A is this matrix plus its
+/// low-rank blocks. Every entry of these leaves is stored, zeros included, at its row and its column in A (not in the
+/// trees), and the matrix is compressed. The result is in RAM; the leaves of a matrix on disk are read one by one, each
+/// once. The result does not depend on the number of threads (0: every hardware thread). Throws std::runtime_error
+/// beyond 2^31 - 1 entries, the limit of the indices of Eigen::SparseMatrix<S>.
+template <class S>
+Eigen::SparseMatrix<S> dense_leaves(const HMatrix<S>& A, int threads = 1);
+
 }  // namespace fe
 
 #include "fe/linalg/detail/hmatrix_impl.hpp"
@@ -116,7 +126,8 @@ namespace fe {
   extern template class HMatrix<S>;                                                                          \
   extern template void add<S>(detail::undeduced_t<S>, const HMatrix<S>&, HMatrix<S>&, const MatrixOptions&); \
   extern template void multiply<S>(detail::undeduced_t<S>, const HMatrix<S>&, const HMatrix<S>&,             \
-                                   detail::undeduced_t<S>, HMatrix<S>&, const MatrixOptions&);
+                                   detail::undeduced_t<S>, HMatrix<S>&, const MatrixOptions&);               \
+  extern template Eigen::SparseMatrix<S> dense_leaves<S>(const HMatrix<S>&, int);
 FE_FOR_EACH_SCALAR(FE_DECLARE_HMATRIX)
 FE_FOR_EACH_COMPLEX(FE_DECLARE_HMATRIX)
 #undef FE_DECLARE_HMATRIX

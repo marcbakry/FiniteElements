@@ -193,7 +193,8 @@ void assemble(const BoundaryOperator<Scalar, Model>& op, BlockMatrix<Scalar>& A,
       const std::string block = "assemble: the block (" + std::to_string(i) + ", " + std::to_string(j) + ")";
       const Format now = empty ? Format::zero : A.format(i, j);
       if (now == Format::dense) continue;
-      if (now == Format::user) detail::invalid_argument(block + " is defined by the user: it cannot be added into");
+      if (now == Format::user || now == Format::sparse)
+        detail::invalid_argument(block + " is sparse or defined by the user: it cannot be added into");
       const Format wanted = formats.size() == 1 ? formats[0] : formats[at(i, j)];
       if (now == Format::hierarchical) {
         if (!detail::HAccess<Scalar>::has_trees(A.hierarchical(i, j), *tree_of(op.test(i)), *tree_of(op.trial(j))))

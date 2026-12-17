@@ -34,7 +34,7 @@ TYPED_TEST(LinalgFiles, DenseMatrices) {
     EXPECT_EQ(info.scalar, detail::scalar_kind<S>());
     EXPECT_EQ(info.rows, 37);
     EXPECT_EQ(info.cols, 23);
-    EXPECT_EQ(info.version, 1);
+    EXPECT_EQ(info.version, 2);
     for (const bool to_disk : {false, true}) {
       const DenseMatrix<S> b = DenseMatrix<S>::load(file, to_disk ? test::on_disk(folder.path()) : MemoryOptions{});
       EXPECT_EQ(b.in_core(), !to_disk);

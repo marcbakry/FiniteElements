@@ -327,8 +327,6 @@ TYPED_TEST(LinalgHArithmetic, BlocksOfABlockMatrix) {
   other.put(0, 1, HMatrix<S>(tree_of<S>(x, clusters), ty, wave<S>(x, y, 0), options));
   EXPECT_THROW(add(R(1), B, other, options), std::invalid_argument);
   EXPECT_EQ(other.format(0, 0), Format::zero);  // nothing was added
-
-  EXPECT_THROW(Decomposition<S>(std::move(B)), std::invalid_argument);
 }
 
 }  // namespace

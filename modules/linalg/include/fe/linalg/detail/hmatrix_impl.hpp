@@ -6,7 +6,9 @@
 #include <atomic>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -264,48 +266,103 @@ std::uint64_t estimated_bytes(const std::vector<HBlock<S>*>& leaves, const Index
   return entries * sizeof(S);
 }
 
-/// y += the product of some leaves with x, in the order of the trees. The low-rank blocks meet x first, then every
-/// piece of rows of y receives its blocks in the order of the list: the result does not depend on the number of
-/// threads.
+/// y += alpha times the sum of op(leaf) x over some leaves, x and y being in the order of the trees. The low-rank blocks
+/// meet x first, then every piece of rows of y receives its blocks in the order of the list: the result does not depend
+/// on the number of threads. x and y may be rows of the same matrix if the rows read are not those written.
 template <class S>
 void multiply_leaves(const std::vector<const HBlock<S>*>& leaves, const std::vector<const LowRankFactors<S>*>& factors,
-                     const Matrix<S>& x, Matrix<S>& y, int threads) {
+                     BlockOp op, S alpha, ConstDenseRef<S> x, DenseRef<S> y, int threads) {
+  const bool plain = op == BlockOp::none;
+  // The rows of x that a leaf reads, and those of y that it writes: the first one, and their number.
+  const auto read = [&](const HBlock<S>& b) { return plain ? std::make_pair(b.j, b.n) : std::make_pair(b.i, b.m); };
+  const auto written = [&](const HBlock<S>& b) { return plain ? std::make_pair(b.i, b.m) : std::make_pair(b.j, b.n); };
   const std::size_t count = leaves.size();
   const Index columns = x.cols();
-  std::vector<Index> offset(count + 1, 0);  // of V^H x in t
+  std::vector<Index> offset(count + 1, 0);  // of the products of the low-rank blocks with x, in t
   std::vector<std::size_t> tasks{0};        // the first leaf of each task: about 2^16 multiply-adds
   Index work = 0;
   for (std::size_t k = 0; k < count; ++k) {
     offset[k + 1] = offset[k] + leaves[k]->rank;
-    work += leaves[k]->rank * leaves[k]->n * columns;
+    work += leaves[k]->rank * read(*leaves[k]).second * columns;
     if (work > (Index(1) << 16) || k + 1 == count) tasks.push_back(k + 1), work = 0;
   }
   Matrix<S> t(offset[count], columns);
   parallel_for(static_cast<Index>(tasks.size()) - 1, threads, [&](Index task) {
-    for (std::size_t k = tasks[static_cast<std::size_t>(task)]; k < tasks[static_cast<std::size_t>(task) + 1]; ++k)
-      if (leaves[k]->rank > 0)
-        t.middleRows(offset[k], leaves[k]->rank).noalias() =
-            factors[k]->v.adjoint() * x.middleRows(leaves[k]->j, leaves[k]->n);
+    for (std::size_t k = tasks[static_cast<std::size_t>(task)]; k < tasks[static_cast<std::size_t>(task) + 1]; ++k) {
+      if (leaves[k]->rank == 0) continue;
+      const auto [i, m] = read(*leaves[k]);
+      auto out = t.middleRows(offset[k], leaves[k]->rank);
+      const auto in = x.middleRows(i, m);
+      if (plain)
+        out.noalias() = alpha * factors[k]->v.adjoint() * in;
+      else if (op == BlockOp::adjoint)
+        out.noalias() = alpha * factors[k]->u.adjoint() * in;
+      else
+        out.noalias() = alpha * factors[k]->u.transpose() * in;
+    }
   });
   // The leaves of each piece of rows.
   const Index pieces = piece_count(y.rows(), row_piece);
   std::vector<std::vector<std::size_t>> of_piece(static_cast<std::size_t>(pieces));
-  for (std::size_t k = 0; k < count; ++k)
-    for (Index p = leaves[k]->i / row_piece; p * row_piece < leaves[k]->i + leaves[k]->m; ++p)
-      of_piece[static_cast<std::size_t>(p)].push_back(k);
+  for (std::size_t k = 0; k < count; ++k) {
+    const auto [i, m] = written(*leaves[k]);
+    for (Index p = i / row_piece; p * row_piece < i + m; ++p) of_piece[static_cast<std::size_t>(p)].push_back(k);
+  }
   parallel_for(pieces, threads, [&](Index p) {
     const Index begin = p * row_piece, end = std::min(begin + row_piece, y.rows());
     for (const std::size_t k : of_piece[static_cast<std::size_t>(p)]) {
       const HBlock<S>& leaf = *leaves[k];
-      const Index first = std::max(begin, leaf.i), h = std::min(end, leaf.i + leaf.m) - first;
+      const auto [i, m] = written(leaf);
+      const Index first = std::max(begin, i), h = std::min(end, i + m) - first;
       auto target = y.middleRows(first, h);
-      const auto u = factors[k]->u.middleRows(first - leaf.i, h);
-      if (leaf.kind == HKind::dense)
-        target.noalias() += u * x.middleRows(leaf.j, leaf.n);
-      else
-        target.noalias() += u * t.middleRows(offset[k], leaf.rank);
+      if (leaf.kind == HKind::dense) {
+        const auto in = x.middleRows(read(leaf).first, read(leaf).second);
+        if (plain)
+          target.noalias() += alpha * factors[k]->u.middleRows(first - i, h) * in;
+        else if (op == BlockOp::adjoint)
+          target.noalias() += alpha * factors[k]->u.middleCols(first - i, h).adjoint() * in;
+        else
+          target.noalias() += alpha * factors[k]->u.middleCols(first - i, h).transpose() * in;
+      } else {
+        const auto in = t.middleRows(offset[k], leaf.rank);
+        if (plain)
+          target.noalias() += factors[k]->u.middleRows(first - i, h) * in;
+        else if (op == BlockOp::adjoint)
+          target.noalias() += factors[k]->v.middleRows(first - i, h) * in;
+        else
+          target.noalias() += factors[k]->v.middleRows(first - i, h).conjugate() * in;
+      }
     }
   });
+}
+
+/// The same for leaves in RAM or on disk: those on disk are read once, in the order of their positions, by batches of at
+/// most panel_bytes, or one block.
+template <class S>
+void multiply_blocks(std::vector<const HBlock<S>*> leaves, BlockOp op, S alpha, ConstDenseRef<S> x, DenseRef<S> y,
+                     int threads) {
+  leaves.erase(std::remove_if(leaves.begin(), leaves.end(), [](const HBlock<S>* leaf) { return leaf->zero(); }),
+               leaves.end());
+  const auto on_disk = std::stable_partition(leaves.begin(), leaves.end(), [](const auto* leaf) { return !leaf->file; });
+  std::sort(on_disk, leaves.end(), [](const auto* a, const auto* b) {
+    return std::make_pair(a->file, a->position) < std::make_pair(b->file, b->position);
+  });
+  std::vector<const LowRankFactors<S>*> factors;
+  std::vector<const HBlock<S>*> batch(leaves.begin(), on_disk);
+  for (const HBlock<S>* leaf : batch) factors.push_back(&leaf->factors);
+  if (!batch.empty()) multiply_leaves<S>(batch, factors, op, alpha, x, y, threads);
+  for (auto next = on_disk; next != leaves.end();) {
+    std::vector<LowRankFactors<S>> held;
+    std::uint64_t bytes = 0;
+    batch.clear(), factors.clear();
+    while (next != leaves.end() && (batch.empty() || bytes + (*next)->bytes() <= panel_bytes)) {
+      bytes += (*next)->bytes();
+      held.push_back(read_factors(**next));
+      batch.push_back(*next++);
+    }
+    for (const LowRankFactors<S>& f : held) factors.push_back(&f);
+    multiply_leaves<S>(batch, factors, op, alpha, x, y, threads);
+  }
 }
 
 /// The operations on H-matrices that need their blocks.
@@ -315,6 +372,12 @@ struct HAccess {
   using Block = HBlock<S>;
 
   static Block* root(HMatrix<S>& A) { return A.root_.get(); }
+  /// The blocks of an H-matrix and the scratch file of their factors (null in RAM), which leave the matrix empty.
+  static std::pair<std::unique_ptr<Block>, std::unique_ptr<ScratchFile>> release(HMatrix<S>&& A) {
+    std::pair<std::unique_ptr<Block>, std::unique_ptr<ScratchFile>> parts(std::move(A.root_), std::move(A.file_));
+    A = HMatrix<S>();
+    return parts;
+  }
   static const Block* root(const HMatrix<S>& A) { return A.root_.get(); }
   static const std::shared_ptr<const Tree>& rows(const HMatrix<S>& A) { return A.rows_; }
   static const std::shared_ptr<const Tree>& cols(const HMatrix<S>& A) { return A.cols_; }
@@ -492,30 +555,7 @@ void HMatrix<S>::multiply(S alpha, Eigen::Ref<const Matrix<S>> X, S beta, Matrix
   const IndexVector& col_order = detail::ClusterAccess::order(*cols_);
   const Matrix<S> x = X(col_order, Eigen::placeholders::all);
   Matrix<S> y = Matrix<S>::Zero(rows(), X.cols());
-  std::vector<const detail::HBlock<S>*> leaves = detail::HAccess<S>::leaves(*this);
-  leaves.erase(std::remove_if(leaves.begin(), leaves.end(), [](const auto* leaf) { return leaf->zero(); }),
-               leaves.end());
-  std::vector<const detail::LowRankFactors<S>*> factors;
-  if (in_core()) {
-    for (const detail::HBlock<S>* leaf : leaves) factors.push_back(&leaf->factors);
-    detail::multiply_leaves<S>(leaves, factors, x, y, count);
-  } else {
-    // In the order of the file, by batches of at most 64 MB, or one block.
-    std::sort(leaves.begin(), leaves.end(), [](const auto* a, const auto* b) { return a->position < b->position; });
-    for (std::size_t first = 0; first < leaves.size();) {
-      std::vector<const detail::HBlock<S>*> batch;
-      std::vector<detail::LowRankFactors<S>> held;
-      std::uint64_t bytes = 0;
-      while (first < leaves.size() && (batch.empty() || bytes + leaves[first]->bytes() <= detail::panel_bytes)) {
-        bytes += leaves[first]->bytes();
-        held.push_back(detail::read_factors(*leaves[first]));
-        batch.push_back(leaves[first++]);
-      }
-      factors.clear();
-      for (const detail::LowRankFactors<S>& f : held) factors.push_back(&f);
-      detail::multiply_leaves<S>(batch, factors, x, y, count);
-    }
-  }
+  detail::multiply_blocks<S>(detail::HAccess<S>::leaves(*this), detail::BlockOp::none, S(1), x, y, count);
   detail::parallel_for(detail::piece_count(rows(), detail::row_piece), count, [&](Index p) {
     const Index first = p * detail::row_piece, last = std::min(first + detail::row_piece, rows());
     for (Index c = 0; c < Y.cols(); ++c)
@@ -578,6 +618,96 @@ HMatrix<S> HMatrix<S>::load(const std::filesystem::path& file, const MemoryOptio
       in, info.rows, info.cols,
       [&](std::uint64_t bytes) { return bytes > 0 && detail::goes_out_of_core(memory, bytes, budget, where); },
       memory.folder, std::string(where) + ": " + file.string() + " is damaged");
+}
+
+template <class S>
+Eigen::SparseMatrix<S> dense_leaves(const HMatrix<S>& A, int threads) {
+  using detail::ClusterAccess;
+  using Access = detail::HAccess<S>;
+  using Block = detail::HBlock<S>;
+  const char* where = "dense_leaves";
+  const int count = detail::worker_count(threads, where);
+  Eigen::SparseMatrix<S> N(A.rows(), A.cols());
+  std::vector<const Block*> blocks;
+  for (const Block* leaf : Access::leaves(A))
+    if (leaf->kind == detail::HKind::dense && leaf->m > 0 && leaf->n > 0) blocks.push_back(leaf);
+  if (blocks.empty()) return N;
+  const IndexVector &row = ClusterAccess::order(*Access::rows(A)), &col = ClusterAccess::order(*Access::cols(A));
+
+  // The columns of a cluster without sons cross the same blocks, so they have the same rows, which are sorted once.
+  struct Columns {
+    Index first = 0, size = 0;
+    std::vector<const Block*> blocks;
+    Index rows = 0;         ///< of all these blocks
+    std::vector<int> place;  ///< among the sorted rows, of those of the blocks one after the other
+  };
+  std::vector<Columns> clusters;
+  for (const detail::Cluster& c : ClusterAccess::clusters(*Access::cols(A)))
+    if (c.leaf() && c.size > 0) clusters.push_back({c.first, c.size, {}, 0, {}});
+  std::sort(clusters.begin(), clusters.end(), [](const Columns& a, const Columns& b) { return a.first < b.first; });
+  /// Where the rows of a block are in `place`, for each cluster of its columns from `cluster` on.
+  struct Parts {
+    std::size_t cluster = 0;
+    std::vector<Index> at;
+  };
+  std::vector<Parts> parts(blocks.size());
+  for (std::size_t k = 0; k < blocks.size(); ++k) {
+    const Block& b = *blocks[k];
+    const auto found = std::lower_bound(clusters.begin(), clusters.end(), b.j,
+                                        [](const Columns& c, Index j) { return c.first < j; });
+    parts[k].cluster = static_cast<std::size_t>(found - clusters.begin());
+    for (auto c = found; c != clusters.end() && c->first < b.j + b.n; ++c) {
+      parts[k].at.push_back(c->rows);
+      c->blocks.push_back(&b);
+      c->rows += b.m;
+    }
+  }
+
+  // The pattern.
+  Index entries = 0;
+  for (const Columns& c : clusters) entries += c.rows * c.size;
+  if (entries > std::numeric_limits<int>::max())
+    throw std::runtime_error("fe: dense_leaves: the dense blocks have " + std::to_string(entries) +
+                             " entries, and the indices of Eigen::SparseMatrix stop at 2^31 - 1");
+  int* const start = N.outerIndexPtr();
+  for (const Columns& c : clusters)
+    for (Index j = c.first; j < c.first + c.size; ++j) start[col[j] + 1] = static_cast<int>(c.rows);
+  for (Index j = 0; j < A.cols(); ++j) start[j + 1] += start[j];
+  N.resizeNonZeros(entries);
+  detail::parallel_for(static_cast<Index>(clusters.size()), count, [&](Index k) {
+    Columns& c = clusters[static_cast<std::size_t>(k)];
+    std::vector<std::pair<int, int>> sorted;  // the rows, and their places before the sort
+    sorted.reserve(static_cast<std::size_t>(c.rows));
+    for (const Block* b : c.blocks)
+      for (Index i = b->i; i < b->i + b->m; ++i)
+        sorted.emplace_back(static_cast<int>(row[i]), static_cast<int>(sorted.size()));
+    std::sort(sorted.begin(), sorted.end());
+    c.place.resize(sorted.size());
+    for (std::size_t i = 0; i < sorted.size(); ++i)
+      c.place[static_cast<std::size_t>(sorted[i].second)] = static_cast<int>(i);
+    for (Index j = c.first; j < c.first + c.size; ++j) {
+      int* const inner = N.innerIndexPtr() + start[col[j]];
+      for (std::size_t i = 0; i < sorted.size(); ++i) inner[i] = sorted[i].first;
+    }
+  });
+
+  // The entries: each block is read once.
+  detail::LeafCache<S> cache(0);
+  detail::parallel_for(static_cast<Index>(blocks.size()), count, [&](Index k) {
+    const Block& b = *blocks[static_cast<std::size_t>(k)];
+    const Parts& part = parts[static_cast<std::size_t>(k)];
+    const auto f = cache.read(b);
+    for (std::size_t p = 0; p < part.at.size(); ++p) {
+      const Columns& c = clusters[part.cluster + p];
+      const int* const place = c.place.data() + part.at[p];
+      for (Index j = c.first; j < c.first + c.size; ++j) {
+        S* const out = N.valuePtr() + start[col[j]];
+        const S* const in = f.u().col(j - b.j).data();
+        for (Index i = 0; i < b.m; ++i) out[place[i]] = in[i];
+      }
+    }
+  });
+  return N;
 }
 
 }  // namespace fe

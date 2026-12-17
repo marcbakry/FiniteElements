@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -645,6 +646,15 @@ void fields_around(const fe::Mesh<T, 2, 3>& sphere) {
   cout << "GMRES converged: " << results[0].converged << ", difference with the dense LU below 1e-4: "
        << ((y - x).norm() < 1e-4 * x.norm()) << "\n";
   check(results[0].converged && (y - x).norm() < 1e-4 * x.norm(), "H-matrix of the rigid sphere");
+  // A coarse H-LU as a preconditioner.
+  fe::MatrixOptions coarse = options;
+  coarse.hierarchical.tolerance = 1e-2;
+  const fe::Decomposition<C> M(H.copy(), fe::Factorization::lu, coarse);
+  y.setZero();
+  const auto preconditioned = fe::gmres(H, b, y, &M, iterations);
+  cout << "GMRES: " << results[0].iterations << " iterations alone, " << preconditioned[0].iterations
+       << " with an H-LU at 1e-2\n";
+  check(preconditioned[0].converged && (y - x).norm() < 1e-4 * x.norm(), "H-LU of the rigid sphere");
   // One block per field, each in its format, and a block kept as a generator.
   fe::BlockMatrix<C> blocks;
   fe::assemble(acoustics.op(), blocks, {fe::Format::hierarchical}, options);
@@ -704,6 +714,100 @@ void fields_in_glass(const fe::Mesh<T, 2, 3>& sphere) {
   check(std::abs(E.norm() / 0.89758662 - 1) < 1e-2 && std::abs(extinction / 1.5220607 - 1) < 1e-2, "fields in glass");
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Section 40.12: coupling with finite elements
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// The cube of side 1 around the origin, cut into n x n x n hexahedra of order 1.
+fe::Mesh<T, 3> cube(int n) {
+  const fe::ElementKey key{fe::Family::Lagrange, fe::Shape::hexahedron, 1, {}};
+  const fe::PointMatrix<T, 3> corners = fe::ScalarElement<T, 3>(key).dof_points();
+  const int m = n + 1;
+  fe::PointMatrix<T, 3> nodes(3, m * m * m);
+  for (int i = 0; i < m * m * m; ++i) nodes.col(i) << i % m, (i / m) % m, i / (m * m);
+  fe::IndexMatrix cells(8, n * n * n);
+  for (int c = 0; c < n * n * n; ++c)
+    for (int k = 0; k < 8; ++k) {
+      const Eigen::Vector3i x = corners.col(k).array().round().cast<int>() + Eigen::Array3i(c % n, (c / n) % n, c / (n * n));
+      cells(k, c) = x(0) + m * (x(1) + m * x(2));
+    }
+  fe::Mesh<T, 3> mesh(fe::PointMatrix<T, 3>(nodes.array() / n - 0.5));
+  mesh.add_cells(key, cells);
+  return mesh;
+}
+
+/// The wave exp(i k z) through the cube, whose index of refraction squared is 1 + contrast (1 - 2 |x|_inf).
+void refraction(double contrast) {
+  const double k = 3.5;
+  const fe::Mesh<T, 3> body = cube(6);
+  const fe::DerivedMesh<T, 2, 3> surface = fe::boundary(body);
+  const fe::FunctionSpace<T, 3> U(body, fe::Family::Lagrange, 2);
+  const fe::FunctionSpace<T, 2, 3> W(surface.mesh, fe::Family::Lagrange, 2);
+  const fe::FunctionSpace<T, 2, 3> L(surface.mesh, fe::Family::DG, 1);
+  fe::System<T, 3> system;
+  system.add(U), system.add(W), system.add(L);
+
+  // The finite elements, and what couples the spaces on the surface.
+  const auto value = fe::Operator::value, grad = fe::Operator::grad;
+  auto a = fe::bilinear_form<C>(U, U, 6);
+  a.add(grad, grad, body).add(value, value, body, [=](fe::PointsIn<T, 3> x, fe::MatrixOut<C> out) {
+    for (fe::Index q = 0; q < x.cols(); ++q)
+      out(0, q) = -k * k * (1 + contrast * (1 - 2 * x.col(q).cwiseAbs().maxCoeff()));
+  });
+  auto c = fe::bilinear_form<C>(U, L, 6);
+  c.add(value, value, surface, C(-1));
+  auto t = fe::bilinear_form<C>(W, U, 6);
+  t.add(value, value, surface, C(-1));
+  auto m = fe::bilinear_form<C>(W, W, 6);
+  m.add(value, value, surface.mesh);
+  auto incident = fe::linear_form<C>(L, 6);
+  incident.add(value, surface.mesh, [k](fe::PointsIn<T, 3> x, fe::MatrixOut<C> out) {
+    for (fe::Index q = 0; q < x.cols(); ++q) out(0, q) = std::polar(1.0, k * x(2, q));
+  });
+  std::vector<Eigen::SparseMatrix<C>> sparse;
+  fe::Matrix<C> b;
+  fe::assemble(system, {a, c, t, m}, {incident}, sparse, b);
+
+  // The boundary elements.
+  const fe::BemModel<T, 3> model({fe::Medium<C>::acoustic(0, 1, 2 * pi / k, 1), fe::Medium<C>::acoustic(1, 1, 2 * pi / k, 1)},
+                                 {{&surface.mesh, 1, 0}});
+  auto K = fe::boundary_operator<C>(model, {{&L}}, {{&W}}), V = fe::boundary_operator<C>(model, {{&L}});
+  K.add_local(0, value, 0, value, 0.5)
+      .add(0, value, 0, value, fe::Side::outside, fe::helmholtz(fe::KernelPart::normal_y));
+  V.add(0, value, 0, value, fe::Side::outside, fe::helmholtz());
+  fe::MatrixOptions options;
+  options.threads = 0;
+  fe::HMatrix<C> HK, HV;
+  fe::assemble(K, HK, options);
+  fe::assemble(V, HV, options);
+
+  // One block matrix: six blocks are not zero, four of them sparse.
+  const std::vector<fe::Index> sizes = {U.num_dofs(), W.num_dofs(), L.num_dofs()};
+  fe::BlockMatrix<C> A(sizes, sizes);
+  A.put(0, 0, std::move(sparse[0]));
+  A.put(0, 2, std::move(sparse[2]));
+  A.put(1, 0, std::move(sparse[3]));
+  A.put(1, 1, std::move(sparse[4]));
+  A.put(2, 1, std::move(HK));
+  A.put(2, 2, std::move(HV));
+  A.set_clusters(0, std::make_shared<const fe::ClusterTree<T>>(U.dof_points(), options.clusters));
+
+  fe::MatrixOptions coarse = options;
+  coarse.hierarchical.tolerance = 1e-2;
+  const fe::Decomposition<C> M(A.copy(), fe::Factorization::lu, coarse);
+  fe::GmresOptions iterations;
+  iterations.threads = 0;
+  fe::Matrix<C> x = fe::Matrix<C>::Zero(A.rows(), 1);
+  const auto result = fe::gmres(A, b, x, &M, iterations);
+  const fe::PointMatrix<T, 3> points = U.dof_points();
+  fe::Vector<C> wave(points.cols());
+  for (fe::Index i = 0; i < points.cols(); ++i) wave(i) = std::polar(1.0, k * points(2, i));
+  const double change = (x.col(0).head(points.cols()) - wave).norm() / wave.norm();
+  cout << "contrast " << contrast << ": " << sizes[0] << " + " << sizes[1] << " + " << sizes[2] << " unknowns, "
+       << result[0].iterations << " iterations; the wave changes by " << text(change, "%.2g") << " in the cube\n";
+  check(result[0].converged && (contrast == 0 ? change < 1e-2 : change > 0.1), "coupling with finite elements");
+}
+
 }  // namespace
 
 int main() {
@@ -723,6 +827,8 @@ int main() {
     ready_made_maxwell(sphere);
     fields_around(sphere);
     fields_in_glass(sphere);
+    refraction(0);
+    refraction(1);
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";
     return 1;

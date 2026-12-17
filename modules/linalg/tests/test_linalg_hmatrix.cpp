@@ -771,6 +771,68 @@ TYPED_TEST(LinalgHMatrix, SymmetricMatrix) {
   EXPECT_EQ(warnings[0], warnings[1]);
 }
 
+TYPED_TEST(LinalgHMatrix, DenseLeaves) {
+  // The sparse matrix has the entries of the dense leaves at their rows and columns, zeros included, and nothing else:
+  // with the low-rank blocks, it makes the whole matrix. Other trees for the rows and the columns, leaves of one index or
+  // with everything, blocks that are dense because a low rank does not pay, in RAM and on disk.
+  using S = TypeParam;
+  test::ScratchFolder folder("dense_leaves");
+  const Eigen::Matrix3Xd x = test::sphere_points(500), y = test::sphere_points(320, 0.7);
+  const auto g = test::entries_of<S>(500, 320, [&](Index i, Index j) {
+    const double r = (x.col(i) - y.col(j)).norm() + 0.1;
+    return i % 7 == 0 ? C(0) : std::exp(C(0, 4 * r)) / r;  // zeros in every block
+  });
+  Index admissible = 0;
+  for (const int leaf_size : {1, 10, 40, 1000}) {
+    ClusterOptions clusters;
+    clusters.leaf_size = leaf_size;
+    const auto rows = tree_of<S>(x, clusters);
+    clusters.leaf_size = std::max(1, leaf_size / 2);
+    const auto cols = tree_of<S>(y, clusters);
+    const HMatrix<S> H(rows, cols, g, h_options(1e-5));
+    const Eigen::SparseMatrix<S> N = dense_leaves(H);
+    ASSERT_EQ(N.rows(), 500);
+    ASSERT_EQ(N.cols(), 320);
+    EXPECT_TRUE(N.isCompressed());
+    for (Index j = 0; j < N.cols(); ++j)
+      for (int e = N.outerIndexPtr()[j] + 1; e < N.outerIndexPtr()[j + 1]; ++e)
+        ASSERT_LT(N.innerIndexPtr()[e - 1], N.innerIndexPtr()[e]);
+    const IndexVector &row = detail::ClusterAccess::order(*rows), &col = detail::ClusterAccess::order(*cols);
+    Matrix<S> expected = Matrix<S>::Zero(500, 320), low_rank = expected;
+    Index entries_of_leaves = 0;
+    for (const HBlock<S>* b : HAccess<S>::leaves(H)) {
+      const IndexVector r = row.segment(b->i, b->m), c = col.segment(b->j, b->n);
+      if (b->kind == HKind::dense) {
+        expected(r, c) = b->factors.u;
+        entries_of_leaves += b->m * b->n;
+        admissible += b->admissible;
+      } else if (!b->zero()) {
+        low_rank(r, c) = b->factors.u * b->factors.v.adjoint();
+      }
+    }
+    EXPECT_EQ(N.nonZeros(), entries_of_leaves);
+    EXPECT_EQ(Matrix<S>(N), expected);
+    EXPECT_LT(distance_to<S>(Matrix<S>(N) + low_rank, entries(H)), test::eps<S>(100));
+    if (leaf_size == 1000) EXPECT_EQ(Matrix<S>(N), matrix_of(g));
+    for (const bool disk : {false, true}) {
+      const HMatrix<S> K = H.copy(disk ? test::on_disk(folder.path()) : MemoryOptions{});
+      const Eigen::SparseMatrix<S> M = dense_leaves(K, 8);
+      EXPECT_EQ(K.in_core(), !disk);
+      EXPECT_EQ(M.nonZeros(), N.nonZeros());
+      EXPECT_EQ(Matrix<S>(M), expected);
+    }
+  }
+  EXPECT_GT(admissible, 0);
+  // Without dense leaf, between two distant clouds, and without entry.
+  const Eigen::Matrix3Xd z = test::sphere_points(320, 10);
+  const Eigen::SparseMatrix<S> none =
+      dense_leaves(HMatrix<S>(tree_of<S>(x), tree_of<S>(z), wave<S>(x, z, 1), h_options(1e-3)));
+  EXPECT_EQ(none.nonZeros(), 0);
+  EXPECT_EQ(none.rows(), 500);
+  EXPECT_EQ(dense_leaves(HMatrix<S>()).cols(), 0);
+  EXPECT_THROW(dense_leaves(HMatrix<S>(), -1), std::invalid_argument);
+}
+
 TYPED_TEST(LinalgHMatrix, EmptyAndErrors) {
   using S = TypeParam;
   const Eigen::Matrix3Xd x = test::sphere_points(100);

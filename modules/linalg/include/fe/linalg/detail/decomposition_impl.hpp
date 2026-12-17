@@ -15,9 +15,18 @@ Decomposition<S>::Decomposition(DenseMatrix<S>&& A, Factorization kind, const Ma
 }
 
 template <class S>
+Decomposition<S>::Decomposition(HMatrix<S>&& A, Factorization kind, const MatrixOptions& options)
+    : kind_(kind), size_(A.rows()) {
+  factors_ = std::make_unique<detail::HFactors<S>>(std::move(A), kind, options);
+}
+
+template <class S>
 Decomposition<S>::Decomposition(BlockMatrix<S>&& A, Factorization kind, const MatrixOptions& options)
     : kind_(kind), size_(A.rows()) {
-  factors_ = std::make_unique<detail::BlockFactors<S>>(std::move(A), kind, options);
+  if (detail::HFactors<S>::needed(A, kind))
+    factors_ = std::make_unique<detail::HFactors<S>>(std::move(A), kind, options);
+  else
+    factors_ = std::make_unique<detail::BlockFactors<S>>(std::move(A), kind, options);
 }
 
 template <class S>
@@ -69,6 +78,9 @@ Decomposition<S> Decomposition<S>::load(const std::filesystem::path& file, const
       return result;
     case detail::FactorsTag::block:
       result.factors_ = std::make_unique<detail::BlockFactors<S>>(in, info, memory);
+      return result;
+    case detail::FactorsTag::hierarchical:
+      result.factors_ = std::make_unique<detail::HFactors<S>>(in, info, memory);
       return result;
   }
   detail::invalid_argument(std::string(where) + ": " + file.string() + " holds factors of an unknown format");

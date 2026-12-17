@@ -37,7 +37,8 @@ struct HUpdate {
   bool empty() const noexcept { return dense.size() == 0 && sum.rank() == 0 && products.empty(); }
 };
 
-/// The operations of one call: their tolerance, and the cache of the blocks on disk that they read.
+/// The operations of one call: their tolerance, and the cache of the blocks on disk that they read. The products are A M,
+/// where M is the second block B itself, or B^H, or D B^T with D diagonal, as the decompositions need.
 template <class S>
 class HArithmetic {
  public:
@@ -45,9 +46,16 @@ class HArithmetic {
   using Update = HUpdate<S>;
   using Leaf = typename LeafCache<S>::Leaf;
 
-  /// `small`: the size of the clusters whose blocks collect their updates in a dense matrix, that of the leaves.
-  HArithmetic(const HOptions& options, Index small, LeafCache<S>& cache)
-      : tolerance_(options.tolerance), max_rank_(options.max_rank), small_(small), cache_(cache) {}
+  /// `small`: the size of the clusters whose blocks collect their updates in a dense matrix, that of the leaves. `second`:
+  /// how the second block of a product is taken; with BlockOp::transpose, D is `diagonal`, by positions in the trees.
+  HArithmetic(const HOptions& options, Index small, LeafCache<S>& cache, BlockOp second = BlockOp::none,
+              const S* diagonal = nullptr)
+      : tolerance_(options.tolerance),
+        max_rank_(options.max_rank),
+        small_(small),
+        cache_(cache),
+        second_(second),
+        diagonal_(diagonal) {}
 
   Update update(Index m, Index n) const {
     Update w;
@@ -62,34 +70,6 @@ class HArithmetic {
     Update w = update(c.m, c.n);
     w.in_dense = w.in_dense || c.kind == HKind::dense;
     return w;
-  }
-
-  /// Y += alpha A X, or alpha A^H X, for a block A; X and Y have the rows of its clusters.
-  void apply(bool adjoint, S alpha, const Block& a, ConstDenseRef<S> X, DenseRef<S> Y) const {
-    if (a.split()) {
-      for (const auto& son : a.sons) {
-        const Index i = son->i - a.i, j = son->j - a.j;
-        if (adjoint)
-          apply(true, alpha, *son, X.middleRows(i, son->m), Y.middleRows(j, son->n));
-        else
-          apply(false, alpha, *son, X.middleRows(j, son->n), Y.middleRows(i, son->m));
-      }
-      return;
-    }
-    if (a.zero()) return;
-    const Leaf f = cache_.read(a);
-    if (a.kind == HKind::dense) {
-      if (adjoint)
-        Y.noalias() += alpha * f.u().adjoint() * X;
-      else
-        Y.noalias() += alpha * f.u() * X;
-    } else if (adjoint) {
-      const Matrix<S> t = alpha * f.u().adjoint() * X;
-      Y.noalias() += f.v() * t;
-    } else {
-      const Matrix<S> t = alpha * f.v().adjoint() * X;
-      Y.noalias() += f.u() * t;
-    }
   }
 
   /// w += U V^H.
@@ -135,47 +115,69 @@ class HArithmetic {
     merge(w, parts, b.down, b.across);
   }
 
-  /// w += alpha A B, the columns of A and the rows of B being the same cluster. The product of two split blocks joins
-  /// the list of w; in the others, one factor is low rank or has few rows or columns.
+  /// w += alpha A M, the columns of A and the rows of M being the same cluster. The product of two split blocks joins the
+  /// list of w; in the others, one factor is low rank or has few rows or columns.
   void add_product(Update& w, S alpha, const Block& a, const Block& b) const {
     if (a.zero() || b.zero()) return;
     if (a.split() && b.split()) {
       w.products.push_back({alpha, &a, &b});
       return;
     }
-    const Index m = a.m, q = a.n, n = b.n;
-    const auto times_b = [&](S factor, ConstDenseRef<S> X) {  // (factor X^H B)^H
-      Matrix<S> out = Matrix<S>::Zero(n, X.cols());
-      apply(true, Eigen::numext::conj(factor), b, X, out);
-      return out;
-    };
-    const auto a_times = [&](S factor, ConstDenseRef<S> X) {
+    const Index m = a.m, q = a.n, n = second_cols(b);
+    const auto a_times = [&](ConstDenseRef<S> X) {  // alpha A X
       Matrix<S> out = Matrix<S>::Zero(m, X.cols());
-      apply(false, factor, a, X, out);
+      apply_block<S>(cache_, BlockOp::none, alpha, a, X, out);
       return out;
     };
-    if (a.kind == HKind::low_rank) {
+    const bool a_low = a.kind == HKind::low_rank, b_low = b.kind == HKind::low_rank;
+    if (a_low && (!b_low || a.rank <= b.rank)) {
       const Leaf f = cache_.read(a);
-      add_factors(w, Matrix<S>(f.u()), times_b(alpha, f.v()));
-    } else if (b.kind == HKind::low_rank) {
+      add_factors(w, Matrix<S>(f.u()), second_adjoint_times(alpha, b, f.v()));
+    } else if (b_low) {
       const Leaf f = cache_.read(b);
-      add_factors(w, a_times(alpha, f.u()), Matrix<S>(f.v()));
+      if (second_ == BlockOp::none)
+        add_factors(w, a_times(f.u()), Matrix<S>(f.v()));
+      else if (second_ == BlockOp::adjoint)
+        add_factors(w, a_times(f.v()), Matrix<S>(f.u()));
+      else  // D B^T = D conj(V) U^T
+        add_factors(w, a_times(scaled(b, f.v().conjugate())), Matrix<S>(f.u().conjugate()));
     } else if (a.kind == HKind::dense) {
       const Leaf f = cache_.read(a);
       if (w.in_dense)
-        add_dense(w, times_b(alpha, f.u().adjoint()).adjoint());
+        add_dense(w, second_adjoint_times(alpha, b, f.u().adjoint()).adjoint());
       else if (q <= m)
-        add_factors(w, Matrix<S>(f.u()), times_b(alpha, Matrix<S>::Identity(q, q)));
+        add_factors(w, Matrix<S>(f.u()), second_adjoint_times(alpha, b, Matrix<S>::Identity(q, q)));
       else
-        add_factors(w, Matrix<S>::Identity(m, m), times_b(alpha, f.u().adjoint()));
+        add_factors(w, Matrix<S>::Identity(m, m), second_adjoint_times(alpha, b, f.u().adjoint()));
     } else {
       const Leaf f = cache_.read(b);
-      if (w.in_dense)
-        add_dense(w, a_times(alpha, f.u()));
-      else if (q <= n)
-        add_factors(w, a_times(alpha, Matrix<S>::Identity(q, q)), f.u().adjoint());
+      const auto add = [&](ConstDenseRef<S> M) {
+        if (w.in_dense)
+          add_dense(w, a_times(M));
+        else if (q <= n)
+          add_factors(w, a_times(Matrix<S>::Identity(q, q)), M.adjoint());
+        else
+          add_factors(w, a_times(M), Matrix<S>::Identity(n, n));
+      };
+      if (second_ == BlockOp::none)
+        add(f.u());
+      else if (second_ == BlockOp::adjoint)
+        add(f.u().adjoint());
       else
-        add_factors(w, a_times(alpha, f.u()), Matrix<S>::Identity(n, n));
+        add(scaled(b, f.u().transpose()));
+    }
+  }
+
+  /// The part of an update of a split block C that goes to one of its sons, without the products.
+  void add_part(Update& part, const Update& w, const Block& c, const Block& son) const {
+    const Index i = son.i - c.i, j = son.j - c.j;
+    if (w.dense.size() > 0) add_dense(part, w.dense.block(i, j, son.m, son.n));
+    if (w.sum.rank() == 0) return;
+    if (part.in_dense) {
+      add_factors(part, w.sum.u.middleRows(i, son.m), w.sum.v.middleRows(j, son.n));
+    } else {
+      part.sum.u = w.sum.u.middleRows(i, son.m);
+      part.sum.v = w.sum.v.middleRows(j, son.n);
     }
   }
 
@@ -188,32 +190,96 @@ class HArithmetic {
       add_to_leaf(w, c);
       return;
     }
-    for (auto& son : c.sons) {
-      auto part = std::make_shared<Update>(update(*son));
-      const Index i = son->i - c.i, j = son->j - c.j;
-      if (w.dense.size() > 0) add_dense(*part, w.dense.block(i, j, son->m, son->n));
-      if (w.sum.rank() > 0) {
-        if (part->in_dense) {
-          add_factors(*part, w.sum.u.middleRows(i, son->m), w.sum.v.middleRows(j, son->n));
-        } else {
-          part->sum.u = w.sum.u.middleRows(i, son->m);
-          part->sum.v = w.sum.v.middleRows(j, son->n);
-        }
-      }
-      const int p = static_cast<int>(&son - c.sons.data()) / c.across,
-                q = static_cast<int>(&son - c.sons.data()) % c.across;
-      for (const auto& product : w.products)
-        for (int k = 0; k < product.a->across; ++k)
-          add_product(*part, product.alpha, product.a->son(p, k), product.b->son(k, q));
+    for (std::size_t k = 0; k < c.sons.size(); ++k) {
+      Block& son = *c.sons[k];
+      auto part = std::make_shared<Update>(update(son));
+      add_part(*part, w, c, son);
+      add_son_products(*part, w.products, static_cast<int>(k) / c.across, static_cast<int>(k) % c.across);
       if (part->empty()) continue;
       if (queue)
-        queue->spawn([this, part, target = son.get(), queue] { apply_update(std::move(*part), *target, queue); });
+        queue->spawn([this, part, target = &son, queue] { apply_update(std::move(*part), *target, queue); });
       else
-        apply_update(std::move(*part), *son, nullptr);
+        apply_update(std::move(*part), son, nullptr);
     }
   }
 
+  /// The columns of M, and its son (k, q), for the second block of a product.
+  Index second_cols(const Block& b) const { return second_ == BlockOp::none ? b.n : b.m; }
+  const Block& second_son(const Block& b, int k, int q) const {
+    return second_ == BlockOp::none ? b.son(k, q) : b.son(q, k);
+  }
+
+  /// Computes the products of an update that stays in one block.
+  void collect(Update& w) const {
+    while (!w.products.empty()) {
+      const std::vector<typename Update::Product> products = std::move(w.products);
+      w.products.clear();
+      const Block &a = *products[0].a, &b = *products[0].b;
+      const int down = a.down, across = second_ == BlockOp::none ? b.across : b.down;
+      if (down == 1 && across == 1) {  // the same clusters: only the middle one is split
+        add_son_products(w, products, 0, 0);
+        continue;
+      }
+      std::vector<Update> parts;
+      for (int p = 0; p < down; ++p)
+        for (int q = 0; q < across; ++q) {
+          parts.push_back(update(a.son(p, 0).m, second_cols(second_son(b, 0, q))));
+          add_son_products(parts.back(), products, p, q);
+          collect(parts.back());
+        }
+      merge(w, parts, down, across);
+    }
+  }
+
+  /// The form and the factors of a leaf C after an update without products; they leave the leaf, which the caller fills
+  /// again. A leaf stays low rank while it pays, but for the small blocks that are not admissible, which are dense as soon
+  /// as they are not zero.
+  std::pair<HKind, LowRankFactors<S>> updated(Update& w, Block& c) const {
+    LowRankFactors<S> f = c.file ? read_factors(c) : std::move(c.factors);
+    if (w.empty()) return {c.kind, std::move(f)};
+    if (c.kind == HKind::dense || (!c.admissible && std::min(c.m, c.n) <= small_)) {
+      FE_ASSERT(w.in_dense && (c.zero() || c.kind == HKind::dense));
+      Matrix<S> D = std::move(w.dense);
+      if (!c.zero()) D += f.u;
+      if ((D.array() == S(0)).all()) return {HKind::low_rank, {Matrix<S>(c.m, 0), Matrix<S>(c.n, 0)}};  // A - A
+      return {HKind::dense, {std::move(D), Matrix<S>()}};
+    }
+    if (w.dense.size() > 0) {
+      const RealOf<S> size = w.dense.norm();
+      if (f.rank() > 0) w.dense.noalias() += f.u * f.v.adjoint();
+      f = compress<S>(w.dense, tolerance_, max_rank_, rounding_noise<S>(2 * size));
+    } else {
+      if (f.rank() == 0) f.u.resize(c.m, 0), f.v.resize(c.n, 0);
+      append(f, std::move(w.sum.u), std::move(w.sum.v));
+      truncate(f, tolerance_, max_rank_);
+    }
+    if (low_rank_pays(c.m, c.n, f.rank())) return {HKind::low_rank, std::move(f)};
+    return {HKind::dense, {f.u * f.v.adjoint(), Matrix<S>()}};
+  }
+
  private:
+  /// D X, for a matrix X with the rows of the columns of B.
+  Matrix<S> scaled(const Block& b, const Matrix<S>& X) const {
+    return Eigen::Map<const Vector<S>>(diagonal_ + b.j, b.n).asDiagonal() * X;
+  }
+  /// (alpha X^H M)^H = conj(alpha) M^H X.
+  Matrix<S> second_adjoint_times(S alpha, const Block& b, ConstDenseRef<S> X) const {
+    Matrix<S> out = Matrix<S>::Zero(second_cols(b), X.cols());
+    if (second_ == BlockOp::transpose) {  // the conjugate of alpha B D conj(X)
+      apply_block<S>(cache_, BlockOp::none, alpha, b, scaled(b, X.conjugate()), out);
+      return out.conjugate();
+    }
+    apply_block<S>(cache_, second_ == BlockOp::none ? BlockOp::adjoint : BlockOp::none, Eigen::numext::conj(alpha), b,
+                   X, out);
+    return out;
+  }
+  /// Adds to the part (p, q) of an update the products of the sons of its products.
+  void add_son_products(Update& part, const std::vector<typename Update::Product>& products, int p, int q) const {
+    for (const auto& product : products)
+      for (int k = 0; k < product.a->across; ++k)
+        add_product(part, product.alpha, product.a->son(p, k), second_son(*product.b, k, q));
+  }
+
   /// f <- [f.u U] [f.v V]^H.
   static void append(LowRankFactors<S>& f, Matrix<S>&& U, Matrix<S>&& V) {
     if (f.rank() == 0) {
@@ -260,65 +326,18 @@ class HArithmetic {
     if (!w.in_dense) add_factors(w, std::move(U), std::move(V));
   }
 
-  /// Computes the products of an update that stays in one block.
-  void collect(Update& w) const {
-    while (!w.products.empty()) {
-      const std::vector<typename Update::Product> products = std::move(w.products);
-      w.products.clear();
-      const int down = products[0].a->down, across = products[0].b->across;
-      const auto add_products = [&](Update& part, int p, int q) {
-        for (const auto& product : products)
-          for (int k = 0; k < product.a->across; ++k)
-            add_product(part, product.alpha, product.a->son(p, k), product.b->son(k, q));
-      };
-      if (down == 1 && across == 1) {  // the same clusters: only the middle one is split
-        add_products(w, 0, 0);
-        continue;
-      }
-      std::vector<Update> parts;
-      for (int p = 0; p < down; ++p)
-        for (int q = 0; q < across; ++q) {
-          parts.push_back(update(products[0].a->son(p, 0).m, products[0].b->son(0, q).n));
-          add_products(parts.back(), p, q);
-          collect(parts.back());
-        }
-      merge(w, parts, down, across);
-    }
-  }
-
-  /// c += w, for a leaf and an update without products. A leaf stays low rank while it pays, but for the small blocks that
-  /// are not admissible, which are dense as soon as they are not zero.
+  /// c += w, for a leaf and an update without products.
   void add_to_leaf(Update& w, Block& c) const {
-    LowRankFactors<S> f = c.file ? read_factors(c) : std::move(c.factors);
-    if (c.kind == HKind::dense || (!c.admissible && std::min(c.m, c.n) <= small_)) {
-      FE_ASSERT(w.in_dense && (c.zero() || c.kind == HKind::dense));
-      Matrix<S> D = std::move(w.dense);
-      if (!c.zero()) D += f.u;
-      if ((D.array() == S(0)).all())  // A - A, for instance
-        store(c, HKind::low_rank, {Matrix<S>(c.m, 0), Matrix<S>(c.n, 0)});
-      else
-        store(c, HKind::dense, {std::move(D), Matrix<S>()});
-      return;
-    }
-    if (w.dense.size() > 0) {
-      const RealOf<S> size = w.dense.norm();
-      if (f.rank() > 0) w.dense.noalias() += f.u * f.v.adjoint();
-      f = compress<S>(w.dense, tolerance_, max_rank_, rounding_noise<S>(2 * size));
-    } else {
-      if (f.rank() == 0) f.u.resize(c.m, 0), f.v.resize(c.n, 0);
-      append(f, std::move(w.sum.u), std::move(w.sum.v));
-      truncate(f, tolerance_, max_rank_);
-    }
-    if (low_rank_pays(c.m, c.n, f.rank()))
-      store(c, HKind::low_rank, std::move(f));
-    else
-      store(c, HKind::dense, {f.u * f.v.adjoint(), Matrix<S>()});
+    auto [kind, factors] = updated(w, c);
+    store(c, kind, std::move(factors));
   }
 
   double tolerance_;
   int max_rank_;
   Index small_;
   LeafCache<S>& cache_;
+  BlockOp second_;
+  const S* diagonal_;  ///< D, for BlockOp::transpose
 };
 
 }  // namespace fe::detail

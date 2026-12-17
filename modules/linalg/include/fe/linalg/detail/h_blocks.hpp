@@ -152,4 +152,50 @@ class LeafCache {
   std::unordered_map<const HBlock<S>*, Entry> entries_;
 };
 
+/// Y += alpha op(A) X, on the calling thread, for a block A whose leaves are read through `cache`. X and Y have the rows
+/// of its clusters.
+template <class S>
+void apply_block(LeafCache<S>& cache, BlockOp op, S alpha, const HBlock<S>& a, ConstDenseRef<S> X, DenseRef<S> Y) {
+  if (a.split()) {
+    for (const auto& son : a.sons) {
+      const Index i = son->i - a.i, j = son->j - a.j;
+      if (op == BlockOp::none)
+        apply_block<S>(cache, op, alpha, *son, X.middleRows(j, son->n), Y.middleRows(i, son->m));
+      else
+        apply_block<S>(cache, op, alpha, *son, X.middleRows(i, son->m), Y.middleRows(j, son->n));
+    }
+    return;
+  }
+  if (a.zero()) return;
+  const typename LeafCache<S>::Leaf f = cache.read(a);
+  if (a.kind == HKind::dense) {
+    switch (op) {
+      case BlockOp::none:
+        Y.noalias() += alpha * f.u() * X;
+        return;
+      case BlockOp::adjoint:
+        Y.noalias() += alpha * f.u().adjoint() * X;
+        return;
+      case BlockOp::transpose:
+        Y.noalias() += alpha * f.u().transpose() * X;
+        return;
+    }
+  }
+  Matrix<S> t;
+  switch (op) {
+    case BlockOp::none:  // U (V^H X)
+      t.noalias() = alpha * f.v().adjoint() * X;
+      Y.noalias() += f.u() * t;
+      return;
+    case BlockOp::adjoint:  // V (U^H X)
+      t.noalias() = alpha * f.u().adjoint() * X;
+      Y.noalias() += f.v() * t;
+      return;
+    case BlockOp::transpose:  // conj(V) (U^T X)
+      t.noalias() = alpha * f.u().transpose() * X;
+      Y.noalias() += f.v().conjugate() * t;
+      return;
+  }
+}
+
 }  // namespace fe::detail

@@ -226,7 +226,7 @@ void iterative(const std::filesystem::path&) {
   const std::vector<fe::GmresResult> plain = fe::gmres(matrix, b, x, nullptr, gmres_options);
 
   // Preconditioned by the decomposition of an approximation: the matrix with every entry perturbed by about 0.1 %, as
-  // a decomposition at a coarse tolerance would be (an H-LU at 1e-3, once H-matrices exist).
+  // a decomposition at a coarse tolerance would be (an H-LU at 1e-3, section 39.7).
   fe::Matrix<C> approximation(n, n);
   for (fe::Index j = 0; j < n; ++j)
     for (fe::Index i = 0; i < n; ++i)
@@ -360,6 +360,98 @@ void hierarchical(const std::filesystem::path& folder) {
   cout << "read back on disk: in core " << again.in_core() << ", the same product: " << ((Z - Y).norm() < 1e-12 * Y.norm())
        << "\n";
   check(!again.in_core() && (Z - Y).norm() < 1e-12 * Y.norm(), "H-matrix on disk");
+
+  // The dense blocks of H, those between close clusters, as a sparse matrix.
+  const Eigen::SparseMatrix<C> close = fe::dense_leaves(H, options.threads);
+  cout << "dense leaves: " << std::lround(100.0 * double(close.nonZeros()) / double(n * n)) << " % of the entries\n";
+  check(close.coeff(0, 0) == C(0.5 * double(n)) && close.nonZeros() < n * n / 4, "dense leaves");
+
+  cout << "--- 39.7 decompositions of H-matrices\n";
+  // The H-LU of a copy of H, at the tolerance of H itself, 1e-5: a direct solver.
+  const fe::Decomposition<C> lu(H.copy(), fe::Factorization::lu, options);
+  solution = exact;  // A 1, whose solution is 1
+  lu.solve(solution, options.threads);
+  const double direct = (solution - X).norm() / X.norm();
+  cout << "H-LU at 1e-5: error below 1e-5: " << (direct < 1e-5) << "\n";
+  check(direct < 1e-5, "H-LU");
+
+  // This matrix is complex symmetric: the H-LDL^T is faster than the H-LU. At a coarse tolerance, it preconditions
+  // GMRES.
+  fe::MatrixOptions coarse = options;
+  coarse.hierarchical.tolerance = 1e-2;
+  const fe::Decomposition<C> M(H.copy(), fe::Factorization::ldlt, coarse);
+  solution.setZero();
+  const auto preconditioned = fe::gmres(H, exact, solution, &M, iterations);
+  cout << "GMRES to 1e-8: " << result[0].iterations << " iterations alone, " << preconditioned[0].iterations
+       << " with the H-LDL^T at 1e-2\n";
+  check(preconditioned[0].converged && 2 * preconditioned[0].iterations <= result[0].iterations, "preconditioner");
+
+  // 20 more unknowns coupled to those of the surface: [H B^T; B D], with dense blocks beside the H-matrix.
+  fe::Matrix<C> B = fe::Matrix<C>::Random(20, n), D = double(n) * fe::Matrix<C>::Identity(20, 20);
+  fe::BlockMatrix<C> K({n, 20}, {n, 20});
+  K.put(0, 0, std::move(H));
+  K.put(0, 1, fe::DenseMatrix<C>(B.transpose()));
+  K.put(1, 0, fe::DenseMatrix<C>(std::move(B)));
+  K.put(1, 1, fe::DenseMatrix<C>(std::move(D)));
+  const fe::Matrix<C> ones = fe::Matrix<C>::Ones(n + 20, 1);
+  fe::Matrix<C> b(n + 20, 1);
+  K.multiply(1, ones, 0, b, options.threads);
+  const fe::Decomposition<C> blocks(std::move(K), fe::Factorization::ldlt, options);  // one H-matrix for all the blocks
+  blocks.solve(b, options.threads);
+  const double coupled = (b - ones).norm() / ones.norm();
+  cout << "block matrix: error below 1e-5: " << (coupled < 1e-5) << "\n";
+  check(coupled < 1e-5, "decomposition of a block matrix with an H-matrix");
+}
+
+void sparse_blocks() {
+  cout << "--- 39.7 sparse blocks\n";
+  // The Laplacian on a grid of 20 x 20 x 20 points of step 1, by differences, and a dense kernel between the points of
+  // its side z = 0, coupled to the grid.
+  const int n = 20, points = n * n * n, side = n * n;
+  Eigen::Matrix3Xd x(3, points);
+  for (int i = 0; i < points; ++i) x.col(i) << i % n, (i / n) % n, i / (n * n);
+  std::vector<Eigen::Triplet<double>> neighbours, coupling;
+  for (int i = 0; i < points; ++i) {
+    neighbours.emplace_back(i, i, 6.0);
+    int step = 1;
+    for (int axis = 0; axis < 3; ++axis, step *= n)
+      if (x(axis, i) > 0) neighbours.emplace_back(i, i - step, -1.0), neighbours.emplace_back(i - step, i, -1.0);
+  }
+  for (int i = 0; i < side; ++i) coupling.emplace_back(i, i, 1.0);
+  Eigen::SparseMatrix<double> L(points, points), B(side, points);
+  L.setFromTriplets(neighbours.begin(), neighbours.end());
+  B.setFromTriplets(coupling.begin(), coupling.end());
+  const auto kernel = fe::generator<double>(side, side, [&](fe::IndexList rows, fe::IndexList cols, fe::MatrixOut<double> out) {
+    for (Eigen::Index j = 0; j < cols.size(); ++j)
+      for (Eigen::Index i = 0; i < rows.size(); ++i)
+        out(i, j) = -1 / (0.1 + (x.col(rows[i]) - x.col(cols[j])).norm());
+  });
+  fe::MatrixOptions options;
+  options.threads = 0;
+  const auto grid = std::make_shared<const fe::ClusterTree<double>>(x, options.clusters);
+  const auto square = std::make_shared<const fe::ClusterTree<double>>(x.leftCols(side), options.clusters);
+
+  fe::BlockMatrix<double> K({points, side}, {points, side});
+  K.put(0, 0, std::move(L));                                            // sparse, by move
+  K.put(0, 1, Eigen::SparseMatrix<double>(B.transpose()));
+  K.put(1, 0, std::move(B));
+  K.put(1, 1, fe::HMatrix<double>(square, square, kernel, options));  // brings the clusters of the second unknowns
+  K.set_clusters(0, grid);                                              // those of the first ones, for the decomposition
+  const fe::Matrix<double> ones = fe::Matrix<double>::Ones(points + side, 1);
+  fe::Matrix<double> b(points + side, 1), y = fe::Matrix<double>::Zero(points + side, 1);
+  K.multiply(1, ones, 0, b, options.threads);  // the sparse blocks as they are
+  fe::MatrixOptions coarse = options;
+  coarse.hierarchical.tolerance = 1e-2;
+  const fe::Decomposition<double> M(K.copy(), fe::Factorization::ldlt, coarse);
+  fe::GmresOptions iterations;
+  iterations.threads = 0;
+  const auto alone = fe::gmres(K, b, y, nullptr, iterations);
+  y.setZero();
+  const auto result = fe::gmres(K, b, y, &M, iterations);
+  const double error = (y - ones).norm() / ones.norm();
+  cout << "GMRES to 1e-8: " << alone[0].iterations << " iterations alone, " << result[0].iterations
+       << " with the H-LDL^T at 1e-2; error below 1e-6: " << (error < 1e-6) << "\n";
+  check(result[0].converged && error < 1e-6 && 4 * result[0].iterations <= alone[0].iterations, "sparse blocks");
 }
 
 }  // namespace
@@ -374,6 +466,7 @@ int main() {
     iterative(folder);
     blocks(folder);
     hierarchical(folder);
+    sparse_blocks();
     std::filesystem::remove_all(folder);
   } catch (const std::exception& e) {
     std::cerr << e.what() << "\n";

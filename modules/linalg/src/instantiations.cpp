@@ -22,10 +22,12 @@ FE_FOR_EACH_SCALAR(FE_INSTANTIATE_CLUSTER_TREE)
   template void add<S>(detail::undeduced_t<S>, const HMatrix<S>&, HMatrix<S>&, const MatrixOptions&);           \
   template void multiply<S>(detail::undeduced_t<S>, const HMatrix<S>&, const HMatrix<S>&, detail::undeduced_t<S>, \
                             HMatrix<S>&, const MatrixOptions&);                                                 \
+  template Eigen::SparseMatrix<S> dense_leaves<S>(const HMatrix<S>&, int);                                      \
   template class detail::DenseFactors<S>;                                                                       \
   template class BlockMatrix<S>;                                                                                \
   template void add<S>(detail::undeduced_t<S>, const BlockMatrix<S>&, BlockMatrix<S>&, const MatrixOptions&); \
   template class detail::BlockFactors<S>;                                                                       \
+  template class detail::HFactors<S>;                                                                           \
   template class Decomposition<S>;
 FE_FOR_EACH_SCALAR(FE_INSTANTIATE_LINALG)
 FE_FOR_EACH_COMPLEX(FE_INSTANTIATE_LINALG)

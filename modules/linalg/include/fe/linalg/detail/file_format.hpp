@@ -19,8 +19,9 @@
 
 namespace fe::detail {
 
-/// The version that save() writes; load() reads it and the earlier ones.
-constexpr std::uint32_t file_version = 1;
+/// The version that save() writes; load() reads it and the earlier ones. Version 2 added the clusters and the sparse
+/// blocks of the block matrices.
+constexpr std::uint32_t file_version = 2;
 
 /// The scalar kind of a type.
 template <class S>

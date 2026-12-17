@@ -24,6 +24,9 @@ using DenseRef = Eigen::Ref<Matrix<S>>;
 template <class S>
 using ConstDenseRef = Eigen::Ref<const Matrix<S>>;
 
+/// How a factor of a product is taken.
+enum class BlockOp { none, adjoint, transpose };
+
 /// The columns of the pieces of the triangular solves on the left.
 constexpr Index column_piece = 256;
 

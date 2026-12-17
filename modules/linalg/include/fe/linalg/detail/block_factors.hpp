@@ -1,10 +1,11 @@
 #pragma once
 /// \file
-/// The factors of a block matrix, by the right-looking block algorithm, without pivoting across blocks. For each k,
-/// the diagonal block A_kk is factorised as a dense matrix (dense_factors.hpp, with its own pivoting for LU), the
-/// blocks of its row and column are solved against its factors, and the blocks below and to the right receive the
-/// products: A_ij -= A_ik A_kj. A zero block that receives a product becomes a dense block (the fill-in), and a block
-/// of the user is built as a dense block first. Cholesky and LDL^T read and keep the lower blocks only.
+/// The factors of a block matrix without clusters (h_factors.hpp has the others), by the right-looking block algorithm,
+/// without pivoting across blocks. For each k, the diagonal block A_kk is factorised as a dense matrix
+/// (dense_factors.hpp, with its own pivoting for LU), the blocks of its row and column are solved against its factors,
+/// and the blocks below and to the right receive the products: A_ij -= A_ik A_kj. A zero block that receives a product
+/// becomes a dense block (the fill-in), and a sparse block, or one of the user, is built as a dense block first.
+/// Cholesky and LDL^T read and keep the lower blocks only.
 ///
 /// LU: P_k A_kk = L_kk U_kk, U_kj = L_kk^-1 P_k A_kj and L_ik = A_ik U_kk^-1 for i, j > k. The solve is
 /// y_k = L_kk^-1 P_k (b_k - sum over j < k of L_kj y_j), then x_k = U_kk^-1 (y_k - sum over j > k of U_kj x_j).
@@ -69,9 +70,6 @@ void right_on_block(const DenseFactors<S>& f, DenseMatrix<S>& X, std::uint64_t e
     }
   }
 }
-
-/// How the second factor of a block product is taken.
-enum class BlockOp { none, adjoint, transpose };
 
 /// C -= A diag(d) op(B), with B of size q x p (none) or p x q (adjoint, transpose), A of size m x q and d of q entries
 /// or null. All three in RAM without d: one parallel product. Otherwise by panels of columns of C, and of A when it is
@@ -197,12 +195,6 @@ BlockFactors<S>::BlockFactors(BlockMatrix<S>&& A, Factorization kind, const Matr
       throw std::runtime_error("fe: Decomposition: the diagonal block " + std::to_string(k) +
                                " is zero, and the block decomposition does not pivot across blocks; order the blocks "
                                "so that the diagonal blocks are invertible");
-  for (int i = 0; i < n_; ++i)
-    for (int j = 0; j < n_; ++j)
-      if (A.format(i, j) == Format::hierarchical)
-        invalid_argument(std::string(where) + ": the block (" + std::to_string(i) + ", " + std::to_string(j) +
-                         ") is hierarchical, and the hierarchical blocks have no decomposition yet");
-
   // The pattern of the factors: the blocks used, and the fill-in of the zero blocks.
   nonzero_.assign(static_cast<std::size_t>(n_) * n_, 0);
   std::uint64_t in_ram = 0, created = 0;
@@ -236,7 +228,7 @@ BlockFactors<S>::BlockFactors(BlockMatrix<S>&& A, Factorization kind, const Matr
   diagonal_options_ = options;
   diagonal_options_.memory.budget = std::max<std::uint64_t>(spare, 1);
 
-  // The blocks: those in use are taken, the blocks of the user built as dense blocks, the others released.
+  // The blocks in use: the dense ones are taken, and the others become dense. The rest is released.
   blocks_.resize(static_cast<std::size_t>(n_) * n_);
   MatrixOptions build = options;
   build.memory = decided(options.memory, disk_);
@@ -247,6 +239,8 @@ BlockFactors<S>::BlockFactors(BlockMatrix<S>&& A, Factorization kind, const Matr
         blocks_[at(i, j)] = std::move(block.dense);
       else if (used(i, j) && block.format == Format::user)
         blocks_[at(i, j)] = DenseMatrix<S>(*block.user, build);
+      else if (used(i, j) && block.format == Format::sparse)
+        blocks_[at(i, j)] = to_dense(block.sparse, disk_, folder_);
     }
   A = BlockMatrix<S>();
   factor(threads);
