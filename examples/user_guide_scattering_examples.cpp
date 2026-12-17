@@ -1,4 +1,4 @@
-// Every example of the section of docs/user_guide.md on complete scattering problems (41), compiled and run. Each
+// Every example of the section of the guide in docs/ on complete scattering problems (41), compiled and run. Each
 // problem is solved on a sequence of meshes and compared with an exact series, and the errors and the orders of
 // convergence printed are those quoted in the guide. Each one is also checked, so that the ctest run fails if one
 // changes. Built as the target fe_user_guide_scattering_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_BEM) and run

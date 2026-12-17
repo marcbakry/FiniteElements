@@ -1,0 +1,292 @@
+[project]
+site_url = ""
+site_name = "FiniteElements docs"
+site_description = "Documentation for the FiniteElements framework"
+site_author = "Marc Bakry"
+
+copyright = "Copyright &copy; 2026 Marc Bakry"
+
+nav = [
+  { "Home" = "index.md" },
+  { "Getting started" = [
+    { "1. Getting started" = "getting-started/index.md" },
+    { "Installation" = "getting-started/installation.md" },
+    { "2. Conventions" = "getting-started/conventions.md" },
+    { "3. Common types" = "getting-started/types.md" },
+    { "13. Warnings" = "getting-started/warnings.md" },
+    { "Notations" = "getting-started/notations.md" },
+    { "References" = "getting-started/references.md" },
+  ] },
+  { "reference" = [
+    "reference/index.md",
+    { "4. Reference elements" = "reference/reference-elements.md" },
+    { "5. Orientation of shared sub-entities" = "reference/orientation.md" },
+    { "6. Quadrature" = "reference/quadrature.md" },
+    { "7. Orthonormal polynomials and 1D tools" = "reference/polynomials.md" },
+  ] },
+  { "elements" = [
+    "elements/index.md",
+    { "8. Creating finite elements" = [
+      "elements/creating/index.md",
+      { "8.1 Families and classes" = "elements/creating/families.md" },
+      { "8.2 Options" = "elements/creating/options.md" },
+      { "8.3 Constructors and keys" = "elements/creating/constructors.md" },
+    ] },
+    { "9. Members common to all elements" = [
+      "elements/members/index.md",
+      { "9.2 Degrees of freedom" = "elements/members/degrees-of-freedom.md" },
+      { "9.3 Interpolation" = "elements/members/interpolation.md" },
+      { "9.4 Traces" = "elements/members/traces.md" },
+      { "9.5 Conformity" = "elements/members/conformity.md" },
+    ] },
+    { "10. Evaluating scalar elements" = "elements/scalar-elements.md" },
+    { "11. Evaluating H(div) and H(curl) elements" = [
+      "elements/vector-elements/index.md",
+      { "11.4 Mapping to a physical cell" = "elements/vector-elements/mapping.md" },
+    ] },
+    { "12. Derivative matrices" = "elements/derivative-matrices.md" },
+  ] },
+  { "mesh" = [
+    "mesh/index.md",
+    { "15. Building a mesh" = "mesh/building.md" },
+    { "16. Topology" = "mesh/topology.md" },
+    { "17. Colours" = "mesh/colours.md" },
+    { "18. Geometry of cells" = "mesh/geometry.md" },
+    { "19. Projection onto a cell" = "mesh/projection.md" },
+    { "20. Orientation and transformations" = "mesh/orientation.md" },
+    { "21. Files" = "mesh/files.md" },
+    { "22. Meshes from meshes" = "mesh/derived-meshes.md" },
+    { "23. Refinement" = "mesh/refinement.md" },
+  ] },
+  { "space" = [
+    "space/index.md",
+    { "27. Creating a space" = "space/creating.md" },
+    { "28. Numbering" = "space/numbering.md" },
+    { "29. Values on cells" = [
+      "space/cell-values/index.md",
+      { "29.1 Integrals on a cell" = "space/cell-values/integrals.md" },
+      { "29.2 Discrete functions" = "space/cell-values/discrete-functions.md" },
+      { "29.3 Vector families" = "space/cell-values/vector-families.md" },
+      { "29.4 Surfaces" = "space/cell-values/surfaces.md" },
+    ] },
+    { "30. Facets and edges of a cell" = [
+      "space/facets/index.md",
+      { "30.1 The edges of a 2D cell" = "space/facets/edges-2d.md" },
+      { "30.2 The faces of a 3D cell" = "space/facets/faces-3d.md" },
+      { "30.3 The edges of a 3D cell" = "space/facets/edges-3d.md" },
+      { "30.4 Both sides of a facet" = "space/facets/both-sides.md" },
+    ] },
+    { "31. Interpolation, visualisation, derivative and trace matrices" = [
+      "space/operations/index.md",
+      { "31.1 Interpolation" = "space/operations/interpolation.md" },
+      { "31.2 Visualisation" = "space/operations/visualisation.md" },
+      { "31.3 Derivative matrices" = "space/operations/derivative-matrices.md" },
+      { "31.4 Trace matrices" = "space/operations/trace-matrices.md" },
+    ] },
+    { "32. Non-conforming meshes" = [
+      "space/non-conforming/index.md",
+      { "32.1 Refining and checking the colours" = "space/non-conforming/refining.md" },
+      { "32.2 Finding the hanging facets" = "space/non-conforming/hanging-facets.md" },
+      { "32.3 A space and a mass matrix" = "space/non-conforming/mass-matrix.md" },
+      { "32.4 Continuity and the Poisson problem" = "space/non-conforming/continuity.md" },
+      { "32.5 In 3D" = "space/non-conforming/three-dimensions.md" },
+    ] },
+    { "33. Threads and performance" = "space/performance.md" },
+    { "34. Prisms and pyramids" = [
+      "space/prisms-pyramids/index.md",
+      { "34.1 Reference elements, quadrature and polynomials" = "space/prisms-pyramids/reference.md" },
+      { "34.2 Finite elements" = "space/prisms-pyramids/elements.md" },
+      { "34.3 Meshes and files" = "space/prisms-pyramids/meshes.md" },
+      { "34.4 Function spaces" = "space/prisms-pyramids/spaces.md" },
+    ] },
+    { "36. Product spaces" = [
+      "space/products/index.md",
+      { "36.1 Fields and numberings" = "space/products/fields.md" },
+      { "36.2 Values of every field on a cell" = "space/products/values.md" },
+      { "36.3 A vector Lagrange field" = "space/products/vector-lagrange.md" },
+      { "36.4 Taylor-Hood" = "space/products/taylor-hood.md" },
+      { "36.5 The mixed Poisson problem" = "space/products/mixed-poisson.md" },
+      { "36.6 Elasticity" = "space/products/elasticity.md" },
+      { "36.7 Views of the components" = "space/products/views.md" },
+    ] },
+  ] },
+  { "constraints" = [
+    "constraints/index.md",
+    { "35.1 What a constraint is" = "constraints/definition.md" },
+    { "35.2 Building the constraints" = "constraints/building.md" },
+    { "35.3 Solving by reduction" = "constraints/reduction.md" },
+    { "35.4 Solving by elimination" = "constraints/elimination.md" },
+    { "35.5 Choosing a method" = "constraints/choosing.md" },
+    { "35.6 A Poisson problem" = "constraints/poisson.md" },
+    { "35.7 Sparse matrices" = "constraints/sparse-matrices.md" },
+    { "35.8 Constraints from a function space" = "constraints/function-space.md" },
+    { "35.9 Periodic conditions" = "constraints/periodic.md" },
+    { "35.10 Complex scalars" = "constraints/complex.md" },
+    { "35.11 Constraints on the fields of a product" = "constraints/products.md" },
+  ] },
+  { "assembly" = [
+    "assembly/index.md",
+    { "37.1 A Poisson problem" = "assembly/poisson.md" },
+    { "37.2 Operators" = "assembly/operators.md" },
+    { "37.3 Materials" = "assembly/materials.md" },
+    { "37.4 Kernels" = "assembly/kernels.md" },
+    { "37.5 Storages and blocks" = "assembly/storages.md" },
+    { "37.6 Threads" = "assembly/threads.md" },
+    { "37.7 Complex scalars" = "assembly/complex.md" },
+    { "37.8 Constraints during assembly" = "assembly/constraints.md" },
+    { "37.9 Integration meshes" = "assembly/integration-meshes.md" },
+    { "37.10 Systems" = "assembly/systems.md" },
+    { "37.11 Error norms" = "assembly/error-norms.md" },
+    { "37.12 Products without a matrix" = "assembly/matrix-free.md" },
+  ] },
+  { "linalg" = [
+    "linalg/index.md",
+    { "39.2 Memory and out-of-core storage" = "linalg/memory.md" },
+    { "39.3 Dense matrices and matrices defined by their entries" = "linalg/dense-matrices.md" },
+    { "39.4 Decompositions, files and GMRES" = "linalg/decompositions.md" },
+    { "39.5 Block matrices" = "linalg/block-matrices.md" },
+    { "39.6 H-matrices" = "linalg/h-matrices.md" },
+    { "39.7 Decompositions of H-matrices" = "linalg/h-matrix-decompositions.md" },
+  ] },
+  { "bem" = [
+    "bem/index.md",
+    { "40.2 Media and models" = "bem/media-models.md" },
+    { "40.3 Kernels" = "bem/kernels.md" },
+    { "40.4 Boundary operators and their assembly" = "bem/boundary-operators.md" },
+    { "40.5 More kernels, and kernels that decay" = "bem/more-kernels.md" },
+    { "40.6 Several interfaces, and the formulations of the medium level" = "bem/several-interfaces.md" },
+    { "40.7 Loop-star decompositions, for low frequencies" = "bem/loop-star.md" },
+    { "40.8 Sources and ready-made formulations" = "bem/formulations.md" },
+    { "40.9 Post-processing: potentials, fields and media" = "bem/post-processing.md" },
+    { "40.10 Fast evaluation with the FFM" = "bem/ffm.md" },
+    { "40.11 H-matrices of operators" = "bem/h-matrices.md" },
+    { "40.12 Coupling with finite elements" = "bem/fem-coupling.md" },
+  ] },
+  { "Tutorials" = [
+    "tutorials/index.md",
+    { "24. Using the pieces together" = "tutorials/using-the-pieces.md" },
+    { "26. A first program" = "tutorials/first-program.md" },
+    { "38. Complete finite element examples" = [
+      "tutorials/finite-elements/index.md",
+      { "38.2 Poisson" = "tutorials/finite-elements/poisson.md" },
+      { "38.3 Helmholtz with Floquet-Bloch periodicity" = "tutorials/finite-elements/helmholtz-floquet-bloch.md" },
+      { "38.4 Stokes, as one matrix and as blocks" = "tutorials/finite-elements/stokes.md" },
+      { "38.5 Anisotropic elasticity" = "tutorials/finite-elements/anisotropic-elasticity.md" },
+      { "38.6 Mixed Poisson" = "tutorials/finite-elements/mixed-poisson.md" },
+      { "38.7 A multiplier on the boundary" = "tutorials/finite-elements/boundary-multiplier.md" },
+    ] },
+    { "41. Complete scattering problems" = [
+      "tutorials/scattering/index.md",
+      { "41.2 A rigid sphere in water" = "tutorials/scattering/rigid-sphere.md" },
+      { "41.3 A coated rod, in 2D" = "tutorials/scattering/coated-rod.md" },
+      { "41.4 A sphere of glass" = "tutorials/scattering/glass-sphere.md" },
+      { "41.5 A conductor with an absorbing coat" = "tutorials/scattering/coated-conductor.md" },
+    ] },
+  ] },
+]
+
+extra_css = ["stylesheets/extra.css"]
+# extra_javascript = ["javascripts/extra.js"]
+extra_javascript = [
+  "javascripts/mathjax.js",
+  "https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js",
+]
+
+[project.theme]
+# variant = "classic"
+# custom_dir = "overrides"
+# favicon = "images/favicon.png"
+language = "en"
+features = [
+  "announce.dismiss",
+  # "content.action.edit",
+  # "content.action.view",
+  "content.code.annotate",
+  "content.code.copy",
+  "content.code.select",
+  "content.footnote.tooltips",
+  "content.tabs.link",
+  "content.tooltips",
+  # "header.autohide",
+  # "navigation.expand",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  # "navigation.instant.progress",
+  "navigation.path",
+  # "navigation.prune",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  # "toc.follow",
+  # "toc.integrate",
+]
+
+# logo = "assets/logo.png"
+
+# [project.theme.icon]
+# logo = "lucide/smile"
+
+# [project.theme.font]
+# text = "Inter"
+# code = "Jetbrains Mono"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+# [[project.extra.social]]
+# icon = "fontawesome/brands/github"
+# link = "https://github.com/user/repo"
+
+# [[project.extra.social]]
+# icon = "fontawesome/brands/mastodon"
+# link = "https://fosstodon.org/@user"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+toc.permalink = true
+pymdownx.arithmatex.generic = true
+pymdownx.betterem = {}
+pymdownx.caret = {}
+pymdownx.details = {}
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.magiclink = {}
+pymdownx.mark = {}
+pymdownx.smartsymbols.fractions = false
+# pymdownx.snippets.base_path = "includes"
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+pymdownx.tasklist.custom_checkbox = true
+pymdownx.tilde = {}

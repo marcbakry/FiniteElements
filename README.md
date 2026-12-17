@@ -13,7 +13,7 @@ C++17 framework of modules (namespace `fe`), built with CMake and written for Wi
 | `linalg` | `modules/linalg` | `fe::linalg` | base of 0 | dense, hierarchical (H-matrices), sparse and block matrices, in RAM or on disk; LU, Cholesky and LDL^T, dense and hierarchical; GMRES; files |
 | `bem` | `modules/bem` | `fe::bem` | 5, `linalg` | boundary element methods in 2D and 3D: media, kernels (Laplace, Helmholtz, elasticity, Stokes, Maxwell and those of the user), operators, loop-star decompositions, ready-made acoustic and electromagnetic formulations, evaluation of the fields |
 
-`fe::fe` links every module, and `<fe/fe.hpp>` includes everything. The user guide, `docs/user_guide.md`, describes every public function with commented examples, and solves complete problems in its sections 38 (finite elements) and 41 (scattering by boundary elements).
+`fe::fe` links every module, and `<fe/fe.hpp>` includes everything. The user guide, in `docs/`, describes every public function with commented examples, and solves complete problems in its sections 38 (finite elements) and 41 (scattering by boundary elements).
 
 ## Build and test
 

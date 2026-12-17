@@ -1,4 +1,4 @@
-// Every snippet of the sections of docs/user_guide.md on module linalg (section 39), compiled and run; the printed values
+// Every snippet of the sections of the guide in docs/ on module linalg (section 39), compiled and run; the printed values
 // are those quoted in the guide, and each result is also checked, so that the ctest run fails if one changes. Built as
 // the target fe_user_guide_linalg_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_LINALG) and run by ctest as
 // UserGuideLinalgExamples. The program includes module linalg alone, as a program that uses it without the rest of the

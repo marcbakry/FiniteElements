@@ -1,4 +1,4 @@
-// Every snippet of the mesh sections of docs/user_guide.md (sections 14 to 24), compiled and run; the printed values
+// Every snippet of the mesh sections of the guide in docs/ (sections 14 to 24), compiled and run; the printed values
 // are those quoted in the guide. Built as the target fe_user_guide_mesh_examples (options FE_BUILD_EXAMPLES and
 // FE_ENABLE_MESH) and run by ctest as UserGuideMeshExamples, so the snippets keep compiling as the code changes. When a
 // snippet of the guide changes, change it here too.

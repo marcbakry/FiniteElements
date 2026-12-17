@@ -1,4 +1,4 @@
-// Every snippet of the sections of docs/user_guide.md on products (35.11 and 36), compiled and run; the printed values
+// Every snippet of the sections of the guide in docs/ on products (35.11 and 36), compiled and run; the printed values
 // are those quoted in the guide, and each result is also checked, so that the ctest run fails if one changes. Built as
 // the target fe_user_guide_product_examples (options FE_BUILD_EXAMPLES, FE_ENABLE_SPACE and FE_ENABLE_CONSTRAINTS) and
 // run by ctest as UserGuideProductExamples. When a snippet of the guide changes, change it here too.

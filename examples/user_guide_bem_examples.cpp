@@ -1,4 +1,4 @@
-// Every snippet of the sections of docs/user_guide.md on module bem (section 40), compiled and run; the printed values are
+// Every snippet of the sections of the guide in docs/ on module bem (section 40), compiled and run; the printed values are
 // those quoted in the guide, and each result is also checked, so that the ctest run fails if one changes. Built as the
 // target fe_user_guide_bem_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_BEM) and run by ctest as
 // UserGuideBemExamples. When a snippet of the guide changes, change it here too.

@@ -1,0 +1,12 @@
+/* A wider page on large screens, so that the code, whose lines have up to 120 characters, fits without scrolling. */
+@media screen and (min-width: 76.25em) {
+  .md-grid {
+    max-width: 78rem;
+  }
+}
+
+/* In the tables, a name of the code is never cut in the middle: a line breaks at a space only. */
+.md-typeset table:not([class]) code {
+  overflow-wrap: normal;
+  word-break: normal;
+}

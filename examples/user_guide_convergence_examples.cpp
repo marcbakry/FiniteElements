@@ -1,4 +1,4 @@
-// Every example of the section of docs/user_guide.md on complete examples (38), compiled and run. Each problem is
+// Every example of the section of the guide in docs/ on complete examples (38), compiled and run. Each problem is
 // solved on a sequence of meshes, and the errors and the orders of convergence printed are those quoted in the guide.
 // Each order is also checked, so that the ctest run fails if one changes. Built as the target
 // fe_user_guide_convergence_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_ASSEMBLY) and run by ctest as

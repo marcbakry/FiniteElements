@@ -1,6 +1,6 @@
 .DS_Store
 bibliography/
 build/
-docs/
+site/
 Instructions/
 __pycache__

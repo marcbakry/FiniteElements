@@ -1,4 +1,4 @@
-// Every snippet of the constraint sections of docs/user_guide.md (section 35), compiled and run; the printed values are
+// Every snippet of the constraint sections of the guide in docs/ (section 35), compiled and run; the printed values are
 // those quoted in the guide, and each result is also checked, so that the ctest run fails if one changes. Built as the
 // target fe_user_guide_constraints_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_CONSTRAINTS) and run by ctest as
 // UserGuideConstraintsExamples. When a snippet of the guide changes, change it here too.

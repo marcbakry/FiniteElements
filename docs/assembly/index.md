@@ -1,0 +1,15 @@
+# 37. Forms and assembly
+
+!!! abstract "Module 5: `assembly`"
+
+    The CMake target is `fe::assembly`, and the headers are `fe/assembly/*.hpp`, which `fe/fe.hpp` includes. The CMake option is `FE_ENABLE_ASSEMBLY`, and the module needs module 4, [`constraints`](../constraints/index.md). The examples of these pages are in `examples/user_guide_assembly_examples.cpp`, which ctest runs as `UserGuideAssemblyExamples`.
+
+Module 5 (namespace `fe`, headers `fe/assembly/*.hpp`, CMake target `fe::assembly`, option `FE_ENABLE_ASSEMBLY`, which needs `FE_ENABLE_CONSTRAINTS`) builds matrices and right sides from forms, so that the loops over the cells of sections [26](../tutorials/first-program.md) and [36](../space/products/index.md) are no longer written by hand. A bilinear form is a sum of terms between a test space, which gives the rows, and a trial space, which gives the columns. A linear form is a sum of terms on a test space, with one or several right sides.
+
+Each space is a `FunctionSpace` or a `ProductSpace`, a plain space counting as a product of one field with one copy. A term is written either with operators, such as the integral of $\nabla u \cdot \nabla v$, or as a kernel, a function written by the user that fills the local matrix of a cell or a facet. The function `fe::assemble` computes the local matrices and adds them into a storage that the user chooses: a dense matrix, a sparse matrix in either storage order, the arrays of a sparse matrix of the user, triplets, or blocks.
+
+The forms are declared in `fe/assembly/forms.hpp`, the assembly in `fe/assembly/assemble.hpp`, the systems in `fe/assembly/system.hpp`, the error norms in `fe/assembly/errors.hpp` and the products without a matrix in `fe/assembly/matrix_free.hpp`, all included by `fe/fe.hpp`.
+
+The terms written with operators integrate over the cells of the mesh of the spaces or of a mesh derived from it, such as its boundary ([section 37.9](integration-meshes.md)), and the kernels run on the cells, the boundary facets and the interior facets of the mesh of the spaces. Forms between spaces on different meshes are assembled together as a system ([section 37.10](systems.md)).
+
+The constraints of [section 35](../constraints/index.md) are applied either to the assembled system, with `reduce` and `reduce_rhs`, as sections [37.1](poisson.md) to [37.5](storages.md) do, or during assembly ([section 37.8](constraints.md)). The error of a discrete function against a known function is measured by the functions of [section 37.11](error-norms.md). The products with the matrix of a form, and its diagonal, are computed without storing the matrix by the functions of [section 37.12](matrix-free.md). The examples of this section are in `examples/user_guide_assembly_examples.cpp`, with the helper `square(k, shape)` of [section 36](../space/products/index.md). [Section 38](../tutorials/finite-elements/index.md) solves complete problems with these functions on sequences of meshes, and measures their orders of convergence.

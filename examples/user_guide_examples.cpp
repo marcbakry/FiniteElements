@@ -1,4 +1,4 @@
-// Every snippet of docs/user_guide.md, compiled and run; the printed values are those quoted in the guide.
+// Every snippet of the guide in docs/, compiled and run; the printed values are those quoted in the guide.
 // Built as the target fe_user_guide_examples (option FE_BUILD_EXAMPLES) and run by ctest as UserGuideExamples, so the
 // snippets keep compiling as the code changes. When a snippet of the guide changes, change it here too.
 #include <fe/fe.hpp>

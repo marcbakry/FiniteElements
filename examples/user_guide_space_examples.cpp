@@ -1,4 +1,4 @@
-// Every snippet of the function space sections of docs/user_guide.md (sections 25 to 34), compiled and run; the
+// Every snippet of the function space sections of the guide in docs/ (sections 25 to 34), compiled and run; the
 // printed values are those quoted in the guide, and each result is also checked, so that the ctest run fails if one
 // changes. Built as the target fe_user_guide_space_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_SPACE) and run by
 // ctest as UserGuideSpaceExamples. When a snippet of the guide changes, change it here too.
