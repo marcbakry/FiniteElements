@@ -1,9 +1,47 @@
 cmake_minimum_required(VERSION 3.25)
 
+# The configuration and the C++ flags, when the framework is the top-level project; as a subproject, it leaves those of
+# the parent project alone.
+# - A generator with one configuration (Ninja, Makefiles) builds Release when no build type is given (neither
+#   CMAKE_BUILD_TYPE nor the environment variable of that name). CMake would otherwise build without optimization with
+#   GCC and Clang, or in Debug with MSVC, and link the debug builds of some dependencies (oneTBB from vcpkg). This is
+#   decided before project(), which would put its own default in the cache.
+# - A cache whose C++ flags were left empty, by an IDE or a command line, gets CMake's defaults back (/O2 /Ob2 /DNDEBUG
+#   for Release with MSVC, -O3 -DNDEBUG with GCC and Clang); flags that were set, even to other values, are kept.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT CMAKE_BUILD_TYPE AND NOT DEFINED ENV{CMAKE_BUILD_TYPE})
+  get_property(fe_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+  if(NOT fe_multi_config)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build: Debug, Release, RelWithDebInfo or MinSizeRel."
+        FORCE)
+    message(STATUS "FE: no build type given, building Release")
+  endif()
+  unset(fe_multi_config)
+endif()
+
 project(FE
   VERSION 0.1.0
   DESCRIPTION "Finite element framework: reference elements, quadrature, finite elements, meshes, function spaces, constraints and assembly"
   LANGUAGES CXX)
+
+if(PROJECT_IS_TOP_LEVEL)
+  get_property(fe_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+  if(NOT fe_multi_config)
+    set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS Debug Release RelWithDebInfo MinSizeRel)
+  endif()
+  unset(fe_multi_config)
+  foreach(config "" _DEBUG _RELEASE _RELWITHDEBINFO _MINSIZEREL)
+    string(STRIP "${CMAKE_CXX_FLAGS${config}}" fe_flags)
+    string(STRIP "${CMAKE_CXX_FLAGS${config}_INIT}" fe_defaults)
+    if(fe_flags STREQUAL "" AND NOT fe_defaults STREQUAL "")
+      get_property(fe_help CACHE CMAKE_CXX_FLAGS${config} PROPERTY HELPSTRING)
+      set(CMAKE_CXX_FLAGS${config} "${fe_defaults}" CACHE STRING "${fe_help}" FORCE)
+      message(STATUS "FE: CMAKE_CXX_FLAGS${config} was empty, set to CMake's defaults: ${fe_defaults}")
+    endif()
+  endforeach()
+  unset(fe_flags)
+  unset(fe_defaults)
+  unset(fe_help)
+endif()
 
 option(FE_PRECOMPILED "Precompile the float and double instantiations in the module libraries" ON)
 option(FE_BUILD_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})

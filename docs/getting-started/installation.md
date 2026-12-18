@@ -16,7 +16,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-With a generator of one configuration, such as Makefiles or Ninja, add `-DCMAKE_BUILD_TYPE=Release` to the first command. The Debug build is much slower.
+With a generator of one configuration, such as Makefiles or Ninja, the build is Release when no build type is given. Add `-DCMAKE_BUILD_TYPE=Debug` to the first command for a Debug build, which is much slower. If the C++ flags of a configuration are empty in the cache, which some IDEs do, the first command puts CMake's defaults back and says so; flags that were set to other values are kept.
 
 ## Options
 

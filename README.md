@@ -23,7 +23,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-With a generator of one configuration, such as Makefiles or Ninja, add `-DCMAKE_BUILD_TYPE=Release` to the first command: the Debug build is much slower.
+With a generator of one configuration, such as Makefiles or Ninja, the build is Release when no build type is given; add `-DCMAKE_BUILD_TYPE=Debug` to the first command for a Debug build, which is much slower.
 
 The build needs CMake 3.25 and a C++17 compiler. CMake downloads GoogleTest, and Eigen 5.0.1 unless an Eigen 5 is installed. Nothing else is needed, and the options below add three optional dependencies.
 
