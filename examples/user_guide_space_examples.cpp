@@ -116,17 +116,19 @@ Eigen::Vector2d grad_exact(double x, double y) {
 }
 double source(double x, double y) { return 5 * exact(x, y); }
 
-/// Number of unknowns and L2 error of solve_poisson.
+/// Number of unknowns and errors of solve_poisson.
 struct PoissonResult {
   fe::Index dofs;
-  double error;
+  double l2_error;
+  double h1_error;
 };
 
 /// Solves -laplacian(u) = f in the unit square with continuous Lagrange functions of degree `order`:
 /// - u = exact on the sides of colours 1, 3 and 4 (bottom, top, left): Dirichlet condition;
 /// - du/dn = grad(exact) . n on the side of colour 2 (right): Neumann condition.
-/// Returns the number of unknowns and the L2 norm of u_h - exact. The same code works on any mesh of the square:
-/// triangles, quadrangles, both, curved cells, and meshes with hanging facets (docs/space/non-conforming/index.md).
+/// Returns the number of unknowns and the L2 and H1 norms of u_h - exact. The same code works on any mesh of the
+/// square: triangles, quadrangles, both, curved cells, and meshes with hanging facets
+/// (docs/space/non-conforming/index.md).
 /// Writes the solution to `file` (a VTU file, for ParaView) when the name is not empty.
 PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order, const std::string& file = "") {
   // The space: Q_order on the quadrangles, P_order on the triangles, continuous across the edges. It numbers the DOFs
@@ -218,8 +220,8 @@ PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order, const st
   check(solver.info() == Eigen::Success, "the Poisson matrix is positive definite");
   u += solver.solve(b);  // zero on the fixed DOFs, which keep their values
 
-  // 5. The L2 error, with a rule of higher degree
-  double error2 = 0;
+  // 5. The errors, with a rule of higher degree: the integrals of e^2 and of |grad(e)|^2 for e = u_h - exact
+  double e2 = 0, grad_e2 = 0;
   fe::Vector<double> local;
   for (fe::Index c = 0; c < mesh.num_cells(); ++c) {
     values.reinit(c, fe::quadrature<double, 2>(mesh.cell_shape(c), 2 * order + 2));
@@ -228,11 +230,14 @@ PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order, const st
     for (int i = 0; i < values.size(); ++i) local(i) = u(dofs[i]);  // the coefficients of u_h on the cell
     // u_h at every point at once: bf().matrix() is size() x num_points() for a scalar space
     const fe::Vector<double> uh = values.bf().matrix().transpose() * local;
+    const auto grad = values.grad_bf();  // grad[q]: size() x 2, so grad[q]^T local is the gradient of u_h at point q
     const auto x = values.points();
     const auto w = values.weights();
     for (int q = 0; q < values.num_points(); ++q) {
       const double e = uh(q) - exact(x(0, q), x(1, q));
-      error2 += w(q) * e * e;
+      const Eigen::Vector2d grad_e = grad[q].transpose() * local - grad_exact(x(0, q), x(1, q));
+      e2 += w(q) * e * e;
+      grad_e2 += w(q) * grad_e.squaredNorm();
     }
   }
 
@@ -241,7 +246,7 @@ PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order, const st
     const fe::Matrix<double> at_nodes = fe::node_values(space, u);  // 1 x mesh.num_nodes()
     fe::write_mesh(mesh, file, {{"u", at_nodes}});                  // the array is referenced, not copied
   }
-  return {n, std::sqrt(error2)};
+  return {n, std::sqrt(e2), std::sqrt(e2 + grad_e2)};  // ||e||_L2 and ||e||_H1
 }
 
 /// Writes the mesh file and reads it.
@@ -268,22 +273,27 @@ void first_program_section() {
   cout << "\n";
 
   // Uniform refinement keeps the colours (the children of a cell or of an edge take its colour); the error of P2
-  // falls by about 8 at each level. The solution of each level goes to its own file.
+  // falls by about 8 at each level in the L2 norm, and by about 4 in the H1 norm. The solution of each level goes to
+  // its own file.
   fe::Mesh<double, 2> fine = fe::refine(mesh).mesh;
-  double previous = 0;
+  PoissonResult previous{};
   for (int level = 1; level <= 3; ++level) {
     fine = fe::refine(fine).mesh;
     const std::string file = "guide_poisson_" + std::to_string(level) + ".vtu";
     const PoissonResult result = solve_poisson(fine, 2, file);
     cout << "level " << level << ": " << fine.num_cells() << " cells, " << result.dofs << " unknowns, L2 error "
-         << result.error;
-    if (level > 1) cout << ", ratio " << previous / result.error;
+         << result.l2_error;
+    if (level > 1) cout << " (ratio " << previous.l2_error / result.l2_error << ")";
+    cout << ", H1 error " << result.h1_error;
+    if (level > 1) cout << " (ratio " << previous.h1_error / result.h1_error << ")";
     cout << ", written to " << file << "\n";
-    check(result.error < 1e-3 && (level == 1 || previous / result.error > 7), "the Poisson errors");
+    check(result.l2_error < 1e-3 && (level == 1 || previous.l2_error / result.l2_error > 7), "the Poisson L2 errors");
+    check(result.h1_error < 1e-2 && (level == 1 || previous.h1_error / result.h1_error > 3.5),
+          "the Poisson H1 errors");
     // The file holds the mesh of the level, read back with the same cells and nodes.
     const fe::Mesh<double, 2> back = fe::read_mesh<double, 2>(file);
     check(back.num_cells() == fine.num_cells() && back.num_nodes() == fine.num_nodes(), "the solution file");
-    previous = result.error;
+    previous = result;
   }
 }
 
@@ -968,9 +978,9 @@ void non_conforming_section(const fe::Mesh<double, 2>& mesh, const fe::Mesh<doub
 
   // 7. The Poisson problem of tutorial 1, unchanged
   const PoissonResult before = solve_poisson(mesh, 2), after = solve_poisson(fine, 2);
-  cout << "Poisson: L2 error " << before.error << " with " << before.dofs << " unknowns on the mesh read, "
-       << after.error << " with " << after.dofs << " on the refined mesh\n";
-  check(after.error < before.error, "Poisson on the non-conforming mesh");
+  cout << "Poisson: L2 error " << before.l2_error << " with " << before.dofs << " unknowns on the mesh read, "
+       << after.l2_error << " with " << after.dofs << " on the refined mesh\n";
+  check(after.l2_error < before.l2_error, "Poisson on the non-conforming mesh");
 
   // 8. In 3D: one hexahedron of the L-shaped volume refined into 8; its faces on the others hang
   const fe::Refinement<double, 3, 3> refined = fe::refine(volume, {0}, fe::Conformity::non_conforming);

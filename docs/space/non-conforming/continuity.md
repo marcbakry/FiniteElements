@@ -24,4 +24,4 @@ for (fe::Index c = 0; c < fine.num_cells(); ++c)
 // largest = 0 (to rounding)
 ```
 
-The solver of [tutorial 1](../../tutorials/finite-elements/first-program.md) runs unchanged on the refined mesh: `solve_poisson(fine, 2)`. The error falls from 0.00340883 with 25 unknowns on the mesh that was read, to 0.00249407 with 54 unknowns.
+The solver of [tutorial 1](../../tutorials/finite-elements/first-program.md) runs unchanged on the refined mesh: `solve_poisson(fine, 2)`. The $L^2$ error falls from 0.00340883 with 25 unknowns on the mesh that was read, to 0.00249407 with 54 unknowns.

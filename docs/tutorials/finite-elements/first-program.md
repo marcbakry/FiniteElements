@@ -20,7 +20,7 @@ $$
 
 for every $v$ that vanishes on these three sides.
 
-The program reads the mesh, builds a space, loops over the cells with a quadrature rule, adds the Neumann term on the right side with a loop over the edges of the cells, sets the Dirichlet values with `interpolate_boundary`, solves, measures the error, and writes the solution to a file.
+The program reads the mesh, builds a space, loops over the cells with a quadrature rule, adds the Neumann term on the right side with a loop over the edges of the cells, sets the Dirichlet values with `interpolate_boundary`, solves, measures the error in the $L^2$ and $H^1$ norms, and writes the solution to a file.
 
 ## Reading the mesh
 
@@ -95,8 +95,9 @@ Eigen::Vector2d grad_exact(double x, double y) {
 double source(double x, double y) { return 5 * exact(x, y); }  // -laplacian(exact)
 
 struct PoissonResult {
-  fe::Index dofs;  // number of unknowns
-  double error;    // L2 norm of u_h - exact
+  fe::Index dofs;   // number of unknowns
+  double l2_error;  // L2 norm of u_h - exact
+  double h1_error;  // H1 norm of u_h - exact
 };
 
 // Writes the solution to `file` (a VTU file, for ParaView) when the name is not empty.
@@ -189,8 +190,8 @@ PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order, const st
   const Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> solver(A);
   u += solver.solve(b);  // zero on the fixed DOFs, which keep their values
 
-  // 5. The L2 error, with a rule of higher degree
-  double error2 = 0;
+  // 5. The errors, with a rule of higher degree: the integrals of e^2 and of |grad(e)|^2 for e = u_h - exact
+  double e2 = 0, grad_e2 = 0;
   fe::Vector<double> local;
   for (fe::Index c = 0; c < mesh.num_cells(); ++c) {
     values.reinit(c, fe::quadrature<double, 2>(mesh.cell_shape(c), 2 * order + 2));
@@ -199,11 +200,14 @@ PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order, const st
     for (int i = 0; i < values.size(); ++i) local(i) = u(dofs[i]);  // the coefficients of u_h on the cell
     // u_h at every point at once: bf().matrix() is size() x num_points() for a scalar space
     const fe::Vector<double> uh = values.bf().matrix().transpose() * local;
+    const auto grad = values.grad_bf();  // grad[q]: size() x 2, so grad[q]^T local is the gradient of u_h at point q
     const auto x = values.points();
     const auto w = values.weights();
     for (int q = 0; q < values.num_points(); ++q) {
       const double e = uh(q) - exact(x(0, q), x(1, q));
-      error2 += w(q) * e * e;
+      const Eigen::Vector2d grad_e = grad[q].transpose() * local - grad_exact(x(0, q), x(1, q));
+      e2 += w(q) * e * e;
+      grad_e2 += w(q) * grad_e.squaredNorm();
     }
   }
 
@@ -212,11 +216,21 @@ PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order, const st
     const fe::Matrix<double> at_nodes = fe::node_values(space, u);  // 1 x mesh.num_nodes()
     fe::write_mesh(mesh, file, {{"u", at_nodes}});                  // the array is referenced, not copied
   }
-  return {n, std::sqrt(error2)};
+  return {n, std::sqrt(e2), std::sqrt(e2 + grad_e2)};  // ||e||_L2 and ||e||_H1
 }
 ```
 
-Uniform refinement ([Refinement](../../mesh/refinement.md)) gives each child the colour of its parent cell or edge, so the colours of the sides still hold on the finer meshes. The error of $P_2$ falls by 8, that is $2^3$, each time the cells are halved:
+Step 5 measures the error $e = u_h - u$ in two norms:
+
+$$
+\|e\|_{L^2} = \left( \int_\Omega e^2 \right)^{1/2},
+\qquad
+\|e\|_{H^1} = \left( \int_\Omega e^2 + |\nabla e|^2 \right)^{1/2}.
+$$
+
+The gradient of $u_h$ at point $q$ is `grad[q].transpose() * local`, the sum of the gradients of the basis functions of the cell weighted by the coefficients of $u_h$. The integrand is not a polynomial, because $u$ is not, so the rule has a higher degree than the rule of the assembly: its own error then stays well below the error of $u_h$.
+
+Uniform refinement ([Refinement](../../mesh/refinement.md)) gives each child the colour of its parent cell or edge, so the colours of the sides still hold on the finer meshes. Each time the cells are halved, the error of $P_2$ falls by 8, that is $2^3$, in the $L^2$ norm, and by 4, that is $2^2$, in the $H^1$ norm, because the gradient of $u_h$ converges one order more slowly than $u_h$:
 
 ```cpp
 fe::Mesh<double, 2> fine = fe::refine(mesh).mesh;
@@ -224,9 +238,10 @@ for (int level = 1; level <= 3; ++level) {
   fine = fe::refine(fine).mesh;
   const PoissonResult result = solve_poisson(fine, 2, "guide_poisson_" + std::to_string(level) + ".vtu");
 }
-// level 1:   80 cells,  289 unknowns, L2 error 5.48346e-05, written to guide_poisson_1.vtu
-// level 2:  320 cells, 1089 unknowns, L2 error 6.86389e-06 (ratio 7.99), written to guide_poisson_2.vtu
-// level 3: 1280 cells, 4225 unknowns, L2 error 8.58735e-07 (ratio 7.99), written to guide_poisson_3.vtu
+// level 1:   80 cells,  289 unknowns, L2 error 5.48346e-05,              H1 error 0.00301919
+// level 2:  320 cells, 1089 unknowns, L2 error 6.86389e-06 (ratio 7.99), H1 error 0.000758244 (ratio 3.98)
+// level 3: 1280 cells, 4225 unknowns, L2 error 8.58735e-07 (ratio 7.99), H1 error 0.000189947 (ratio 3.99)
+// the solution of level k is written to guide_poisson_k.vtu
 ```
 
 Each file holds the mesh of its level, the colours of its cells and edges, and the array `u` on the nodes. To see the solution in ParaView, open the file and choose `u` as the colouring. The function `node_values` ([Visualisation](../../space/operations/visualisation.md)) gives the values of the solution at the nodes of the mesh. The meshes of this tutorial are of order 1, so their nodes are the vertices only: ParaView draws the $P_2$ solution from its values at the vertices, interpolated linearly in the triangles and bilinearly in the quadrangles. On a mesh of order 2, the file would also hold the values at its high-order nodes, the midpoints of the edges and the centres of the quadrangles.
