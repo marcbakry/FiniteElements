@@ -1,6 +1,9 @@
 """Test data of the mesh files (module 2), written by the programs that define the formats.
 
-Needs gmsh (4.12), vtk (9.3), meshio (5.3) and numpy. Run from any directory:
+Needs gmsh (4.12), vtk (9.3), meshio (5.3) and numpy, and the program gmsh 5 for the files embedded_*, polygons_*
+and polyhedron_* (version 4.2 of the format), given by the environment variable GMSH5 (these files are left as they
+are without it). Run from any
+directory:
 
     python generate.py
 
@@ -13,6 +16,7 @@ their own (prisms_pyramids_*), and the incomplete ones files that the tests expe
 
 import os
 import re
+import subprocess
 
 import gmsh
 import meshio
@@ -476,6 +480,57 @@ def cube_p2():
     gmsh.finalize()
 
 
+def gmsh_5(source, name, version, binary, *options):
+    """Runs the program gmsh 5 on a file and writes the result in a version of the format."""
+    subprocess.run([os.environ["GMSH5"], source, "-v", "1", "-setnumber", "Mesh.MshFileVersion", str(version),
+                    "-setnumber", "Mesh.Binary", str(binary), "-o", path(name), *options], check=True)
+
+
+def embedded():
+    """The mesh of embedded.geo in the versions 4.1 and 4.2: the same nodes and elements, the entities written
+    differently."""
+    gmsh_5(path("embedded.geo"), "embedded_41.msh", 4.1, 0, "-3")
+    gmsh_5(path("embedded.geo"), "embedded_42.msh", 4.2, 0, "-3")
+    gmsh_5(path("embedded.geo"), "embedded_42_binary.msh", 4.2, 1, "-3")
+
+
+def polytopes():
+    """A triangle and a tetrahedron, with two polygons (of 4 nodes with a sub-triangulation, and of 3 nodes) or with a
+    polyhedron of 4 triangles. Gmsh reads the text below and writes the files."""
+    start = """$MeshFormat
+4.2 0 8
+$EndMeshFormat
+$Entities
+0 0 1 1
+1 0 0 0 1 1 0 0 0 0
+1 0 0 0 1 1 1 0 0 0
+$EndEntities
+$Nodes
+1 4 1 4
+3 1 0 4
+1 2 3 4
+0 0 0 1 0 0 0 1 0 0 0 1
+$EndNodes
+$Elements
+2 2 1 2
+2 1 2 1
+1 1 2 3
+3 1 4 1
+2 1 2 3 4
+$EndElements
+$Polytopes
+"""
+    polygons = "1 2 3 4\n2 1 34 2\n0 13 19\n3 4 1 2 3 4 2 1 2 3 1 3 4\n4 3 1 2 4 0\n"
+    polyhedron = "1 1 3 3\n3 1 35 1\n0 19\n3 4 3 1 3 2 3 1 2 4 3 2 3 4 3 1 4 3 0\n"
+    source = path("polytopes_source.msh")
+    for name, text in (("polygons", polygons), ("polyhedron", polyhedron)):
+        with open(source, "w", newline="\n") as file:
+            file.write(start + text + "$EndPolytopes\n")
+        for suffix, binary in (("_42.msh", 0), ("_42_binary.msh", 1)):
+            gmsh_5(source, name + suffix, 4.2, binary, "-setnumber", "Mesh.SaveAll", "1", "-save")
+    os.remove(source)
+
+
 if __name__ == "__main__":
     gmsh_reference("reference_41.msh", 4.1, 0)
     gmsh_reference("reference_41_binary.msh", 4.1, 1)
@@ -486,6 +541,11 @@ if __name__ == "__main__":
     cube()
     hexahedra()
     prisms()
+    if "GMSH5" in os.environ:
+        embedded()
+        polytopes()
+    else:
+        print("GMSH5 is not set: the files embedded_*, polygons_* and polyhedron_* are not written")
     gmsh_reference("prisms_pyramids_41.msh", 4.1, 0, GMSH_PRISM_PYRAMID_TYPES)
     gmsh_reference("prisms_pyramids_22_binary.msh", 2.2, 1, GMSH_PRISM_PYRAMID_TYPES)
     gmsh_reference("incomplete_prism_pyramid.msh", 4.1, 0, GMSH_INCOMPLETE_TYPES)

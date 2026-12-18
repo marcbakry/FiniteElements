@@ -35,6 +35,11 @@ This page gives the publications that the guide names by their authors.
 - S. Börm, L. Grasedyck and W. Hackbusch, *Introduction to hierarchical matrices with applications*, Engineering Analysis with Boundary Elements 27 (2003), 405-422. [doi:10.1016/S0955-7997(02)00152-2](https://doi.org/10.1016/S0955-7997%2802%2900152-2). It is an introduction to the H-matrices ([H-matrices](../linalg/h-matrices.md)).
 - Y. Saad and M. H. Schultz, *GMRES: a generalized minimal residual algorithm for solving nonsymmetric linear systems*, SIAM Journal on Scientific and Statistical Computing 7 (1986), 856-869. [doi:10.1137/0907058](https://doi.org/10.1137/0907058). It introduces GMRES ([Decompositions, files and GMRES](../linalg/decompositions.md)).
 
+## Waves
+
+- J.-P. Berenger, *A perfectly matched layer for the absorption of electromagnetic waves*, Journal of Computational Physics 114 (1994), 185-200. [doi:10.1006/jcph.1994.1159](https://doi.org/10.1006/jcph.1994.1159). It introduces the perfectly matched layers ([tutorial 9](../tutorials/finite-elements/pml-lens.md)).
+- W. C. Chew and W. H. Weedon, *A 3D perfectly matched medium from modified Maxwell's equations with stretched coordinates*, Microwave and Optical Technology Letters 7 (1994), 599-604. [doi:10.1002/mop.4650071304](https://doi.org/10.1002/mop.4650071304). It gives the form of the layers with complex coordinates ([tutorial 9](../tutorials/finite-elements/pml-lens.md)).
+
 ## Boundary elements
 
 - A. J. Burton and G. F. Miller, *The application of integral equation methods to the numerical solution of some exterior boundary-value problems*, Proceedings of the Royal Society of London A 323 (1971), 201-210. [doi:10.1098/rspa.1971.0097](https://doi.org/10.1098/rspa.1971.0097). It gives the combined equation of acoustics ([Sources and ready-made formulations](../bem/formulations.md)).

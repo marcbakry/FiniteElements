@@ -51,6 +51,8 @@ This page defines the symbols of the equations and the words of the guide.
 | $\eta$ | the impedance |
 | $\rho$ | the density |
 | $\kappa$ | the wavenumber in [tutorial 4](../tutorials/finite-elements/helmholtz-floquet-bloch.md), and the decay rate of the modified Helmholtz equation in the section [More kernels, and kernels that decay](../bem/more-kernels.md) |
+| $\nu$ | the refractive index in [tutorial 9](../tutorials/finite-elements/pml-lens.md) |
+| $s(x)$, $\sigma(x)$ | the complex stretching of a coordinate in a perfectly matched layer, and its absorption ([tutorial 9](../tutorials/finite-elements/pml-lens.md)) |
 | $G(x, y)$ | the fundamental solution of an equation, or kernel |
 | $V$, $K$, $K'$, $W$ | the single layer, the double layer, the adjoint double layer and the hypersingular operator |
 | $T$, $K$ | the two operators of electromagnetism ([Several interfaces](../bem/several-interfaces.md)) |

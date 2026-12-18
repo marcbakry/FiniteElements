@@ -175,6 +175,64 @@ void poisson() {
   }
 }
 
+/// The second part of tutorial 3: -div(K grad u) = 1 with a matrix K that varies in the square, and no exact solution.
+void variable_conductivity() {
+  cout << "\n--- 38.2 Poisson, with a variable matrix-valued coefficient ---\n";
+  // K = 10 along the fibres and 1 across them; the fibres turn from horizontal on x = 0 to vertical on x = 1
+  const auto conductivity = [](fe::PointsIn<double, 2> x, fe::MatrixOut<double> k) {  // k: 4 rows, K column by column
+    for (fe::Index q = 0; q < x.cols(); ++q) {
+      const double theta = pi / 2 * x(0, q);
+      const Eigen::Vector2d t(std::cos(theta), std::sin(theta));  // the direction of the fibres
+      const Eigen::Matrix2d K = 10 * t * t.transpose() + (Eigen::Matrix2d::Identity() - t * t.transpose());
+      k.col(q) = K.reshaped();
+    }
+  };
+
+  const std::vector<int> sizes = {4, 8, 16, 32};
+  std::vector<double> integrals;
+  for (const int k : sizes) {
+    const fe::Mesh<double, 2> mesh = square(k, fe::Shape::triangle);  // k = 4, 8, 16 and 32
+    const fe::FunctionSpace<double, 2> V(mesh, fe::Family::Lagrange, 2);
+
+    auto a = fe::bilinear_form<double>(V, V, 6);
+    a.add(fe::Operator::grad, fe::Operator::grad, mesh, fe::tensor(conductivity));
+    auto l = fe::linear_form<double>(V, 6);
+    l.add(fe::Operator::value, mesh, 1.0);  // f = 1; nothing for K grad u . n = 0 on x = 1
+
+    fe::AffineConstraints<double> constraints(V.num_dofs());
+    fe::constrain_trace(constraints, V, {1, 3, 4});  // u = 0 on the other sides
+    constraints.close();
+    Eigen::SparseMatrix<double> A;
+    fe::Matrix<double> B;
+    fe::assemble(a, l, constraints, fe::ConstraintMethod::reduction, A, B);
+    const Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> ldlt(A);
+    const fe::Vector<double> free = ldlt.solve(B);
+    const fe::Vector<double> u = fe::expand(constraints, free);
+
+    const double integral = B.col(0).dot(free);  // the integral of f u, here that of u
+    const fe::Matrix<double> at_nodes = fe::node_values(V, u);
+    fe::write_mesh(mesh, "guide_fibres_" + std::to_string(k) + ".vtu", {{"u", at_nodes}});
+
+    check(ldlt.info() == Eigen::Success, "the matrix of the variable conductivity is positive definite");
+    // The values at (0.5, 0.25) and (0.5, 0.75): node i + (k + 1) j is (i / k, j / k)
+    const double below = at_nodes(0, k / 2 + (k + 1) * (k / 4)), above = at_nodes(0, k / 2 + (k + 1) * (3 * k / 4));
+    char line[128];
+    std::snprintf(line, sizeof line, "  k = %d: integral of u %.8f", k, integral);
+    cout << line;
+    if (!integrals.empty()) cout << ", increase " << scientific(integral - integrals.back());
+    cout << "; u(0.5, 0.25) = " << below << ", u(0.5, 0.75) = " << above << "\n";
+    check(below > 1.3 * above, "the fibres break the symmetry about y = 1/2");
+    integrals.push_back(integral);
+  }
+  // The meshes are nested, so the integral increases with k. The increases fall by 5.7 then 7.7 here, and by 10.1 and
+  // 12.6 up to k = 128, towards 2^4 = 16.
+  for (std::size_t m = 1; m < integrals.size(); ++m) {
+    check(integrals[m] > integrals[m - 1], "the integral of u increases");
+    if (m > 1)
+      check(integrals[m - 1] - integrals[m - 2] > 5 * (integrals[m] - integrals[m - 1]), "the integral of u converges");
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Tutorial 4, docs/tutorials/finite-elements/helmholtz-floquet-bloch.md: Helmholtz with Floquet-Bloch periodicity
 // ---------------------------------------------------------------------------------------------------------------------
@@ -575,6 +633,7 @@ void multiplier() {
 int main() {
   try {
     poisson();
+    variable_conductivity();
     helmholtz();
     stokes();
     elasticity();

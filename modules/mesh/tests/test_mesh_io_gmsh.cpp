@@ -1,5 +1,5 @@
-// Tests of the Gmsh files (.msh): reading versions 2.2 and 4.1, text and binary, files written by gmsh 4.12; writing
-// version 4.1.
+// Tests of the Gmsh files (.msh): reading versions 2.2, 4.1 and 4.2, text and binary, files written by gmsh 4.12 and
+// gmsh 5; writing version 4.1.
 
 #include <gtest/gtest.h>
 
@@ -201,6 +201,66 @@ TYPED_TEST(MeshGmsh, PrismsOfAnExtrudedSquare) {
   EXPECT_EQ(surfaces.num_cells(), 90 + 24);
   EXPECT_EQ(count(surfaces.colors(2), 2), 90);
   EXPECT_EQ(count(surfaces.colors(2), 3), 24);
+}
+
+TYPED_TEST(MeshGmsh, EmbeddedEntitiesOfVersion42) {
+  using T = TypeParam;
+  // The cube of data/embedded.geo, with points, curves and a surface embedded in its bottom face and in its volume.
+  // The version 4.2 lists them after the bounding entities; the nodes and the elements are those of the version 4.1.
+  const auto volumes = fe::read_mesh<T, 3>(data_file("embedded_41.msh"));
+  for (const char* name : {"embedded_42.msh", "embedded_42_binary.msh"}) {
+    SCOPED_TRACE(name);
+    Warnings warnings;
+    const auto read = fe::read_mesh<T, 3>(data_file(name));
+    EXPECT_TRUE(warnings.messages.empty());
+    fe::test::expect_same_mesh(volumes, read);
+    // The surfaces of the file: the point and the curve embedded in the volume are not on them, in both versions.
+    const auto surfaces = fe::read_mesh<T, 2, 3>(data_file(name));
+    EXPECT_TRUE(warnings.contains("1 elements of dimension 0 are not nodes of the cells"));
+    EXPECT_TRUE(warnings.contains("1 elements of dimension 1 are not edges of the cells"));
+    fe::test::expect_same_mesh(fe::read_mesh<T, 2, 3>(data_file("embedded_41.msh")), surfaces);
+    // The groups of the embedded entities colour the faces, the edges and the nodes of the tetrahedra.
+    T volume = 0;
+    for (Index c = 0; c < read.num_cells(); ++c) volume += read.measure(c);
+    EXPECT_NEAR(volume, T(1), fe::test::tolerance<T>(1000));
+    EXPECT_EQ(count(read.colors(3), 10), 157);
+    EXPECT_EQ(count(read.colors(2), 1), 22);
+    EXPECT_EQ(count(read.colors(2), 2), 2);
+    EXPECT_EQ(count(read.colors(1), 3), 3);
+    EXPECT_EQ(count(read.colors(0), 4), 2);
+    EXPECT_EQ(read.color_names(2), (std::map<int, std::string>{{1, "bottom"}, {2, "inner face"}}));
+  }
+}
+
+TYPED_TEST(MeshGmsh, PolytopesOfVersion42) {
+  using T = TypeParam;
+  // A triangle and a tetrahedron in $Elements, with two polygons or a polyhedron in $Polytopes. The framework refuses
+  // them, as the other unsupported elements: skipping the section would leave cells out without a word.
+  for (const std::string suffix : {"_42.msh", "_42_binary.msh"}) {
+    SCOPED_TRACE(suffix);
+    const std::string polygons = data_file("polygons" + suffix), polyhedron = data_file("polyhedron" + suffix);
+    std::string message = error_of([&] { fe::read_mesh<T, 2, 3>(polygons); });
+    EXPECT_NE(message.find("2 elements Polygon (Gmsh type 34): the framework does not support"), std::string::npos)
+        << message;
+    message = error_of([&] { fe::read_mesh<T, 3>(polyhedron); });
+    EXPECT_NE(message.find("1 elements Polyhedron (Gmsh type 35): the framework does not support"), std::string::npos)
+        << message;
+    // Elements of a higher dimension than the cells are ignored, whatever their kind.
+    const auto surface = fe::read_mesh<T, 2, 3>(polyhedron);
+    EXPECT_EQ(surface.num_cells(), 1);
+    EXPECT_EQ(surface.cell_shape(0), Shape::triangle);
+  }
+}
+
+TYPED_TEST(MeshGmsh, VersionsThatAreNotSupported) {
+  using T = TypeParam;
+  const std::string path = output_file("version.msh");
+  for (const char* version : {"1", "3", "4.3", "5"}) {
+    SCOPED_TRACE(version);
+    fe::test::write_text(path, "$MeshFormat\n" + std::string(version) + " 0 8\n$EndMeshFormat\n");
+    const std::string message = error_of([&path] { fe::read_mesh<T, 2>(path); });
+    EXPECT_NE(message.find("(supported: 2.2, 4.1 and 4.2)"), std::string::npos) << message;
+  }
 }
 
 TYPED_TEST(MeshGmsh, WrittenFilesReadBack) {

@@ -2,7 +2,7 @@
 
 `read_mesh` and `write_mesh` (`fe/mesh/io.hpp`) choose the format from the extension of the file:
 
-- Gmsh files (`.msh`) are read in the versions 2.2 and 4.1, in text and in binary, and they are written in the version 4.1. The colours are the physical tags, or the elementary tags if you ask for them.
+- Gmsh files (`.msh`) are read in the versions 2.2, 4.1 and 4.2, in text and in binary, and they are written in the version 4.1, which every recent Gmsh reads. The polygons and polyhedra of the version 4.2 throw when they are read, as the other elements that the framework does not support do. The colours are the physical tags, or the elementary tags if you ask for them.
 - Medit files (`.mesh`) are read and written for the orders 1 to 4, with the `*Ordering` keywords. The colours are the references.
 - Legacy VTK files (`.vtk`) are read in text and in binary, and they are written with the layout of the version 4.2. The colours are stored in an array, which is called `color` by default.
 - VTU files (`.vtu`) are read in the text, base64 and appended forms, and they are written in text or in base64. The colours are stored in an array, as for VTK.

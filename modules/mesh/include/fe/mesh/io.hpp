@@ -16,7 +16,7 @@ namespace fe {
 
 /// File formats, chosen from the extension of the file name.
 enum class MeshFormat : std::uint8_t {
-  gmsh,   ///< .msh: read 2.2 and 4.1, text and binary; written 4.1
+  gmsh,   ///< .msh: read 2.2, 4.1 and 4.2, text and binary; written 4.1
   medit,  ///< .mesh: text, elements of orders 1 to 4 (libMeshb keywords: TrianglesP2, HexahedraQ4, ...); the node
           ///< order of the high-order elements comes from the *Ordering keywords, ViZiR 4's default order without them
   vtk,    ///< .vtk: legacy VTK unstructured grid, text and binary; written in the classic 4.2 layout

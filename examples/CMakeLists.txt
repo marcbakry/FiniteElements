@@ -61,6 +61,13 @@ if(FE_ENABLE_ASSEMBLY)
   if(FE_BUILD_TESTS)
     add_test(NAME UserGuideConvergenceExamples COMMAND fe_user_guide_convergence_examples)
   endif()
+  # The waves with perfectly matched layers (tutorial 9)
+  add_executable(fe_user_guide_pml_examples user_guide_pml_examples.cpp)
+  target_link_libraries(fe_user_guide_pml_examples PRIVATE fe::fe)
+  fe_set_warnings(fe_user_guide_pml_examples PRIVATE)
+  if(FE_BUILD_TESTS)
+    add_test(NAME UserGuidePmlExamples COMMAND fe_user_guide_pml_examples)
+  endif()
 endif()
 
 # The section of the guide on module linalg (project 6): the program links module linalg alone
@@ -81,7 +88,7 @@ if(FE_ENABLE_BEM)
   if(FE_BUILD_TESTS)
     add_test(NAME UserGuideBemExamples COMMAND fe_user_guide_bem_examples)
   endif()
-  # The complete scattering problems of the guide, with their orders of convergence (tutorials 9 to 12). The exact
+  # The complete scattering problems of the guide, with their orders of convergence (tutorials 10 to 13). The exact
   # series are those of the tests of the module.
   add_executable(fe_user_guide_scattering_examples user_guide_scattering_examples.cpp)
   target_include_directories(fe_user_guide_scattering_examples PRIVATE "${PROJECT_SOURCE_DIR}/modules/bem/tests")

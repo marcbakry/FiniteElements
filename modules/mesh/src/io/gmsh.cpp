@@ -1,4 +1,4 @@
-// Gmsh .msh files: reads versions 2.2 and 4.1, text and binary; writes version 4.1.
+// Gmsh .msh files: reads versions 2.2, 4.1 and 4.2, text and binary; writes version 4.1.
 
 #include <algorithm>
 #include <map>
@@ -41,6 +41,9 @@ class GmshReader {
       } else if (section == "$Elements") {
         binary_section();
         major_ == 4 ? read_elements_4() : read_elements_2();
+      } else if (section == "$Polytopes" && major_ == 4) {
+        binary_section();
+        read_polytopes();
       } else if (!section.empty() && section[0] == '$') {
         skip_section(section);
       } else {
@@ -68,9 +71,10 @@ class GmshReader {
     size_ = static_cast<int>(in_.integer());
     if (version >= 4.0 && version < 4.05)
       in_.fail("MSH 4.0 files are not supported: save the mesh in version 4.1 or 2.2");
-    if (!(version >= 2.0 && version < 3.0) && !(version >= 4.05 && version < 5.0))
-      in_.fail("unsupported MSH version " + std::to_string(version) + " (supported: 2.2 and 4.1)");
+    if (!(version >= 2.0 && version < 3.0) && !(version >= 4.05 && version < 4.25))
+      in_.fail("unsupported MSH version " + std::to_string(version) + " (supported: 2.2, 4.1 and 4.2)");
     major_ = version < 3.0 ? 2 : 4;
+    lists_embedded_ = version >= 4.15;
     if (size_ != 4 && size_ != 8) in_.fail("unsupported data size " + std::to_string(size_));
     if (binary_) {
       in_.skip_line();
@@ -97,12 +101,12 @@ class GmshReader {
     in_.expect("$EndPhysicalNames");
   }
 
-  /// The binary data of a section of version 4.1 start on the line after its name.
+  /// The binary data of a section of versions 4.1 and 4.2 start on the line after its name.
   void binary_section() {
     if (binary_ && major_ == 4) in_.skip_line();
   }
 
-  // Values of the binary and text files of version 4.1.
+  // Values of the binary and text files of versions 4.1 and 4.2.
   long long size_value() {
     if (!binary_) return in_.integer();
     return size_ == 8 ? static_cast<long long>(in_.binary<std::uint64_t>())
@@ -125,6 +129,13 @@ class GmshReader {
         if (dim > 0) {
           const long long bounding = size_value();
           for (long long b = 0; b < bounding; ++b) int_value();
+          if (lists_embedded_) {  // version 4.2: the dimension and the tag of each embedded entity
+            const long long embedded = size_value();
+            for (long long e = 0; e < embedded; ++e) {
+              int_value();
+              int_value();
+            }
+          }
         }
       }
     in_.expect("$EndEntities");
@@ -209,7 +220,7 @@ class GmshReader {
     block.colors.push_back(color);
   }
 
-  /// Colour of the elements of an entity (version 4.1).
+  /// Colour of the elements of an entity (versions 4.1 and 4.2).
   int entity_color(int dim, int tag, long long elements) {
     if (options_.elementary_tags) return tag;
     const auto found = physicals_.find({dim, tag});
@@ -238,6 +249,27 @@ class GmshReader {
       }
     }
     in_.expect("$EndElements");
+  }
+
+  /// Polygons and polyhedra (version 4.2), which the framework does not support: they are counted, so that read_mesh
+  /// refuses them as it refuses the other unsupported elements.
+  void read_polytopes() {
+    const long long blocks = size_value();
+    size_value();  // number of polytopes, smallest and largest tags
+    size_value();
+    size_value();
+    for (long long b = 0; b < blocks; ++b) {
+      int_value();  // entity dimension and tag
+      int_value();
+      const int type = int_value();
+      const long long n = size_value();
+      // The offsets of the n records, then their total size, in values, then the records
+      for (long long k = 0; k < n; ++k) size_value();
+      const long long values = size_value();
+      for (long long k = 0; k < values; ++k) size_value();
+      unsupported_[type] += static_cast<Index>(n);
+    }
+    in_.expect("$EndPolytopes");
   }
 
   void read_elements_2() {
@@ -303,6 +335,7 @@ class GmshReader {
   const ReadOptions& options_;
   bool binary_ = false;
   int major_ = 0;
+  bool lists_embedded_ = false;  ///< version 4.2: the entities list those embedded in them
   int size_ = 8;
   MeshData data_;
   TagIndex tags_;

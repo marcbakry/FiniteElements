@@ -1,4 +1,4 @@
-# Tutorial 10: A coated rod, in 2D
+# Tutorial 11: A coated rod, in 2D
 
 A rigid rod of radius 0.5 has a coat up to the radius 1, made of a fluid that is slower and denser than the water around. The wave comes along $x$ at 500 Hz. The model has two interfaces and three media, and the formulation has three unknowns: $p$ and $\partial p / \partial n$ on the outer interface, between the two fluids, and $p$ on the rod.
 
@@ -14,7 +14,7 @@ $$
 where $V_m$, $K_m$, $K'_m$ and $W_m$ are the single layer, the double layer, its adjoint and the hypersingular operator of the Helmholtz kernel of this fluid, on all the interfaces that it touches. The incident wave is in the water, so the right sides are zero in the layer.
 
 - On the outer interface, $p$ and $(1 / \rho) \, \partial p / \partial n$ are continuous. The formulation takes the difference of the first equations of the two fluids, and the sum of the second ones divided by their densities, so that the terms $p / 2$ and $q / 2$ cancel.
-- On the rod, $q = 0$, and the two equations of the layer are combined as in [tutorial 9](rigid-sphere.md).
+- On the rod, $q = 0$, and the two equations of the layer are combined as in [tutorial 10](rigid-sphere.md).
 
 With $P_2$ for the pressures, $\partial p / \partial n$ is in $\mathrm{DG}_1$. The operator goes into a block matrix of $3 \times 3$ dense blocks:
 

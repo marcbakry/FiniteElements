@@ -174,13 +174,14 @@ nav = [
       { "6. Anisotropic elasticity" = "tutorials/finite-elements/anisotropic-elasticity.md" },
       { "7. Mixed Poisson" = "tutorials/finite-elements/mixed-poisson.md" },
       { "8. A multiplier on the boundary" = "tutorials/finite-elements/boundary-multiplier.md" },
+      { "9. A lens and perfectly matched layers" = "tutorials/finite-elements/pml-lens.md" },
     ] },
     { "Boundary elements only" = [
       "tutorials/boundary-elements/index.md",
-      { "9. A rigid sphere in water" = "tutorials/boundary-elements/rigid-sphere.md" },
-      { "10. A coated rod, in 2D" = "tutorials/boundary-elements/coated-rod.md" },
-      { "11. A sphere of glass" = "tutorials/boundary-elements/glass-sphere.md" },
-      { "12. A conductor with an absorbing coat" = "tutorials/boundary-elements/coated-conductor.md" },
+      { "10. A rigid sphere in water" = "tutorials/boundary-elements/rigid-sphere.md" },
+      { "11. A coated rod, in 2D" = "tutorials/boundary-elements/coated-rod.md" },
+      { "12. A sphere of glass" = "tutorials/boundary-elements/glass-sphere.md" },
+      { "13. A conductor with an absorbing coat" = "tutorials/boundary-elements/coated-conductor.md" },
     ] },
   ] },
 ]

@@ -18,7 +18,7 @@ namespace fe::detail {
 
 // --- formats ---
 
-/// Gmsh .msh: reads 2.2 and 4.1 (text and binary), writes 4.1.
+/// Gmsh .msh: reads 2.2, 4.1 and 4.2 (text and binary), writes 4.1.
 class GmshFormat {
  public:
   static MeshData read(const std::string& path, const ReadOptions& options);
