@@ -127,7 +127,8 @@ struct PoissonResult {
 /// - du/dn = grad(exact) . n on the side of colour 2 (right): Neumann condition.
 /// Returns the number of unknowns and the L2 norm of u_h - exact. The same code works on any mesh of the square:
 /// triangles, quadrangles, both, curved cells, and meshes with hanging facets (docs/space/non-conforming/index.md).
-PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order) {
+/// Writes the solution to `file` (a VTU file, for ParaView) when the name is not empty.
+PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order, const std::string& file = "") {
   // The space: Q_order on the quadrangles, P_order on the triangles, continuous across the edges. It numbers the DOFs
   // once, here; the mesh must outlive it.
   const fe::FunctionSpace<double, 2> space(mesh, fe::Family::Lagrange, order);
@@ -234,6 +235,12 @@ PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order) {
       error2 += w(q) * e * e;
     }
   }
+
+  // 6. The solution in a file: its values at the nodes of the mesh, in the array "u" of the file
+  if (!file.empty()) {
+    const fe::Matrix<double> at_nodes = fe::node_values(space, u);  // 1 x mesh.num_nodes()
+    fe::write_mesh(mesh, file, {{"u", at_nodes}});                  // the array is referenced, not copied
+  }
   return {n, std::sqrt(error2)};
 }
 
@@ -261,17 +268,21 @@ void first_program_section() {
   cout << "\n";
 
   // Uniform refinement keeps the colours (the children of a cell or of an edge take its colour); the error of P2
-  // falls by about 8 at each level.
+  // falls by about 8 at each level. The solution of each level goes to its own file.
   fe::Mesh<double, 2> fine = fe::refine(mesh).mesh;
   double previous = 0;
   for (int level = 1; level <= 3; ++level) {
     fine = fe::refine(fine).mesh;
-    const PoissonResult result = solve_poisson(fine, 2);
+    const std::string file = "guide_poisson_" + std::to_string(level) + ".vtu";
+    const PoissonResult result = solve_poisson(fine, 2, file);
     cout << "level " << level << ": " << fine.num_cells() << " cells, " << result.dofs << " unknowns, L2 error "
          << result.error;
     if (level > 1) cout << ", ratio " << previous / result.error;
-    cout << "\n";
+    cout << ", written to " << file << "\n";
     check(result.error < 1e-3 && (level == 1 || previous / result.error > 7), "the Poisson errors");
+    // The file holds the mesh of the level, read back with the same cells and nodes.
+    const fe::Mesh<double, 2> back = fe::read_mesh<double, 2>(file);
+    check(back.num_cells() == fine.num_cells() && back.num_nodes() == fine.num_nodes(), "the solution file");
     previous = result.error;
   }
 }

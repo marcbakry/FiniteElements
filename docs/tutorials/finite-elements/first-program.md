@@ -20,7 +20,7 @@ $$
 
 for every $v$ that vanishes on these three sides.
 
-The program reads the mesh, builds a space, loops over the cells with a quadrature rule, adds the Neumann term on the right side with a loop over the edges of the cells, sets the Dirichlet values with `interpolate_boundary`, solves, and measures the error.
+The program reads the mesh, builds a space, loops over the cells with a quadrature rule, adds the Neumann term on the right side with a loop over the edges of the cells, sets the Dirichlet values with `interpolate_boundary`, solves, measures the error, and writes the solution to a file.
 
 ## Reading the mesh
 
@@ -99,7 +99,8 @@ struct PoissonResult {
   double error;    // L2 norm of u_h - exact
 };
 
-PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order) {
+// Writes the solution to `file` (a VTU file, for ParaView) when the name is not empty.
+PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order, const std::string& file = "") {
   // The space: Q_order on the quadrangles, P_order on the triangles, continuous across the edges. It numbers the DOFs
   // once, here; the mesh must outlive it.
   const fe::FunctionSpace<double, 2> space(mesh, fe::Family::Lagrange, order);
@@ -205,6 +206,12 @@ PoissonResult solve_poisson(const fe::Mesh<double, 2>& mesh, int order) {
       error2 += w(q) * e * e;
     }
   }
+
+  // 6. The solution in a file: its values at the nodes of the mesh, in the array "u" of the file
+  if (!file.empty()) {
+    const fe::Matrix<double> at_nodes = fe::node_values(space, u);  // 1 x mesh.num_nodes()
+    fe::write_mesh(mesh, file, {{"u", at_nodes}});                  // the array is referenced, not copied
+  }
   return {n, std::sqrt(error2)};
 }
 ```
@@ -215,12 +222,14 @@ Uniform refinement ([Refinement](../../mesh/refinement.md)) gives each child the
 fe::Mesh<double, 2> fine = fe::refine(mesh).mesh;
 for (int level = 1; level <= 3; ++level) {
   fine = fe::refine(fine).mesh;
-  const PoissonResult result = solve_poisson(fine, 2);
+  const PoissonResult result = solve_poisson(fine, 2, "guide_poisson_" + std::to_string(level) + ".vtu");
 }
-// level 1:   80 cells,  289 unknowns, L2 error 5.48346e-05
-// level 2:  320 cells, 1089 unknowns, L2 error 6.86389e-06 (ratio 7.99)
-// level 3: 1280 cells, 4225 unknowns, L2 error 8.58735e-07 (ratio 7.99)
+// level 1:   80 cells,  289 unknowns, L2 error 5.48346e-05, written to guide_poisson_1.vtu
+// level 2:  320 cells, 1089 unknowns, L2 error 6.86389e-06 (ratio 7.99), written to guide_poisson_2.vtu
+// level 3: 1280 cells, 4225 unknowns, L2 error 8.58735e-07 (ratio 7.99), written to guide_poisson_3.vtu
 ```
+
+Each file holds the mesh of its level, the colours of its cells and edges, and the array `u` on the nodes. To see the solution in ParaView, open the file and choose `u` as the colouring. The function `node_values` ([Visualisation](../../space/operations/visualisation.md)) gives the values of the solution at the nodes of the mesh. The meshes of this tutorial are of order 1, so their nodes are the vertices only: ParaView draws the $P_2$ solution from its values at the vertices, interpolated linearly in the triangles and bilinearly in the quadrangles. On a mesh of order 2, the file would also hold the values at its high-order nodes, the midpoints of the edges and the centres of the quadrangles.
 
 A few remarks on the solver follow. The vector `values.dofs()` has `values.size()` entries, one per row of every quantity of the cell. Always use `size()` and `dofs()` to build the local matrices, and not the number of functions of the element, because the two can differ along a hanging facet ([Non-conforming meshes](../../space/non-conforming/index.md)).
 
