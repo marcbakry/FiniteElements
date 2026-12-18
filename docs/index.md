@@ -38,8 +38,9 @@ All the snippets are in the programs of the folder `examples`, which are built w
 | [`assembly`](assembly/index.md) | `user_guide_assembly_examples.cpp` | `FE_ENABLE_ASSEMBLY` | `UserGuideAssemblyExamples` |
 | [Tutorials 3 to 8](tutorials/finite-elements/index.md) | `user_guide_convergence_examples.cpp` | `FE_ENABLE_ASSEMBLY` | `UserGuideConvergenceExamples` |
 | [Tutorial 9](tutorials/finite-elements/pml-lens.md) | `user_guide_pml_examples.cpp` | `FE_ENABLE_ASSEMBLY` | `UserGuidePmlExamples` |
+| [Tutorial 10](tutorials/finite-elements/pml-time-domain.md) | `user_guide_pml_time_examples.cpp` | `FE_ENABLE_ASSEMBLY` | `UserGuidePmlTimeExamples` |
 | [`linalg`](linalg/index.md) | `user_guide_linalg_examples.cpp` | `FE_ENABLE_LINALG` | `UserGuideLinalgExamples` |
 | [`bem`](bem/index.md) | `user_guide_bem_examples.cpp` | `FE_ENABLE_BEM` | `UserGuideBemExamples` |
-| [Tutorials 10 to 13](tutorials/boundary-elements/index.md) | `user_guide_scattering_examples.cpp` | `FE_ENABLE_BEM` | `UserGuideScatteringExamples` |
+| [Tutorials 11 to 14](tutorials/boundary-elements/index.md) | `user_guide_scattering_examples.cpp` | `FE_ENABLE_BEM` | `UserGuideScatteringExamples` |
 
-The last nine programs also check the results they print, so ctest fails if one changes. The values in the comments are the results the programs print. When you change a snippet here, change it there too.
+The last ten programs also check the results they print, so ctest fails if one changes. The values in the comments are the results the programs print. When you change a snippet here, change it there too.

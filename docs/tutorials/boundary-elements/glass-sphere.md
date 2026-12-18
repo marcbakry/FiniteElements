@@ -1,4 +1,4 @@
-# Tutorial 12: A sphere of glass
+# Tutorial 13: A sphere of glass
 
 A plane wave of the vacuum with $k = 2$ meets a sphere of radius 1, of relative permittivity $2.25 + 0.1 i$. The formulation is PMCHWT, whose unknowns are the currents $J = n \times H$ and $M = E \times n$, with $n$ the normal out of the sphere. With the index 0 for the vacuum and 1 for the glass, the system is
 

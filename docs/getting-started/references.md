@@ -39,6 +39,7 @@ This page gives the publications that the guide names by their authors.
 
 - J.-P. Berenger, *A perfectly matched layer for the absorption of electromagnetic waves*, Journal of Computational Physics 114 (1994), 185-200. [doi:10.1006/jcph.1994.1159](https://doi.org/10.1006/jcph.1994.1159). It introduces the perfectly matched layers ([tutorial 9](../tutorials/finite-elements/pml-lens.md)).
 - W. C. Chew and W. H. Weedon, *A 3D perfectly matched medium from modified Maxwell's equations with stretched coordinates*, Microwave and Optical Technology Letters 7 (1994), 599-604. [doi:10.1002/mop.4650071304](https://doi.org/10.1002/mop.4650071304). It gives the form of the layers with complex coordinates ([tutorial 9](../tutorials/finite-elements/pml-lens.md)).
+- M. J. Grote and I. Sim, *Efficient PML for the wave equation* (2010). [arXiv:1001.0319](https://arxiv.org/abs/1001.0319). It gives the layers of the wave equation in the time domain, with one auxiliary vector field in 2D ([tutorial 10](../tutorials/finite-elements/pml-time-domain.md)).
 
 ## Boundary elements
 

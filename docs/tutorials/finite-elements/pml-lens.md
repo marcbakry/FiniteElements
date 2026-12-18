@@ -180,8 +180,9 @@ const int air = 1, glass = 2, layer = 3;  // the colours of the cells
 /// already a line of this grid, except the curved side of the lens. The nodes near the lens then slide
 /// along x, until the line x = `column` of the grid lies on the curved side, and on x = edge above and
 /// below the lens. The cells keep their neighbours and their numbers: only the coordinates of the nodes
-/// change.
-fe::Mesh<double, 2> lens_mesh(const Lens& lens, int n, int layers, int order) {
+/// change. The position of this line in the grid chooses how many columns of cells the glass gets.
+fe::Mesh<double, 2> lens_mesh(const Lens& lens, int n, int layers, int order,
+                              double column = 0.3) {
   // ---- 1. The reference cell ----
   // The key names the element that gives the cells their shape: Q_order on the quadrangle. A cell of
   // order 4 has 5 x 5 = 25 nodes, and the polynomials of degree 4 through these nodes bend its edges.
@@ -200,7 +201,6 @@ fe::Mesh<double, 2> lens_mesh(const Lens& lens, int n, int layers, int order) {
   // The abscissa in the mesh of the point (x, y) of the grid. The line x = `column` goes to the curved
   // side. The flat side and the focus do not move, and the points between them move in proportion, so
   // that no cell is turned over.
-  const double column = 0.3;
   const auto slide = [&](double x, double y) {
     if (x <= lens.flat || x >= lens.focus) return x;  // before the lens, and after the focus
     const double side = lens.surface(y);              // where the curved side is at this height

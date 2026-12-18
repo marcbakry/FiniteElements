@@ -1,4 +1,4 @@
-// Every example of tutorials 10 to 13 of the guide (docs/tutorials/boundary-elements/), compiled and run. Each
+// Every example of tutorials 11 to 14 of the guide (docs/tutorials/boundary-elements/), compiled and run. Each
 // problem is solved on a sequence of meshes and compared with an exact series, and the errors and the orders of
 // convergence printed are those quoted in the guide. Each one is also checked, so that the ctest run fails if one
 // changes. Built as the target fe_user_guide_scattering_examples (options FE_BUILD_EXAMPLES and FE_ENABLE_BEM) and run
@@ -79,7 +79,7 @@ fe::PointMatrix<T, 3> arc(int count) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Tutorial 10, docs/tutorials/boundary-elements/rigid-sphere.md: a rigid sphere in water
+// Tutorial 11, docs/tutorials/boundary-elements/rigid-sphere.md: a rigid sphere in water
 // ---------------------------------------------------------------------------------------------------------------------
 
 void rigid_sphere() {
@@ -132,7 +132,7 @@ void rigid_sphere() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Tutorial 11, docs/tutorials/boundary-elements/coated-rod.md: a coated rod, in 2D
+// Tutorial 12, docs/tutorials/boundary-elements/coated-rod.md: a coated rod, in 2D
 // ---------------------------------------------------------------------------------------------------------------------
 
 void coated_rod() {
@@ -198,7 +198,7 @@ void coated_rod() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Tutorial 12, docs/tutorials/boundary-elements/glass-sphere.md: a sphere of glass
+// Tutorial 13, docs/tutorials/boundary-elements/glass-sphere.md: a sphere of glass
 // ---------------------------------------------------------------------------------------------------------------------
 
 constexpr double light = 299792458;  // m/s
@@ -263,7 +263,7 @@ void glass_sphere() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Tutorial 13, docs/tutorials/boundary-elements/coated-conductor.md: a conductor with an absorbing coat
+// Tutorial 14, docs/tutorials/boundary-elements/coated-conductor.md: a conductor with an absorbing coat
 // ---------------------------------------------------------------------------------------------------------------------
 
 void coated_conductor() {

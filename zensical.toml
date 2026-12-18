@@ -175,13 +175,14 @@ nav = [
       { "7. Mixed Poisson" = "tutorials/finite-elements/mixed-poisson.md" },
       { "8. A multiplier on the boundary" = "tutorials/finite-elements/boundary-multiplier.md" },
       { "9. A lens and perfectly matched layers" = "tutorials/finite-elements/pml-lens.md" },
+      { "10. Perfectly matched layers in the time domain" = "tutorials/finite-elements/pml-time-domain.md" },
     ] },
     { "Boundary elements only" = [
       "tutorials/boundary-elements/index.md",
-      { "10. A rigid sphere in water" = "tutorials/boundary-elements/rigid-sphere.md" },
-      { "11. A coated rod, in 2D" = "tutorials/boundary-elements/coated-rod.md" },
-      { "12. A sphere of glass" = "tutorials/boundary-elements/glass-sphere.md" },
-      { "13. A conductor with an absorbing coat" = "tutorials/boundary-elements/coated-conductor.md" },
+      { "11. A rigid sphere in water" = "tutorials/boundary-elements/rigid-sphere.md" },
+      { "12. A coated rod, in 2D" = "tutorials/boundary-elements/coated-rod.md" },
+      { "13. A sphere of glass" = "tutorials/boundary-elements/glass-sphere.md" },
+      { "14. A conductor with an absorbing coat" = "tutorials/boundary-elements/coated-conductor.md" },
     ] },
   ] },
 ]

@@ -1,4 +1,4 @@
-# Tutorial 13: A conductor with an absorbing coat
+# Tutorial 14: A conductor with an absorbing coat
 
 A conducting sphere of radius 0.8 has a coat of relative permittivity and permeability $2 + i$ up to the radius 1, in a vacuum where $k = 3$. The quantity of interest is the monostatic radar cross-section
 
@@ -8,7 +8,7 @@ $$
 
 in the direction of the source, for a wave of amplitude 1. It is 0.1446 for this sphere, against 1.636 for a conducting sphere of radius 1 without coat. The program computes it for 8 directions with two polarizations each. A sphere has the same cross-section from every side, so the 16 values must all be the exact one, which checks the columns of the sources as well.
 
-The unknowns are the currents $J_1$ and $M_1$ on the outer interface and $J_2$ on the conductor, where $M$ vanishes. With the index 0 for the vacuum and 1 for the coat, and the operators of [tutorial 12](glass-sphere.md), the system is
+The unknowns are the currents $J_1$ and $M_1$ on the outer interface and $J_2$ on the conductor, where $M$ vanishes. With the index 0 for the vacuum and 1 for the coat, and the operators of [tutorial 13](glass-sphere.md), the system is
 
 $$
 \begin{aligned}

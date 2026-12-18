@@ -1,4 +1,4 @@
-# Tutorial 10: A rigid sphere in water
+# Tutorial 11: A rigid sphere in water
 
 A plane wave along $z$ meets a rigid sphere of radius 1 m in water. The frequency is 750 Hz, so $k = \pi$. At this frequency, the inside of the sphere resonates, and the equation without the combination of Burton and Miller has no unique solution. The formulation uses this combination by default ([Sources and ready-made formulations](../../bem/formulations.md)).
 

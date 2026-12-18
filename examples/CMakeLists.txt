@@ -68,6 +68,13 @@ if(FE_ENABLE_ASSEMBLY)
   if(FE_BUILD_TESTS)
     add_test(NAME UserGuidePmlExamples COMMAND fe_user_guide_pml_examples)
   endif()
+  # The same in the time domain (tutorial 10)
+  add_executable(fe_user_guide_pml_time_examples user_guide_pml_time_examples.cpp)
+  target_link_libraries(fe_user_guide_pml_time_examples PRIVATE fe::fe)
+  fe_set_warnings(fe_user_guide_pml_time_examples PRIVATE)
+  if(FE_BUILD_TESTS)
+    add_test(NAME UserGuidePmlTimeExamples COMMAND fe_user_guide_pml_time_examples)
+  endif()
 endif()
 
 # The section of the guide on module linalg (project 6): the program links module linalg alone
@@ -88,7 +95,7 @@ if(FE_ENABLE_BEM)
   if(FE_BUILD_TESTS)
     add_test(NAME UserGuideBemExamples COMMAND fe_user_guide_bem_examples)
   endif()
-  # The complete scattering problems of the guide, with their orders of convergence (tutorials 10 to 13). The exact
+  # The complete scattering problems of the guide, with their orders of convergence (tutorials 11 to 14). The exact
   # series are those of the tests of the module.
   add_executable(fe_user_guide_scattering_examples user_guide_scattering_examples.cpp)
   target_include_directories(fe_user_guide_scattering_examples PRIVATE "${PROJECT_SOURCE_DIR}/modules/bem/tests")
